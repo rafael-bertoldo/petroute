@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.env
+*.log
+.railway/
+server/data/*.json
+!server/data/.gitkeep
+web/dist/
+.DS_Store
