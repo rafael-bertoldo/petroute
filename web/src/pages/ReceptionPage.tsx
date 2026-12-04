@@ -1,11 +1,33 @@
 import { useState, type FormEvent } from 'react';
 import { ApiError, createRecord, type RecordField, type RecordFieldErrors } from '../api';
+import DateTabs from '../components/DateTabs';
+import PetRecordCard from '../components/PetRecordCard';
+import StateMessage from '../components/StateMessage';
 import { useAppState } from '../hooks/useAppState';
 import { getStatusMessages } from '../status';
-import type { CreateRecordInput } from '../types';
+import { formatPickupDate } from '../date';
+import type { CreateRecordInput, PaymentStatus, PetRecord } from '../types';
 
 const SAVE_ERROR_MESSAGE = 'Não foi possível salvar o cadastro.';
 const MAX_PETS = 20;
+
+function getCurrentWeekDates(): string[] {
+  const today = new Date();
+  const mondayOffset = (today.getDay() + 6) % 7;
+  const monday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - mondayOffset);
+
+  return Array.from({ length: 7 }, (_, index) => {
+    const date = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + index);
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  });
+}
+
+function isCompleted(record: PetRecord): boolean {
+  return record.pickupStatus === 'coletado' && record.returnStatus === 'entregue';
+}
 
 function validateInput(input: CreateRecordInput): RecordFieldErrors {
   const errors: RecordFieldErrors = {};
@@ -30,19 +52,38 @@ function validateInput(input: CreateRecordInput): RecordFieldErrors {
     errors.pets = 'Cada pet deve ter de 1 a 80 caracteres.';
   }
 
+  if (!input.pickupDate) {
+    errors.pickupDate = 'Informe a data da coleta.';
+  }
+  if (!input.pickupTime) {
+    errors.pickupTime = 'Informe o horário da coleta.';
+  }
+  if (input.paymentStatus === 'pendente' && (input.outstandingAmount === undefined || !Number.isFinite(input.outstandingAmount) || input.outstandingAmount <= 0)) {
+    errors.outstandingAmount = 'Informe um valor pendente positivo.';
+  }
+
   return errors;
 }
 
 export default function ReceptionPage() {
-  const { state, loading } = useAppState();
+  const { state, loading, refresh } = useAppState();
 
   const [tutor, setTutor] = useState('');
   const [address, setAddress] = useState('');
   const [pets, setPets] = useState<string[]>(['']);
+  const [pickupDate, setPickupDate] = useState('');
+  const [pickupTime, setPickupTime] = useState('');
+  const [observations, setObservations] = useState('');
+  const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>('pago');
+  const [outstandingAmount, setOutstandingAmount] = useState('');
   const [saving, setSaving] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<RecordFieldErrors>({});
+  const [topTab, setTopTab] = useState<'active' | 'completed'>('active');
+  const weekDates = getCurrentWeekDates();
+  const [activeDate, setActiveDate] = useState<string | null>(weekDates[0]);
+  const [completedDate, setCompletedDate] = useState<string | null>(weekDates[0]);
 
   function clearStatus(): void {
     setSuccessMessage(null);
@@ -88,6 +129,17 @@ export default function ReceptionPage() {
     clearStatus();
   }
 
+  function handlePaymentStatusChange(value: PaymentStatus): void {
+    setPaymentStatus(value);
+    if (value !== 'pendente') setOutstandingAmount('');
+    clearFieldError('paid');
+    clearFieldError('paymentStatus' as RecordField);
+    clearFieldError('outstandingAmount');
+    clearStatus();
+  }
+
+  const activeItems = state?.items.filter((record) => !isCompleted(record)) ?? [];
+  const concludedItems = state?.items.filter(isCompleted) ?? [];
   async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
 
@@ -95,6 +147,12 @@ export default function ReceptionPage() {
       tutor: tutor.trim(),
       address: address.trim(),
       pets: pets.map((pet) => pet.trim()),
+      pickupDate,
+      pickupTime,
+      observations: observations.trim() || undefined,
+      paid: paymentStatus === 'pago',
+      paymentStatus,
+      outstandingAmount: paymentStatus === 'pendente' ? Number(outstandingAmount) : undefined,
     };
 
     const localErrors = validateInput(input);
@@ -115,6 +173,11 @@ export default function ReceptionPage() {
       setTutor('');
       setAddress('');
       setPets(['']);
+      setPickupDate('');
+      setPickupTime('');
+      setObservations('');
+      setPaymentStatus('pago');
+      setOutstandingAmount('');
       setSuccessMessage('Cadastro salvo.');
     } catch (error) {
       setErrorMessage(SAVE_ERROR_MESSAGE);
@@ -183,6 +246,87 @@ export default function ReceptionPage() {
           )}
         </div>
 
+        <div className="form-row">
+          <div className="form-field">
+            <label htmlFor="pickupDate">Data da coleta</label>
+            <input
+              id="pickupDate"
+              name="pickupDate"
+              type="date"
+              value={pickupDate}
+              onChange={(event) => { setPickupDate(event.target.value); clearFieldError('pickupDate'); clearStatus(); }}
+              aria-invalid={Boolean(fieldErrors.pickupDate)}
+              aria-describedby={fieldErrors.pickupDate ? 'pickupDate-error' : undefined}
+              disabled={saving}
+              required
+            />
+            {fieldErrors.pickupDate && <span className="field-error" id="pickupDate-error" role="alert">{fieldErrors.pickupDate}</span>}
+          </div>
+
+          <div className="form-field">
+            <label htmlFor="pickupTime">Horário da coleta</label>
+            <input
+              id="pickupTime"
+              name="pickupTime"
+              type="time"
+              value={pickupTime}
+              onChange={(event) => { setPickupTime(event.target.value); clearFieldError('pickupTime'); clearStatus(); }}
+              aria-invalid={Boolean(fieldErrors.pickupTime)}
+              aria-describedby={fieldErrors.pickupTime ? 'pickupTime-error' : undefined}
+              disabled={saving}
+              required
+            />
+            {fieldErrors.pickupTime && <span className="field-error" id="pickupTime-error" role="alert">{fieldErrors.pickupTime}</span>}
+          </div>
+        </div>
+
+        <div className="form-field">
+          <label htmlFor="observations">Observações</label>
+          <textarea
+            id="observations"
+            name="observations"
+            value={observations}
+            onChange={(event) => { setObservations(event.target.value); clearFieldError('observations'); clearStatus(); }}
+            rows={3}
+            disabled={saving}
+          />
+        </div>
+
+        <fieldset className="payment-fieldset">
+          <legend>Pagamento</legend>
+          <label className="radio-row">
+            <input type="radio" name="paymentStatus" checked={paymentStatus === 'pago'} onChange={() => handlePaymentStatusChange('pago')} disabled={saving} />
+            Pago
+          </label>
+          <label className="radio-row">
+            <input type="radio" name="paymentStatus" checked={paymentStatus === 'pendente'} onChange={() => handlePaymentStatusChange('pendente')} disabled={saving} />
+            Pendente
+          </label>
+          <label className="radio-row">
+            <input type="radio" name="paymentStatus" checked={paymentStatus === 'indo_para_banho'} onChange={() => handlePaymentStatusChange('indo_para_banho')} disabled={saving} />
+            Indo para banho
+          </label>
+          {paymentStatus === 'pendente' && (
+            <div className="form-field">
+              <label htmlFor="outstandingAmount">Valor pendente</label>
+              <input
+                id="outstandingAmount"
+                name="outstandingAmount"
+                type="number"
+                min="0"
+                step="0.01"
+                value={outstandingAmount}
+                onChange={(event) => { setOutstandingAmount(event.target.value); clearFieldError('outstandingAmount'); clearStatus(); }}
+                aria-invalid={Boolean(fieldErrors.outstandingAmount)}
+                aria-describedby={fieldErrors.outstandingAmount ? 'outstandingAmount-error' : undefined}
+                disabled={saving}
+                required
+              />
+              {fieldErrors.outstandingAmount && <span className="field-error" id="outstandingAmount-error" role="alert">{fieldErrors.outstandingAmount}</span>}
+            </div>
+          )}
+        </fieldset>
+
         <div className="form-field">
           <label htmlFor="pet-0">Pets</label>
           <div className="pet-inputs">
@@ -231,6 +375,94 @@ export default function ReceptionPage() {
           {saving ? 'Salvando...' : 'Salvar cadastro'}
         </button>
       </form>
+
+      <section className="reception-records" aria-label="Cadastros por coleta">
+        <div className="top-tabs" role="tablist" aria-label="Tipo de cadastro">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={topTab === 'active'}
+            className={`tab-button${topTab === 'active' ? ' tab-button-active' : ''}`}
+            onClick={() => setTopTab('active')}
+          >
+            Ativos <span className="tab-count">{activeItems.length}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={topTab === 'completed'}
+            className={`tab-button${topTab === 'completed' ? ' tab-button-active' : ''}`}
+            onClick={() => setTopTab('completed')}
+          >
+            Concluídas <span className="tab-count">{concludedItems.length}</span>
+          </button>
+        </div>
+
+        {topTab === 'active' && (
+          <div className="tab-panel" role="tabpanel">
+            <DateTabs
+              id="active-date"
+              label="Dias da semana com cadastros ativos"
+              dates={weekDates}
+              activeDate={activeDate}
+              onChange={setActiveDate}
+              formatDate={formatPickupDate}
+              getCount={(date) => activeItems.filter((record) => record.pickupDate === date).length}
+            >
+              {(date) => activeItems.filter((record) => record.pickupDate === date).length > 0 ? (
+                <div className="record-grid">
+                  {activeItems
+                    .filter((record) => record.pickupDate === date)
+                    .map((record) => (
+                      <PetRecordCard
+                        key={record.id}
+                        record={record}
+                        onStatusChange={async () => undefined}
+                        editable
+                        onDetailsSaved={refresh}
+                      />
+                    ))}
+                </div>
+              ) : (
+                !loading && <StateMessage message="Nenhum cadastro ativo nesta data." />
+              )}
+            </DateTabs>
+          </div>
+        )}
+
+        {topTab === 'completed' && (
+          <div className="tab-panel" role="tabpanel">
+            <DateTabs
+              id="concluded-date"
+              label="Dias da semana com cadastros concluídos"
+              dates={weekDates}
+              activeDate={completedDate}
+              onChange={setCompletedDate}
+              formatDate={formatPickupDate}
+              getCount={(date) => concludedItems.filter((record) => record.pickupDate === date).length}
+            >
+              {(date) => concludedItems.filter((record) => record.pickupDate === date).length > 0 ? (
+                <div className="record-grid concluded-grid">
+                  {concludedItems
+                    .filter((record) => record.pickupDate === date)
+                    .map((record) => (
+                      <PetRecordCard
+                        key={record.id}
+                        record={record}
+                        onStatusChange={async () => undefined}
+                        readOnly
+                      />
+                    ))}
+                </div>
+              ) : (
+                !loading && <StateMessage message="Nenhum cadastro concluído nesta data." />
+              )}
+            </DateTabs>
+          </div>
+        )}
+      </section>
+
+
     </section>
   );
 }

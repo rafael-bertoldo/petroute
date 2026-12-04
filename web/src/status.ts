@@ -17,6 +17,9 @@ export function formatPetNames(pets: string[]): string {
  */
 export function getStatusMessages(state: AppState): string[] {
   const messages = state.items
+    .filter((record) =>
+      !(record.pickupStatus === 'coletado' && record.returnStatus === 'entregue'),
+    )
     .filter(
       (record) => record.pickupStatus === 'a_caminho' || record.returnStatus === 'a_caminho',
     )

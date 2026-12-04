@@ -17,7 +17,7 @@ npm run dev
 Isso sobe os dois serviços:
 
 - SPA: `http://localhost:5173`
-- API: `http://localhost:3001`
+- API Nest: `http://localhost:3002`
 
 O Vite faz proxy de `/api` para a API, então o front sempre chama URLs relativas.
 
@@ -43,25 +43,25 @@ npm run build
 npm run start:api
 ```
 
-Nesse modo, a aplicação e a API ficam em `http://localhost:3001`.
+Nesse modo, o build do frontend fica em `web/dist` e a API Nest fica separadamente em `http://localhost:3002`.
 
-Em plataformas como Railway, Render ou Fly.io, a API usa a variável `PORT` quando ela é definida; o start command continua `npm run start:api`.
+Em plataformas como Railway, Render ou Fly.io, a API Nest usa `PORT` quando definida e mantém compatibilidade com `NEST_PORT`; o padrão local é `3002`. O start command continua `npm run start:api`.
 
 ## Deploy no Railway Free
-O projeto já tem `railway.json`, `.railwayignore` e `.nvmrc` para um único serviço (API + SPA). O volume persistente é obrigatório para não perder o `records.json`:
+O projeto já tem `railway.json` e `.railwayignore` para implantar o backend Nest. Configure `DATABASE_URL` com o PostgreSQL provisionado e use `PORT` para a porta pública:
 
 ```bash
 npx --yes @railway/cli login
 npx --yes @railway/cli up -y --new --name petroute --detach
-npx --yes @railway/cli variable set PORT=3001 --service petroute
-npx --yes @railway/cli volume add --mount-path /app/server/data --service petroute
-npx --yes @railway/cli domain --port 3001 --service petroute
+npx --yes @railway/cli variable set DATABASE_URL=<url-do-postgresql> --service petroute
+npx --yes @railway/cli variable set PORT=3002 --service petroute
+npx --yes @railway/cli domain --port 3002 --service petroute
 npx --yes @railway/cli redeploy --service petroute --yes
 ```
 
 O comando `domain` devolve uma URL `https://*.railway.app`, já com HTTPS — use essa URL para instalar o PWA no celular. No plano Free o serviço dorme após alguns minutos sem tráfego; a primeira visita depois disso pode demorar.
 
-O agente `devops` em `.opencode/agents/devops.md` automatiza esse fluxo e valida API, SPA, manifest, service worker e volume.
+Antes do deploy, aplique as migrações Prisma com `npm run prisma:migrate -w server-nest`. O serviço implantado executa o backend Nest; o build do frontend permanece em `web/dist`.
 
 ## Rotas e fluxo
 | Rota | Uso |
@@ -86,13 +86,17 @@ O motorista também tem o botão global **Retornando a loja** (toggle). A recep�
 Novos cadastros feitos na recepção aparecem na lista do motorista também em até 2 segundos, sem recarregar a página.
 
 ## Persistência
-Os dados ficam em `server/data/records.json`, no formato `{ "items": [...], "returningToStore": false }`. O arquivo é criado automaticamente e gravado de forma atômica. Para limpar, apague o arquivo com a API parada.
+Os dados ficam no PostgreSQL por meio do Prisma no backend Nest. Configure `DATABASE_URL` e aplique as migrações com:
+
+```bash
+npm run prisma:migrate -w server-nest
+```
 
 ## Scripts úteis
 ```bash
 npm run typecheck   # checa types de server e web
 npm run build       # compila API e SPA
-npm run start:api   # sobe API + SPA compilada em :3001
+npm run start:api   # inicia apenas a API Nest em :3002
 ```
 
 ## Documentação

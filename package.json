@@ -3,14 +3,14 @@
   "version": "0.1.0",
   "private": true,
   "workspaces": [
-    "server",
+    "server-nest",
     "web"
   ],
   "scripts": {
-    "dev": "concurrently -n api,web -c blue,green \"npm run dev -w server\" \"npm run dev -w web\"",
-    "build": "npm run build -w server && npm run build -w web",
-    "typecheck": "npm run typecheck -w server && npm run typecheck -w web",
-    "start:api": "npm run start -w server"
+    "dev": "concurrently -n api,web -c blue,green \"npm run dev -w server-nest\" \"npm run dev -w web\"",
+    "build": "npm run build -w server-nest && npm run build -w web",
+    "typecheck": "npm run typecheck -w server-nest && npm run typecheck -w web",
+    "start:api": "npm run start -w server-nest"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"

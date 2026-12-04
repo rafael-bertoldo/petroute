@@ -1,0 +1,50 @@
+import { Controller, Get, HttpCode, HttpStatus, Patch, Post, Req } from '@nestjs/common';
+import type { Request, Response } from 'express';
+import { notFound } from '../common/errors';
+import { RecordsService } from './records.service';
+import { validateCreate, validateDetails, validateState, validateStatus } from './validation';
+
+@Controller('api')
+export class RecordsController {
+  constructor(private readonly records: RecordsService) {}
+
+  @Get('records')
+  async getRecords() {
+    return this.records.getState();
+  }
+
+  @Post('records')
+  @HttpCode(HttpStatus.CREATED)
+  async createRecord(@Req() req: Request) {
+    const input = validateCreate(req.body);
+    const record = await this.records.create(input);
+    return { record };
+  }
+
+  @Patch('records/:id/details')
+  async patchRecordDetails(@Req() req: Request) {
+    const patch = validateDetails(req.body);
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const record = await this.records.updateDetails(id, patch);
+    return { record };
+  }
+
+  @Patch('records/:id')
+  async patchRecord(@Req() req: Request) {
+    const patch = validateStatus(req.body);
+    try {
+      const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+      const record = await this.records.updateStatus(id, patch);
+      return { record };
+    } catch (error) {
+      throw error;
+    }
+  }
+
+  @Patch('state')
+  async patchState(@Req() req: Request) {
+    const value = validateState(req.body);
+    const returningToStore = await this.records.setState(value);
+    return { returningToStore };
+  }
+}

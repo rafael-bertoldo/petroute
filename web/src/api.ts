@@ -2,6 +2,7 @@ import type {
   AppState,
   CreateRecordInput,
   PetRecord,
+  PaymentStatus,
   PickupStatus,
   ReturnStatus,
 } from './types';
@@ -17,6 +18,12 @@ export type RecordField =
   | 'tutor'
   | 'address'
   | 'pets'
+  | 'pickupDate'
+  | 'pickupTime'
+  | 'observations'
+  | 'paid'
+  | 'paymentStatus'
+  | 'outstandingAmount'
   | 'pickupStatus'
   | 'returnStatus'
   | 'returningToStore';
@@ -27,14 +34,30 @@ export type RecordStatusPatch = {
   returnStatus?: ReturnStatus;
 };
 
+export type RecordDetailsPatch = {
+  address: string;
+  observations?: string | null;
+  paid: boolean;
+  paymentStatus: PaymentStatus;
+  outstandingAmount?: number | null;
+  pets: string[];
+};
+
 const LIST_ERROR_MESSAGE = 'Não foi possível carregar os cadastros.';
 const CREATE_ERROR_MESSAGE = 'Não foi possível salvar o cadastro.';
 const STATUS_ERROR_MESSAGE = 'Não foi possível atualizar o status.';
+const DETAILS_ERROR_MESSAGE = 'Não foi possível salvar os detalhes.';
 
 const RECORD_FIELDS: RecordField[] = [
   'tutor',
   'address',
   'pets',
+  'pickupDate',
+  'pickupTime',
+  'observations',
+  'paid',
+  'paymentStatus',
+  'outstandingAmount',
   'pickupStatus',
   'returnStatus',
   'returningToStore',
@@ -107,6 +130,16 @@ function isReturnStatus(value: unknown): value is ReturnStatus {
   return typeof value === 'string' && (RETURN_STATUSES as string[]).includes(value);
 }
 
+function normalizePaymentStatus(record: Record<string, unknown>): PaymentStatus | undefined {
+  if (record.paymentStatus === 'pago' || record.paymentStatus === 'pendente' || record.paymentStatus === 'indo_para_banho') {
+    return record.paymentStatus;
+  }
+  if (typeof record.paid === 'boolean') {
+    return record.paid ? 'pago' : 'pendente';
+  }
+  return undefined;
+}
+
 function isPetRecord(value: unknown): value is PetRecord {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     return false;
@@ -120,8 +153,13 @@ function isPetRecord(value: unknown): value is PetRecord {
     Array.isArray(record.pets) &&
     record.pets.every((pet) => typeof pet === 'string') &&
     typeof record.createdAt === 'string' &&
+    typeof record.pickupDate === 'string' &&
+    typeof record.pickupTime === 'string' &&
+    typeof record.paid === 'boolean' &&
+    normalizePaymentStatus(record) !== undefined &&
     isPickupStatus(record.pickupStatus) &&
-    isReturnStatus(record.returnStatus)
+    isReturnStatus(record.returnStatus) &&
+    (record.completed === undefined || typeof record.completed === 'boolean')
   );
 }
 
@@ -214,6 +252,28 @@ export async function updateRecordStatus(
   }
 
   return readRecordResponse(response, STATUS_ERROR_MESSAGE);
+}
+
+export async function updateRecordDetails(
+  id: string,
+  patch: RecordDetailsPatch,
+): Promise<PetRecord> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}/records/${encodeURIComponent(id)}/details`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    });
+  } catch {
+    throw new ApiError('INTERNAL_ERROR', DETAILS_ERROR_MESSAGE);
+  }
+
+  if (!response.ok) {
+    throw await readApiError(response, DETAILS_ERROR_MESSAGE);
+  }
+
+  return readRecordResponse(response, DETAILS_ERROR_MESSAGE);
 }
 
 export async function setReturningToStore(value: boolean): Promise<boolean> {

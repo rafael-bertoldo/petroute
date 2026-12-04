@@ -4,9 +4,11 @@ import {
   updateRecordStatus,
   type RecordStatusPatch,
 } from '../api';
+import DateTabs from '../components/DateTabs';
 import PetRecordCard from '../components/PetRecordCard';
 import StateMessage from '../components/StateMessage';
 import { useAppState } from '../hooks/useAppState';
+import { formatPickupDate } from '../date';
 
 export default function DriverPage() {
   const { state, loading, error, refresh } = useAppState();
@@ -14,6 +16,9 @@ export default function DriverPage() {
   const serverReturning = state?.returningToStore ?? false;
   const [returningOverride, setReturningOverride] = useState<boolean | null>(null);
   const [updatingReturning, setUpdatingReturning] = useState(false);
+  const [activeDate, setActiveDate] = useState<string | null>(null);
+  const [concludedDate, setConcludedDate] = useState<string | null>(null);
+  const [topLevelTab, setTopLevelTab] = useState<'active' | 'concluded'>('active');
 
   const returningToStore = returningOverride ?? serverReturning;
 
@@ -53,7 +58,33 @@ export default function DriverPage() {
     }
   }
 
-  const isEmpty = state !== null && state.items.length === 0;
+  const activeItems = state?.items.filter((record) =>
+    !(record.pickupStatus === 'coletado' && record.returnStatus === 'entregue'),
+  ) ?? [];
+  const concludedItems = state?.items.filter((record) =>
+    record.pickupStatus === 'coletado' && record.returnStatus === 'entregue',
+  ) ?? [];
+  const isEmpty = state !== null && activeItems.length === 0 && concludedItems.length === 0;
+
+  const weekDates = (() => {
+    const today = new Date();
+    const monday = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    const weekday = (monday.getDay() + 6) % 7;
+    monday.setDate(monday.getDate() - weekday);
+
+    return Array.from({ length: 7 }, (_, index) => {
+      const date = new Date(monday);
+      date.setDate(monday.getDate() + index);
+      const year = date.getFullYear();
+      const month = String(date.getMonth() + 1).padStart(2, '0');
+      const day = String(date.getDate()).padStart(2, '0');
+      return `${year}-${month}-${day}`;
+    });
+  })();
+
+  const activeDates = weekDates;
+  const concludedDates = weekDates;
+
 
   return (
     <section className="page">
@@ -100,15 +131,95 @@ export default function DriverPage() {
         <StateMessage message="Nenhum cadastro ainda. Volte à recepção para cadastrar." />
       )}
 
-      {state !== null && state.items.length > 0 && (
-        <div className="record-grid">
-          {state.items.map((record) => (
-            <PetRecordCard
-              key={record.id}
-              record={record}
-              onStatusChange={(patch) => handleStatusChange(record.id, patch)}
-            />
-          ))}
+      {state !== null && (activeItems.length > 0 || concludedItems.length > 0) && (
+        <div className="top-tabs">
+          <div className="top-tab-list" role="tablist" aria-label="Cadastros do motorista">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={topLevelTab === 'active'}
+              className={`top-tab${topLevelTab === 'active' ? ' top-tab-active' : ''}`}
+              onClick={() => setTopLevelTab('active')}
+            >
+              Em andamento
+              <span className="tab-count">{activeItems.length}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={topLevelTab === 'concluded'}
+              className={`top-tab${topLevelTab === 'concluded' ? ' top-tab-active' : ''}`}
+              onClick={() => setTopLevelTab('concluded')}
+            >
+              Concluídas
+              <span className="tab-count">{concludedItems.length}</span>
+            </button>
+          </div>
+
+          {topLevelTab === 'active' && (
+            <section className="record-section" aria-label="Cadastros em andamento">
+              <DateTabs
+                id="active-date"
+                label="Dias da semana com coletas em andamento"
+                dates={activeDates}
+                activeDate={activeDate}
+                onChange={setActiveDate}
+                formatDate={formatPickupDate}
+                getCount={(date) => activeItems.filter((record) => record.pickupDate === date).length}
+              >
+                {(date) => {
+                  const records = activeItems.filter((record) => record.pickupDate === date);
+                  return records.length > 0 ? (
+                    <div className="record-grid">
+                      {records.map((record) => (
+                        <div key={record.id}>
+                          <PetRecordCard
+                            record={record}
+                            onStatusChange={(patch) => handleStatusChange(record.id, patch)}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <StateMessage message="Nenhum cadastro ativo nesta data." />
+                  );
+                }}
+              </DateTabs>
+            </section>
+          )}
+
+          {topLevelTab === 'concluded' && (
+            <section className="record-section concluded-section" aria-label="Cadastros concluídos">
+              <DateTabs
+                id="concluded-date"
+                label="Dias da semana com coletas concluídas"
+                dates={concludedDates}
+                activeDate={concludedDate}
+                onChange={setConcludedDate}
+                formatDate={formatPickupDate}
+                getCount={(date) => concludedItems.filter((record) => record.pickupDate === date).length}
+              >
+                {(date) => {
+                  const records = concludedItems.filter((record) => record.pickupDate === date);
+                  return records.length > 0 ? (
+                    <div className="record-grid">
+                      {records.map((record) => (
+                        <div key={record.id}>
+                          <PetRecordCard
+                            record={record}
+                            onStatusChange={(patch) => handleStatusChange(record.id, patch)}
+                            readOnly
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <StateMessage message="Nenhum cadastro concluído nesta data." />
+                  );
+                }}
+              </DateTabs>
+            </section>
+          )}
         </div>
       )}
     </section>

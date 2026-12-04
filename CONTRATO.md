@@ -3,10 +3,10 @@
 Backend e frontend devem implementar exatamente este contrato. Qualquer divergência deve ser reportada ao PO antes de mudar o formato.
 
 ## Endereços
-- Dev: SPA em `http://localhost:5173`, API em `http://localhost:3001`.
-- O Vite faz proxy de `/api` para `http://localhost:3001`.
+- Dev: SPA em `http://localhost:5173`, API em `http://localhost:3002`.
+- O Vite faz proxy de `/api` para `http://localhost:3002`.
 - O front chama sempre URLs relativas a partir de `/api`. `VITE_API_URL` é opcional; se definido, deve terminar em `/api`.
-- Em produção, o Express serve `web/dist` e as rotas SPA na mesma origem. API continua em `/api`.
+- Em desenvolvimento, o Vite serve o frontend e faz proxy da API Nest. Em produção local, a API Nest e o build do Vite são iniciados/servidos separadamente; a API continua em `/api`.
 
 ## Modelo canônico
 ```ts
@@ -18,6 +18,15 @@ type PetRecord = {
   tutor: string;            // 1..120 após trim
   address: string;          // 1..240 após trim
   pets: string[];           // 1..20, cada um 1..80 após trim
+  pickupDate: string;       // AAAA-MM-DD
+  pickupTime: string;       // HH:mm
+  observations?: string | null;
+  isPaid: boolean;
+  outstandingAmount: number | null;
+  estimatedDistanceKm: number | null;
+  estimatedDurationMin: number | null;
+  estimatedOriginAddress: string | null;
+  estimatedProvider: 'osrm-nominatim' | 'haversine-fallback' | null;
   createdAt: string;        // ISO 8601
   pickupStatus: PickupStatus;
   returnStatus: ReturnStatus;
@@ -31,16 +40,10 @@ type AppState = {
 Registros antigos em disco (sem os campos de status) devem ser migrados na leitura para `pendente`/`pendente`.
 
 ## Persistência
-Arquivo: `server/data/records.json`, com conteúdo:
-```json
-{
-  "items": [ { "id": "…", "tutor": "Maria", "address": "…", "pets": ["Rex"], "createdAt": "…", "pickupStatus": "pendente", "returnStatus": "pendente" } ],
-  "returningToStore": false
-}
-```
-- Se não existir ou estiver corrompido/não-objeto: logar aviso e reescrever com `{ "items": [], "returningToStore": false }` no startup.
-- Aceitar o formato antigo (array puro) e convertê-lo para o objeto acima na leitura.
-- Escrita atômica: gravar `records.json.tmp` e renomear. Manter fila de escrita.
+Os dados são persistidos no PostgreSQL configurado pela variável `DATABASE_URL`, por meio do Prisma no backend Nest.
+- O modelo de persistência representa os registros e o estado `returningToStore` conforme o modelo canônico.
+- Migrações devem ser aplicadas com `npm run prisma:migrate -w server-nest`.
+- Não há arquivo local `records.json`, volume de JSON nem serviço Express legado.
 
 ## Endpoints
 
@@ -52,7 +55,8 @@ Arquivo: `server/data/records.json`, com conteúdo:
 É o único endpoint usado pelo polling das duas telas.
 
 ### `POST /api/records`
-Request: `{ "tutor": "Maria", "address": "Rua A, 123", "pets": ["Rex", "Mimi"] }`
+Request: `{ "tutor": "Maria", "address": "Rua A, 123", "pets": ["Rex", "Mimi"], "pickupDate": "2026-12-03", "pickupTime": "14:30", "observations": "Cobrir ao sair", "isPaid": false, "outstandingAmount": 25 }`
+`outstandingAmount` é obrigatório e positivo quando `isPaid=false`; para `isPaid=true` deve ser omitido ou `null`.
 `201`: `{ "record": PetRecord }` com status iniciais `pendente`/`pendente`.
 
 ### `PATCH /api/records/:id`
@@ -66,6 +70,22 @@ Valores aceitos: `pickupStatus` ∈ `pendente|a_caminho|coletado`; `returnStatus
 - `200`: `{ "record": PetRecord }` atualizado.
 - `404`: id inexistente.
 - `422`: campo inválido ou nenhum campo enviado.
+
+### `PATCH /api/records/:id/details`
+Request: todos os campos abaixo são obrigatórios:
+```json
+{ "address": "Rua Nova, 123", "pets": ["Rex", "Mimi"], "observations": "Cobrir ao sair", "paid": false, "outstandingAmount": 25 }
+```
+- `address`: texto após trim com 1..240 caracteres.
+- `pets`: array obrigatório com 1..20 itens; cada item deve ser texto com 1..80 caracteres após trim.
+- `observations`: opcional; string com máximo de 1000 caracteres após trim; `null` limpa o campo.
+- `paid`: legado boolean opcional quando `paymentStatus` não é enviado; `paymentStatus` (`pago|pendente|indo_para_banho`) é aceito pelo backend. Para detalhes, `paid` boolean ou `paymentStatus` válido é obrigatório.
+- `paid=false`: `outstandingAmount` obrigatório, número positivo.
+- `paid=true`: `outstandingAmount` deve ser omitido ou `null` e será persistido como `null`.
+- O cadastro só pode ser editado enquanto não estiver concluído (`pickupStatus !== coletado` ou `returnStatus !== entregue`).
+- `200`: `{ "record": PetRecord }` atualizado.
+- `404`: id inexistente.
+- `422 VALIDATION_ERROR`: endereço, pets, observações ou pagamento inválidos; ou cadastro concluído com mensagem de edição não permitida.
 
 ### `PATCH /api/state`
 Request: `{ "returningToStore": true }`
@@ -88,7 +108,7 @@ Envelope único:
 - `404 NOT_FOUND` — mensagem `Cadastro não encontrado.`
 - `500 INTERNAL_ERROR` — mensagem `Erro interno do servidor.`
 
-Chaves possíveis de `fields`: `tutor`, `address`, `pets`, `pickupStatus`, `returnStatus`, `returningToStore`.
+Chaves possíveis de `fields`: `tutor`, `address`, `pets`, `pickupDate`, `pickupTime`, `observations`, `paid`, `outstandingAmount`, `pickupStatus`, `returnStatus`, `returningToStore`.
 
 Mensagens de validação já definidas para cadastro permanecem as mesmas. Novas:
 - `pickupStatus`: `Status de retirada inválido.`

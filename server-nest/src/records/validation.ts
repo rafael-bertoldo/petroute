@@ -1,0 +1,182 @@
+import { badRequest, FieldErrors, ValidationException } from '../common/errors';
+
+export type PaymentStatus = 'pago' | 'pendente' | 'indo_para_banho';
+export type CreateInput = {
+  tutor: string;
+  address: string;
+  pets: string[];
+  pickupDate: Date;
+  pickupTime: string;
+  observations: string | null;
+  paymentStatus: PaymentStatus;
+  outstandingAmount: number | null;
+};
+export type StatusPatch = { pickupStatus?: 'pendente' | 'a_caminho' | 'coletado'; returnStatus?: 'pendente' | 'a_caminho' | 'entregue' };
+export type DetailsPatch = { address: string; pets: string[]; observations: string | null; paymentStatus: PaymentStatus; outstandingAmount: number | null };
+
+export function isObjectBody(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+export function validateCreate(body: unknown): CreateInput {
+  if (!isObjectBody(body)) badRequest();
+  const fields: FieldErrors = {};
+  const tutor = typeof body.tutor === 'string' ? body.tutor.trim() : '';
+  const address = typeof body.address === 'string' ? body.address.trim() : '';
+  const petsValue = body.pets;
+  const pets = Array.isArray(petsValue) ? petsValue.map((pet) => typeof pet === 'string' ? pet.trim() : '') : [];
+  const pickupDateValue = body.pickupDate;
+  const pickupTimeValue = body.pickupTime;
+  const observationsValue = body.observations;
+  const paymentStatusValue = body.paymentStatus;
+  const paymentStatus: PaymentStatus | null = typeof paymentStatusValue === 'string' && ['pago', 'pendente', 'indo_para_banho'].includes(paymentStatusValue)
+    ? paymentStatusValue as PaymentStatus
+    : typeof paymentStatusValue === 'undefined' && typeof body.paid === 'boolean'
+      ? (body.paid ? 'pago' : 'pendente')
+      : null;
+  const outstandingAmountValue = body.outstandingAmount;
+
+  if (!tutor) fields.tutor = 'Informe o nome do tutor.';
+  else if (tutor.length > 120) fields.tutor = 'Use até 120 caracteres.';
+  if (!address) fields.address = 'Informe o endereço.';
+  else if (address.length > 240) fields.address = 'Use até 240 caracteres.';
+  if (pets.length === 0 || pets.every((pet) => pet.length === 0)) fields.pets = 'Informe ao menos 1 pet.';
+  else if (pets.length > 20) fields.pets = 'Máximo de 20 pets.';
+  else if (pets.some((pet) => pet.length === 0 || pet.length > 80)) fields.pets = 'Cada pet deve ter de 1 a 80 caracteres.';
+
+  let pickupDate: Date | null = null;
+  if (typeof pickupDateValue !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(pickupDateValue)) {
+    fields.pickupDate = 'Informe uma data válida no formato AAAA-MM-DD.';
+  } else {
+    pickupDate = new Date(`${pickupDateValue}T00:00:00.000Z`);
+    if (Number.isNaN(pickupDate.getTime()) || pickupDate.toISOString().slice(0, 10) !== pickupDateValue) {
+      fields.pickupDate = 'Informe uma data válida no formato AAAA-MM-DD.';
+      pickupDate = null;
+    }
+  }
+
+  if (typeof pickupTimeValue !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(pickupTimeValue)) {
+    fields.pickupTime = 'Informe um horário válido no formato HH:mm.';
+  }
+
+  let observations: string | null = null;
+  if (observationsValue !== undefined && observationsValue !== null) {
+    if (typeof observationsValue !== 'string') fields.observations = 'Observações devem ser um texto.';
+    else {
+      observations = observationsValue.trim();
+      if (observations.length > 1000) fields.observations = 'Use até 1000 caracteres.';
+      if (!observations) observations = null;
+    }
+  }
+
+  if (!paymentStatus) fields.paymentStatus = 'Informe um status de pagamento válido.';
+  let outstandingAmount: number | null = null;
+  if (paymentStatus === 'pendente') {
+    if (typeof outstandingAmountValue !== 'number' || !Number.isFinite(outstandingAmountValue) || outstandingAmountValue <= 0) {
+      fields.outstandingAmount = 'Informe um valor pendente positivo.';
+    } else {
+      outstandingAmount = Math.round(outstandingAmountValue * 100) / 100;
+      if (outstandingAmount <= 0) fields.outstandingAmount = 'Informe um valor pendente positivo.';
+    }
+  } else if (paymentStatus && outstandingAmountValue !== undefined && outstandingAmountValue !== null) {
+    fields.outstandingAmount = 'Valor pendente não deve ser informado quando pago ou indo para banho.';
+  }
+
+  if (Object.keys(fields).length) throw new ValidationException('Não foi possível salvar o cadastro.', fields);
+  return { tutor, address, pets, pickupDate: pickupDate!, pickupTime: pickupTimeValue as string, observations, paymentStatus: paymentStatus as PaymentStatus, outstandingAmount };
+}
+
+export function validateDetails(body: unknown): DetailsPatch {
+  if (!isObjectBody(body)) badRequest();
+  const fields: FieldErrors = {};
+  const own = (key: string) => Object.prototype.hasOwnProperty.call(body, key);
+
+  if (!own('address') || typeof body.address !== 'string') {
+    fields.address = 'Informe o endereço.';
+  }
+  const address = typeof body.address === 'string' ? body.address.trim() : '';
+  if (own('address') && typeof body.address === 'string') {
+    if (!address) fields.address = 'Informe o endereço.';
+    else if (address.length > 240) fields.address = 'Use até 240 caracteres.';
+  }
+
+  const ownPets = own('pets');
+  const petsValue = body.pets;
+  const pets = ownPets && Array.isArray(petsValue)
+    ? petsValue.map((pet) => typeof pet === 'string' ? pet.trim() : '')
+    : [];
+  if (!ownPets || !Array.isArray(petsValue)) {
+    fields.pets = 'Informe ao menos 1 pet.';
+  } else if (pets.length === 0) {
+    fields.pets = 'Informe ao menos 1 pet.';
+  } else if (pets.length > 20) {
+    fields.pets = 'Máximo de 20 pets.';
+  } else if (pets.some((pet) => pet.length === 0 || pet.length > 80)) {
+    fields.pets = 'Cada pet deve ter de 1 a 80 caracteres.';
+  }
+
+  let observations: string | null = null;
+  if (own('observations') && body.observations !== undefined && body.observations !== null) {
+    if (typeof body.observations !== 'string') fields.observations = 'Observações devem ser um texto.';
+    else {
+      observations = body.observations.trim();
+      if (observations.length > 1000) fields.observations = 'Use até 1000 caracteres.';
+      if (!observations) observations = null;
+    }
+  }
+
+  let paymentStatus: PaymentStatus | null = null;
+  if (own('paymentStatus') && typeof body.paymentStatus === 'string' && ['pago', 'pendente', 'indo_para_banho'].includes(body.paymentStatus)) {
+    paymentStatus = body.paymentStatus as PaymentStatus;
+  } else if (!own('paymentStatus') && typeof body.paid === 'boolean') {
+    paymentStatus = body.paid ? 'pago' : 'pendente';
+  } else {
+    fields.paymentStatus = 'Informe um status de pagamento válido.';
+  }
+
+  let outstandingAmount: number | null = null;
+  if (paymentStatus === 'pendente') {
+    if (typeof body.outstandingAmount !== 'number' || !Number.isFinite(body.outstandingAmount) || body.outstandingAmount <= 0) {
+      fields.outstandingAmount = 'Informe um valor pendente positivo.';
+    } else {
+      outstandingAmount = Math.round(body.outstandingAmount * 100) / 100;
+      if (outstandingAmount <= 0) fields.outstandingAmount = 'Informe um valor pendente positivo.';
+    }
+  } else if (paymentStatus && body.outstandingAmount !== undefined && body.outstandingAmount !== null) {
+    fields.outstandingAmount = 'Valor pendente não deve ser informado quando pago ou indo para banho.';
+  }
+
+  if (Object.keys(fields).length) throw new ValidationException('Não foi possível atualizar os detalhes.', fields);
+  return { address, pets, observations, paymentStatus: paymentStatus as PaymentStatus, outstandingAmount };
+}
+
+export function validateStatus(body: unknown): StatusPatch {
+  if (!isObjectBody(body)) badRequest();
+  const fields: FieldErrors = {};
+  const value: StatusPatch = {};
+  const own = (key: string) => Object.prototype.hasOwnProperty.call(body, key);
+
+  if (own('pickupStatus')) {
+    if (typeof body.pickupStatus === 'string' && ['pendente', 'a_caminho', 'coletado'].includes(body.pickupStatus)) {
+      value.pickupStatus = body.pickupStatus as StatusPatch['pickupStatus'];
+    } else fields.pickupStatus = 'Status de retirada inválido.';
+  }
+  if (own('returnStatus')) {
+    if (typeof body.returnStatus === 'string' && ['pendente', 'a_caminho', 'entregue'].includes(body.returnStatus)) {
+      value.returnStatus = body.returnStatus as StatusPatch['returnStatus'];
+    } else fields.returnStatus = 'Status de devolução inválido.';
+  }
+  if (!own('pickupStatus') && !own('returnStatus')) {
+    fields.pickupStatus = 'Informe ao menos um status.';
+    fields.returnStatus = 'Informe ao menos um status.';
+  }
+  if (Object.keys(fields).length) throw new ValidationException('Não foi possível atualizar o status.', fields);
+  return value;
+}
+
+export function validateState(body: unknown): boolean {
+  if (!isObjectBody(body) || typeof body.returningToStore !== 'boolean') {
+    throw new ValidationException('Não foi possível atualizar o status.', { returningToStore: 'Informe verdadeiro ou falso.' });
+  }
+  return body.returningToStore;
+}

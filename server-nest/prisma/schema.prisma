@@ -1,0 +1,54 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum PickupStatus {
+  pendente
+  a_caminho
+  coletado
+}
+
+enum ReturnStatus {
+  pendente
+  a_caminho
+  entregue
+}
+
+enum PaymentStatus {
+  pago
+  pendente
+  indo_para_banho
+}
+
+model PetRecord {
+  id           String       @id
+  tutor        String
+  address      String
+  pets         String[]
+  pickupDate   DateTime
+  pickupTime   String
+  observations String?
+  paymentStatus PaymentStatus @default(indo_para_banho)
+  outstandingAmount Decimal? @db.Decimal(10, 2)
+  estimatedDistanceKm Float?
+  estimatedDurationMin Float?
+  estimatedOriginAddress String?
+  estimatedProvider String?
+  createdAt    DateTime     @default(now())
+  pickupStatus PickupStatus @default(pendente)
+  returnStatus ReturnStatus @default(pendente)
+
+  @@index([createdAt])
+  @@map("pet_records")
+}
+
+model AppState {
+  id               Int     @id @default(1)
+  returningToStore Boolean @default(false)
+
+  @@map("app_state")
+}

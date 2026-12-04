@@ -1,11 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
-import type { RecordStatusPatch } from '../api';
-import type { PetRecord, PickupStatus, ReturnStatus } from '../types';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { ApiError, updateRecordDetails, type RecordDetailsPatch, type RecordFieldErrors, type RecordStatusPatch } from '../api';
+import type { PaymentStatus, PetRecord, PickupStatus, ReturnStatus } from '../types';
+import { formatPickupDate } from '../date';
 import { buildWazeUrl } from '../waze';
 
 type PetRecordCardProps = {
   record: PetRecord;
   onStatusChange: (patch: RecordStatusPatch) => Promise<void>;
+  readOnly?: boolean;
+  editable?: boolean;
+  onDetailsSaved?: () => void;
 };
 
 type StatusSnapshot = {
@@ -13,13 +17,39 @@ type StatusSnapshot = {
   returnStatus: ReturnStatus;
 };
 
-export default function PetRecordCard({ record, onStatusChange }: PetRecordCardProps) {
+export default function PetRecordCard({
+  record,
+  onStatusChange,
+  readOnly = false,
+  editable = false,
+  onDetailsSaved,
+}: PetRecordCardProps) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState(false);
   const [statusOverride, setStatusOverride] = useState<StatusSnapshot | null>(null);
+  const [editingFields, setEditingFields] = useState({
+    address: false,
+    observations: false,
+    paymentStatus: false,
+    outstandingAmount: false,
+    pets: false,
+  });
+  const [savingDetails, setSavingDetails] = useState(false);
+  const [address, setAddress] = useState(record.address);
+  const [observations, setObservations] = useState(record.observations ?? '');
+  const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>(
+    record.paymentStatus ?? (record.paid ? 'pago' : 'pendente'),
+  );
+  const [outstandingAmount, setOutstandingAmount] = useState(
+    record.outstandingAmount == null ? '' : String(record.outstandingAmount),
+  );
+  const [detailsErrors, setDetailsErrors] = useState<RecordFieldErrors>({});
+  const [detailsError, setDetailsError] = useState<string | null>(null);
+  const [pets, setPets] = useState<string[]>(record.pets);
 
   const pickupStatus = statusOverride?.pickupStatus ?? record.pickupStatus;
   const returnStatus = statusOverride?.returnStatus ?? record.returnStatus;
+  const isConcluded = pickupStatus === 'coletado' && returnStatus === 'entregue';
 
   const latestStatusRef = useRef({ pickupStatus, returnStatus });
   latestStatusRef.current = { pickupStatus, returnStatus };
@@ -40,7 +70,89 @@ export default function PetRecordCard({ record, onStatusChange }: PetRecordCardP
     setStatusOverride(null);
     setPending(false);
     setError(false);
+    setEditingFields({ address: false, observations: false, paymentStatus: false, outstandingAmount: false, pets: false });
+    setSavingDetails(false);
+    setAddress(record.address);
+    setObservations(record.observations ?? '');
+    setPaymentStatus(record.paymentStatus ?? (record.paid ? 'pago' : 'pendente'));
+    setOutstandingAmount(record.outstandingAmount == null ? '' : String(record.outstandingAmount));
+    setPets(record.pets);
+    setDetailsErrors({});
+    setDetailsError(null);
   }, [record.id]);
+
+  useEffect(() => {
+    setAddress(record.address);
+    setObservations(record.observations ?? '');
+    setPaymentStatus(record.paymentStatus ?? (record.paid ? 'pago' : 'pendente'));
+    setOutstandingAmount(record.outstandingAmount == null ? '' : String(record.outstandingAmount));
+    setPets(record.pets);
+  }, [record.address, record.observations, record.paid, record.paymentStatus, record.outstandingAmount, record.pets]);
+
+  const originalPaymentStatus = record.paymentStatus ?? (record.paid ? 'pago' : 'pendente');
+  const originalOutstandingAmount = record.outstandingAmount == null ? '' : String(record.outstandingAmount);
+  const hasUnsavedChanges =
+    address !== record.address ||
+    observations !== (record.observations ?? '') ||
+    paymentStatus !== originalPaymentStatus ||
+    outstandingAmount !== originalOutstandingAmount ||
+    pets.join('\u0001') !== record.pets.join('\u0001');
+
+  function toggleEditingField(field: keyof typeof editingFields): void {
+    setEditingFields((current) => ({ ...current, [field]: !current[field] }));
+  }
+
+  async function handleDetailsSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+
+    const nextErrors: RecordFieldErrors = {};
+    const trimmedAddress = address.trim();
+    if (!trimmedAddress) nextErrors.address = 'Informe o endereço.';
+    else if (trimmedAddress.length > 240) nextErrors.address = 'Use até 240 caracteres.';
+
+    const trimmedObservations = observations.trim();
+    if (trimmedObservations.length > 1000) nextErrors.observations = 'Use até 1000 caracteres.';
+
+    const trimmedPets = pets.map((pet) => pet.trim());
+    if (trimmedPets.length === 0) nextErrors.pets = 'Informe ao menos 1 pet.';
+    else if (trimmedPets.length > 20) nextErrors.pets = 'Máximo de 20 pets.';
+    else if (trimmedPets.some((pet) => pet.length < 1 || pet.length > 80)) nextErrors.pets = 'Cada pet deve ter de 1 a 80 caracteres.';
+
+    const amount = paymentStatus === 'pendente' ? Number(outstandingAmount) : null;
+    if (paymentStatus === 'pendente' && (!outstandingAmount.trim() || !Number.isFinite(amount) || amount === null || amount <= 0)) {
+      nextErrors.outstandingAmount = 'Informe um valor pendente positivo.';
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      setDetailsErrors(nextErrors);
+      setDetailsError('Não foi possível salvar os detalhes.');
+      return;
+    }
+
+    const patch: RecordDetailsPatch = {
+      address: trimmedAddress,
+      observations: trimmedObservations || null,
+      paid: paymentStatus === 'pago',
+      paymentStatus,
+      outstandingAmount: paymentStatus === 'pendente' ? amount : null,
+      pets: pets.map((pet) => pet.trim()),
+    };
+
+    setSavingDetails(true);
+    setDetailsErrors({});
+    setDetailsError(null);
+
+    try {
+      await updateRecordDetails(record.id, patch);
+      setEditingFields({ address: false, observations: false, paymentStatus: false, outstandingAmount: false, pets: false });
+      onDetailsSaved?.();
+    } catch (caught) {
+      setDetailsError(caught instanceof ApiError ? caught.message : 'Não foi possível salvar os detalhes.');
+      setDetailsErrors(caught instanceof ApiError ? caught.fields : {});
+    } finally {
+      setSavingDetails(false);
+    }
+  }
 
   async function handleStatusChange(patch: RecordStatusPatch): Promise<void> {
     if (pending) return;
@@ -125,21 +237,166 @@ export default function PetRecordCard({ record, onStatusChange }: PetRecordCardP
   return (
     <article className="record-card">
       <h2 className="record-tutor">{record.tutor}</h2>
-      <p className="record-address">{record.address}</p>
 
-      <div className="record-pets">
-        <span className="pets-label">Pets</span>
-        <ul className="pet-list">
-          {record.pets.map((pet, index) => (
-            <li className="pet-chip" key={`${pet}-${index}`}>{pet}</li>
-          ))}
-        </ul>
-      </div>
+      {editable && !readOnly && !isConcluded ? (
+        <form className="details-edit-form" onSubmit={handleDetailsSubmit} noValidate>
+          <div className="inline-detail">
+            <div className="inline-detail-heading">
+              <span className="detail-label">Endereço:</span>
+              <button type="button" className="pencil-button" onClick={() => toggleEditingField('address')} aria-label="Editar endereço" disabled={savingDetails}>✎</button>
+            </div>
+            {editingFields.address ? (
+              <div className="form-field">
+                <label className="sr-only" htmlFor={`address-${record.id}`}>Endereço</label>
+                <input id={`address-${record.id}`} name="address" type="text" value={address} onChange={(event) => { setAddress(event.target.value); setDetailsErrors((current) => ({ ...current, address: undefined })); }} aria-invalid={Boolean(detailsErrors.address)} aria-describedby={detailsErrors.address ? `address-error-${record.id}` : undefined} disabled={savingDetails} />
+                {detailsErrors.address && <span className="field-error" id={`address-error-${record.id}`} role="alert">{detailsErrors.address}</span>}
+              </div>
+            ) : (
+              <p className="record-address-value">
+                {address || 'Não informado'}
+              </p>
+            )}
+          </div>
 
-      <div className="status-controls" aria-busy={pending}>
-        {renderPickupControl()}
-        {renderReturnControl()}
-      </div>
+          <dl className="record-details">
+            <div><dt>Data da coleta</dt><dd>{formatPickupDate(record.pickupDate || 'Não informada')}</dd></div>
+            <div><dt>Horário da coleta</dt><dd>{record.pickupTime || 'Não informado'}</dd></div>
+          </dl>
+
+          <div className="inline-detail record-pets-edit">
+            <div className="inline-detail-heading">
+              <span className="detail-label">Pets:</span>
+              <button type="button" className="pencil-button" onClick={() => toggleEditingField('pets')} aria-label="Editar pets" disabled={savingDetails}>✎</button>
+            </div>
+            {editingFields.pets ? (
+              <div className="pet-edit-fields">
+                {pets.map((pet, index) => (
+                  <div className="pet-row" key={index}>
+                    <label className="sr-only" htmlFor={`pets-${record.id}-${index}`}>Pet {index + 1}</label>
+                    <input id={`pets-${record.id}-${index}`} type="text" maxLength={80} value={pet} onChange={(event) => { setPets((current) => current.map((value, petIndex) => petIndex === index ? event.target.value : value)); setDetailsErrors((current) => ({ ...current, pets: undefined })); }} aria-invalid={Boolean(detailsErrors.pets)} aria-describedby={detailsErrors.pets ? `pets-error-${record.id}` : undefined} disabled={savingDetails} />
+                    <button type="button" className="secondary-button" onClick={() => setPets((current) => current.filter((_, petIndex) => petIndex !== index))} disabled={savingDetails || pets.length <= 1}>Remover</button>
+                  </div>
+                ))}
+                <button type="button" className="secondary-button add-pet-button" onClick={() => setPets((current) => current.length < 20 ? [...current, ''] : current)} disabled={savingDetails || pets.length >= 20}>Adicionar pet</button>
+                {detailsErrors.pets && <span className="field-error" id={`pets-error-${record.id}`} role="alert">{detailsErrors.pets}</span>}
+              </div>
+            ) : (
+              <ul className="pet-list">
+                {pets.map((pet, index) => <li className="pet-chip" key={`${pet}-${index}`}>{pet}</li>)}
+              </ul>
+            )}
+          </div>
+
+          <div className="inline-detail">
+            <div className="inline-detail-heading">
+              <span className="detail-label">Observações:</span>
+              <button type="button" className="pencil-button" onClick={() => toggleEditingField('observations')} aria-label="Editar observações" disabled={savingDetails}>✎</button>
+            </div>
+            {editingFields.observations ? (
+              <div className="form-field">
+                <label className="sr-only" htmlFor={`observations-${record.id}`}>Observações</label>
+                <textarea id={`observations-${record.id}`} name="observations" rows={3} value={observations} onChange={(event) => { setObservations(event.target.value); setDetailsErrors((current) => ({ ...current, observations: undefined })); }} aria-invalid={Boolean(detailsErrors.observations)} aria-describedby={detailsErrors.observations ? `observations-error-${record.id}` : undefined} disabled={savingDetails} />
+                {detailsErrors.observations && <span className="field-error" id={`observations-error-${record.id}`} role="alert">{detailsErrors.observations}</span>}
+              </div>
+            ) : <p className="record-address-value">{observations || 'Nenhuma observação'}</p>}
+          </div>
+
+          <fieldset className="payment-fieldset details-payment">
+            <legend>
+              Pagamento
+              <button type="button" className="pencil-button legend-pencil" onClick={() => toggleEditingField('paymentStatus')} aria-label="Editar pagamento" disabled={savingDetails}>✎</button>
+            </legend>
+            {editingFields.paymentStatus ? (
+              <>
+                <label className="radio-row"><input type="radio" name={`paymentStatus-${record.id}`} checked={paymentStatus === 'pago'} onChange={() => { setPaymentStatus('pago'); setOutstandingAmount(''); setDetailsErrors((current) => ({ ...current, paid: undefined, paymentStatus: undefined, outstandingAmount: undefined })); }} disabled={savingDetails} />Pago</label>
+                <label className="radio-row"><input type="radio" name={`paymentStatus-${record.id}`} checked={paymentStatus === 'pendente'} onChange={() => { setPaymentStatus('pendente'); setDetailsErrors((current) => ({ ...current, paid: undefined, paymentStatus: undefined })); }} disabled={savingDetails} />Pendente</label>
+                <label className="radio-row"><input type="radio" name={`paymentStatus-${record.id}`} checked={paymentStatus === 'indo_para_banho'} onChange={() => { setPaymentStatus('indo_para_banho'); setOutstandingAmount(''); setDetailsErrors((current) => ({ ...current, paid: undefined, paymentStatus: undefined, outstandingAmount: undefined })); }} disabled={savingDetails} />Indo para banho</label>
+              </>
+            ) : <span className="payment-value">{paymentStatus === 'indo_para_banho' ? 'Indo para banho' : paymentStatus === 'pago' ? 'Pago' : 'Pendente'}</span>}
+          </fieldset>
+
+          {paymentStatus === 'pendente' && (
+            <div className="inline-detail">
+              <div className="inline-detail-heading">
+                <span className="detail-label">Valor pendente:</span>
+                <button type="button" className="pencil-button" onClick={() => toggleEditingField('outstandingAmount')} aria-label="Editar valor pendente" disabled={savingDetails}>✎</button>
+              </div>
+              {editingFields.outstandingAmount ? (
+                <div className="form-field">
+                  <label className="sr-only" htmlFor={`outstanding-${record.id}`}>Valor pendente</label>
+                  <input id={`outstanding-${record.id}`} name="outstandingAmount" type="number" min="0.01" step="0.01" value={outstandingAmount} onChange={(event) => { setOutstandingAmount(event.target.value); setDetailsErrors((current) => ({ ...current, outstandingAmount: undefined })); }} aria-invalid={Boolean(detailsErrors.outstandingAmount)} aria-describedby={detailsErrors.outstandingAmount ? `outstanding-error-${record.id}` : undefined} disabled={savingDetails} />
+                  {detailsErrors.outstandingAmount && <span className="field-error" id={`outstanding-error-${record.id}`} role="alert">{detailsErrors.outstandingAmount}</span>}
+                </div>
+              ) : <p className="record-address-value">{outstandingAmount ? Number(outstandingAmount).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) : 'Não informado'}</p>}
+            </div>
+          )}
+
+          {detailsError && <p className="status-error" role="alert">{detailsError}</p>}
+          {hasUnsavedChanges && <div className="details-actions"><button type="submit" className="primary-button" disabled={savingDetails}>Salvar</button></div>}
+        </form>
+      ) : (
+        <>
+          <p className="record-address">
+            <span className="detail-label">Endereço:</span>{' '}
+            <span className="record-address-row">
+              <span>{record.address}</span>
+              {!readOnly && !editable && record.address.trim() && (
+                <a
+                  className="waze-navigation-icon"
+                  href={buildWazeUrl(record.address)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label={`Abrir endereço no Waze: ${record.address}`}
+                  title="Abrir no Waze"
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                    <path d="M12 2 4.5 20l7.5-3.2 7.5 3.2L12 2Zm0 5.1 3.8 9.2-3.8-1.6-3.8 1.6L12 7.1Z" />
+                  </svg>
+                </a>
+              )}
+            </span>
+          </p>
+          <dl className="record-details">
+            <div><dt>Data da coleta</dt><dd>{formatPickupDate(record.pickupDate || 'Não informada')}</dd></div>
+            <div><dt>Horário da coleta</dt><dd>{record.pickupTime || 'Não informado'}</dd></div>
+            {record.observations && <div><dt>Observações</dt><dd>{record.observations}</dd></div>}
+            <div><dt>Pagamento</dt><dd>{(record.paymentStatus ?? (record.paid ? 'pago' : 'pendente')) === 'indo_para_banho' ? 'Indo para banho' : (record.paymentStatus ?? (record.paid ? 'pago' : 'pendente')) === 'pago' ? 'Pago' : 'Pendente'}</dd></div>
+            {(record.paymentStatus ?? (record.paid ? 'pago' : 'pendente')) === 'pendente' && record.outstandingAmount != null && <div><dt>Valor pendente</dt><dd>{record.outstandingAmount.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</dd></div>}
+            {(record.storeAddress || record.estimateDistance || record.estimateDuration || record.estimatedDistance || record.estimatedDuration) && (
+              <div className="estimate-details">
+                {record.storeAddress && <><dt>Origem da estimativa</dt><dd>{record.storeAddress}</dd></>}
+                {(record.estimateDistance || record.estimatedDistance) && <><dt>Distância estimada</dt><dd>{record.estimateDistance ?? record.estimatedDistance}</dd></>}
+                {(record.estimateDuration || record.estimatedDuration) && <><dt>Tempo estimado</dt><dd>{record.estimateDuration ?? record.estimatedDuration}</dd></>}
+              </div>
+            )}
+          </dl>
+        </>
+      )}
+
+      {(!editable || readOnly || isConcluded) && (
+        <div className="record-pets">
+          <span className="pets-label">Pets</span>
+          <ul className="pet-list">
+            {record.pets.map((pet, index) => (
+              <li className="pet-chip" key={`${pet}-${index}`}>{pet}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {!readOnly && !editable && !isConcluded && (
+        <div className="status-controls" aria-busy={pending}>
+          {renderPickupControl()}
+          {renderReturnControl()}
+        </div>
+      )}
+
+      {(readOnly || isConcluded) && (
+        <div className="completed-status" aria-label="Cadastro concluído">
+          <span className="status-done">Concluído</span>
+          <span>Retirada coletada · Devolução entregue</span>
+        </div>
+      )}
 
       {error && (
         <p className="status-error" role="alert">
@@ -147,14 +404,6 @@ export default function PetRecordCard({ record, onStatusChange }: PetRecordCardP
         </p>
       )}
 
-      <a
-        className="waze-link"
-        href={buildWazeUrl(record.address)}
-        target="_blank"
-        rel="noopener noreferrer"
-      >
-        Abrir no Waze
-      </a>
     </article>
   );
 }
