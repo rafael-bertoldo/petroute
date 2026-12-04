@@ -1,29 +1,15 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { ApiError, createRecord, type RecordField, type RecordFieldErrors } from '../api';
 import DateTabs from '../components/DateTabs';
 import PetRecordCard from '../components/PetRecordCard';
 import StateMessage from '../components/StateMessage';
 import { useAppState } from '../hooks/useAppState';
 import { getStatusMessages } from '../status';
-import { formatPickupDate } from '../date';
+import { formatPickupDate, getRecordDates, reconcileRecordDate } from '../date';
 import type { CreateRecordInput, PaymentStatus, PetRecord } from '../types';
 
 const SAVE_ERROR_MESSAGE = 'Não foi possível salvar o cadastro.';
 const MAX_PETS = 20;
-
-function getCurrentWeekDates(): string[] {
-  const today = new Date();
-  const mondayOffset = (today.getDay() + 6) % 7;
-  const monday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - mondayOffset);
-
-  return Array.from({ length: 7 }, (_, index) => {
-    const date = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + index);
-    const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, '0');
-    const day = String(date.getDate()).padStart(2, '0');
-    return `${year}-${month}-${day}`;
-  });
-}
 
 function isCompleted(record: PetRecord): boolean {
   return record.pickupStatus === 'coletado' && record.returnStatus === 'entregue';
@@ -81,9 +67,8 @@ export default function ReceptionPage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<RecordFieldErrors>({});
   const [topTab, setTopTab] = useState<'active' | 'completed'>('active');
-  const weekDates = getCurrentWeekDates();
-  const [activeDate, setActiveDate] = useState<string | null>(weekDates[0]);
-  const [completedDate, setCompletedDate] = useState<string | null>(weekDates[0]);
+  const [activeDate, setActiveDate] = useState<string | null>(null);
+  const [completedDate, setCompletedDate] = useState<string | null>(null);
 
   function clearStatus(): void {
     setSuccessMessage(null);
@@ -140,6 +125,19 @@ export default function ReceptionPage() {
 
   const activeItems = state?.items.filter((record) => !isCompleted(record)) ?? [];
   const concludedItems = state?.items.filter(isCompleted) ?? [];
+  const activeDates = getRecordDates(activeItems);
+  const completedDates = getRecordDates(concludedItems);
+  const activeDatesKey = activeDates.join('\u0001');
+  const completedDatesKey = completedDates.join('\u0001');
+
+  useEffect(() => {
+    setActiveDate((current) => reconcileRecordDate(current, activeDates));
+  }, [activeDatesKey]);
+
+  useEffect(() => {
+    setCompletedDate((current) => reconcileRecordDate(current, completedDates));
+  }, [completedDatesKey]);
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
 
@@ -402,8 +400,8 @@ export default function ReceptionPage() {
           <div className="tab-panel" role="tabpanel">
             <DateTabs
               id="active-date"
-              label="Dias da semana com cadastros ativos"
-              dates={weekDates}
+              label="Dias com cadastros ativos"
+              dates={activeDates}
               activeDate={activeDate}
               onChange={setActiveDate}
               formatDate={formatPickupDate}
@@ -434,8 +432,8 @@ export default function ReceptionPage() {
           <div className="tab-panel" role="tabpanel">
             <DateTabs
               id="concluded-date"
-              label="Dias da semana com cadastros concluídos"
-              dates={weekDates}
+              label="Dias com cadastros concluídos"
+              dates={completedDates}
               activeDate={completedDate}
               onChange={setCompletedDate}
               formatDate={formatPickupDate}

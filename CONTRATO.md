@@ -23,10 +23,12 @@ type PetRecord = {
   observations?: string | null;
   isPaid: boolean;
   outstandingAmount: number | null;
-  estimatedDistanceKm: number | null;
-  estimatedDurationMin: number | null;
-  estimatedOriginAddress: string | null;
-  estimatedProvider: 'osrm-nominatim' | 'haversine-fallback' | null;
+  estimatedDistanceKm: number | null;             // ida, loja → endereço
+  estimatedDurationMin: number | null;            // ida, minutos
+  estimatedRoundTripDistanceKm: number | null;    // ida + volta, rota estimada × 2
+  estimatedRoundTripDurationMin: number | null;   // ida + volta, duração estimada × 2
+  estimatedOriginAddress: string | null;          // endereço completo da loja
+  estimatedProvider: 'osrm-nominatim' | 'unavailable' | null;
   createdAt: string;        // ISO 8601
   pickupStatus: PickupStatus;
   returnStatus: ReturnStatus;

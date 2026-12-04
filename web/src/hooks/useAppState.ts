@@ -23,24 +23,36 @@ export function useAppState(): UseAppStateResult {
 
   const mountedRef = useRef(true);
   const hasLoadedRef = useRef(false);
+  const requestSequenceRef = useRef(0);
+  const activeControllerRef = useRef<AbortController | null>(null);
 
   const load = useCallback(async (): Promise<void> => {
+    activeControllerRef.current?.abort();
+
+    const sequence = ++requestSequenceRef.current;
+    const controller = new AbortController();
+    activeControllerRef.current = controller;
+
     try {
-      const next = await getState();
-      if (!mountedRef.current) return;
+      const next = await getState(controller.signal);
+      if (!mountedRef.current || sequence !== requestSequenceRef.current) return;
 
       hasLoadedRef.current = true;
       setState(next);
       setError(false);
       setLoading(false);
     } catch {
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || sequence !== requestSequenceRef.current) return;
 
       // A failure before the first successful load exposes the error state.
       // Failures after that are silent: keep the last known data on screen.
       if (!hasLoadedRef.current) {
         setLoading(false);
         setError(true);
+      }
+    } finally {
+      if (sequence === requestSequenceRef.current && activeControllerRef.current === controller) {
+        activeControllerRef.current = null;
       }
     }
   }, []);
@@ -55,6 +67,9 @@ export function useAppState(): UseAppStateResult {
 
     return () => {
       mountedRef.current = false;
+      requestSequenceRef.current += 1;
+      activeControllerRef.current?.abort();
+      activeControllerRef.current = null;
       window.clearInterval(intervalId);
     };
   }, [load]);

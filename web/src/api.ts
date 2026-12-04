@@ -159,7 +159,12 @@ function isPetRecord(value: unknown): value is PetRecord {
     normalizePaymentStatus(record) !== undefined &&
     isPickupStatus(record.pickupStatus) &&
     isReturnStatus(record.returnStatus) &&
-    (record.completed === undefined || typeof record.completed === 'boolean')
+    (record.completed === undefined || typeof record.completed === 'boolean') &&
+    (record.estimatedDistanceKm === undefined || record.estimatedDistanceKm === null || typeof record.estimatedDistanceKm === 'number') &&
+    (record.estimatedDurationMin === undefined || record.estimatedDurationMin === null || typeof record.estimatedDurationMin === 'number') &&
+    (record.estimatedRoundTripDistanceKm === undefined || record.estimatedRoundTripDistanceKm === null || typeof record.estimatedRoundTripDistanceKm === 'number') &&
+    (record.estimatedRoundTripDurationMin === undefined || record.estimatedRoundTripDurationMin === null || typeof record.estimatedRoundTripDurationMin === 'number') &&
+    (record.estimatedOriginAddress === undefined || record.estimatedOriginAddress === null || typeof record.estimatedOriginAddress === 'string')
   );
 }
 
@@ -181,10 +186,10 @@ async function readRecordResponse(response: Response, fallbackMessage: string): 
   }
 }
 
-export async function getState(): Promise<AppState> {
+export async function getState(signal?: AbortSignal): Promise<AppState> {
   let response: Response;
   try {
-    response = await fetch(`${API_URL}/records`);
+    response = await fetch(`${API_URL}/records`, signal ? { signal } : undefined);
   } catch {
     throw new ApiError('INTERNAL_ERROR', LIST_ERROR_MESSAGE);
   }

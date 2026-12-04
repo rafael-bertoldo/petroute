@@ -8,7 +8,7 @@ import DateTabs from '../components/DateTabs';
 import PetRecordCard from '../components/PetRecordCard';
 import StateMessage from '../components/StateMessage';
 import { useAppState } from '../hooks/useAppState';
-import { formatPickupDate } from '../date';
+import { formatPickupDate, getRecordDates, reconcileRecordDate } from '../date';
 
 export default function DriverPage() {
   const { state, loading, error, refresh } = useAppState();
@@ -66,24 +66,18 @@ export default function DriverPage() {
   ) ?? [];
   const isEmpty = state !== null && activeItems.length === 0 && concludedItems.length === 0;
 
-  const weekDates = (() => {
-    const today = new Date();
-    const monday = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-    const weekday = (monday.getDay() + 6) % 7;
-    monday.setDate(monday.getDate() - weekday);
+  const activeDates = getRecordDates(activeItems);
+  const concludedDates = getRecordDates(concludedItems);
+  const activeDatesKey = activeDates.join('\u0001');
+  const concludedDatesKey = concludedDates.join('\u0001');
 
-    return Array.from({ length: 7 }, (_, index) => {
-      const date = new Date(monday);
-      date.setDate(monday.getDate() + index);
-      const year = date.getFullYear();
-      const month = String(date.getMonth() + 1).padStart(2, '0');
-      const day = String(date.getDate()).padStart(2, '0');
-      return `${year}-${month}-${day}`;
-    });
-  })();
+  useEffect(() => {
+    setActiveDate((current) => reconcileRecordDate(current, activeDates));
+  }, [activeDatesKey]);
 
-  const activeDates = weekDates;
-  const concludedDates = weekDates;
+  useEffect(() => {
+    setConcludedDate((current) => reconcileRecordDate(current, concludedDates));
+  }, [concludedDatesKey]);
 
 
   return (
@@ -160,7 +154,7 @@ export default function DriverPage() {
             <section className="record-section" aria-label="Cadastros em andamento">
               <DateTabs
                 id="active-date"
-                label="Dias da semana com coletas em andamento"
+                label="Dias com coletas em andamento"
                 dates={activeDates}
                 activeDate={activeDate}
                 onChange={setActiveDate}
@@ -192,7 +186,7 @@ export default function DriverPage() {
             <section className="record-section concluded-section" aria-label="Cadastros concluídos">
               <DateTabs
                 id="concluded-date"
-                label="Dias da semana com coletas concluídas"
+                label="Dias com coletas concluídas"
                 dates={concludedDates}
                 activeDate={concludedDate}
                 onChange={setConcludedDate}

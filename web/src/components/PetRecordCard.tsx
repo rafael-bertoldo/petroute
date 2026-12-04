@@ -3,6 +3,7 @@ import { ApiError, updateRecordDetails, type RecordDetailsPatch, type RecordFiel
 import type { PaymentStatus, PetRecord, PickupStatus, ReturnStatus } from '../types';
 import { formatPickupDate } from '../date';
 import { buildWazeUrl } from '../waze';
+import { mergeRecordEditField } from '../recordEditMerge';
 
 type PetRecordCardProps = {
   record: PetRecord;
@@ -34,6 +35,13 @@ export default function PetRecordCard({
     outstandingAmount: false,
     pets: false,
   });
+  const [dirtyFields, setDirtyFields] = useState({
+    address: false,
+    observations: false,
+    paymentStatus: false,
+    outstandingAmount: false,
+    pets: false,
+  });
   const [savingDetails, setSavingDetails] = useState(false);
   const [address, setAddress] = useState(record.address);
   const [observations, setObservations] = useState(record.observations ?? '');
@@ -50,7 +58,6 @@ export default function PetRecordCard({
   const pickupStatus = statusOverride?.pickupStatus ?? record.pickupStatus;
   const returnStatus = statusOverride?.returnStatus ?? record.returnStatus;
   const isConcluded = pickupStatus === 'coletado' && returnStatus === 'entregue';
-
   const latestStatusRef = useRef({ pickupStatus, returnStatus });
   latestStatusRef.current = { pickupStatus, returnStatus };
 
@@ -71,6 +78,7 @@ export default function PetRecordCard({
     setPending(false);
     setError(false);
     setEditingFields({ address: false, observations: false, paymentStatus: false, outstandingAmount: false, pets: false });
+    setDirtyFields({ address: false, observations: false, paymentStatus: false, outstandingAmount: false, pets: false });
     setSavingDetails(false);
     setAddress(record.address);
     setObservations(record.observations ?? '');
@@ -82,21 +90,28 @@ export default function PetRecordCard({
   }, [record.id]);
 
   useEffect(() => {
-    setAddress(record.address);
-    setObservations(record.observations ?? '');
-    setPaymentStatus(record.paymentStatus ?? (record.paid ? 'pago' : 'pendente'));
-    setOutstandingAmount(record.outstandingAmount == null ? '' : String(record.outstandingAmount));
-    setPets(record.pets);
-  }, [record.address, record.observations, record.paid, record.paymentStatus, record.outstandingAmount, record.pets]);
+    setAddress((current) => mergeRecordEditField(current, record.address, dirtyFields.address));
+  }, [record.address, dirtyFields.address]);
 
-  const originalPaymentStatus = record.paymentStatus ?? (record.paid ? 'pago' : 'pendente');
-  const originalOutstandingAmount = record.outstandingAmount == null ? '' : String(record.outstandingAmount);
-  const hasUnsavedChanges =
-    address !== record.address ||
-    observations !== (record.observations ?? '') ||
-    paymentStatus !== originalPaymentStatus ||
-    outstandingAmount !== originalOutstandingAmount ||
-    pets.join('\u0001') !== record.pets.join('\u0001');
+  useEffect(() => {
+    setObservations((current) => mergeRecordEditField(current, record.observations ?? '', dirtyFields.observations));
+  }, [record.observations, dirtyFields.observations]);
+
+  useEffect(() => {
+    const serverPaymentStatus = record.paymentStatus ?? (record.paid ? 'pago' : 'pendente');
+    setPaymentStatus((current) => mergeRecordEditField(current, serverPaymentStatus, dirtyFields.paymentStatus));
+  }, [record.paid, record.paymentStatus, dirtyFields.paymentStatus]);
+
+  useEffect(() => {
+    const serverAmount = record.outstandingAmount == null ? '' : String(record.outstandingAmount);
+    setOutstandingAmount((current) => mergeRecordEditField(current, serverAmount, dirtyFields.outstandingAmount));
+  }, [record.outstandingAmount, dirtyFields.outstandingAmount]);
+
+  useEffect(() => {
+    setPets((current) => mergeRecordEditField(current, record.pets, dirtyFields.pets));
+  }, [record.pets, dirtyFields.pets]);
+
+  const hasUnsavedChanges = Object.values(dirtyFields).some(Boolean);
 
   function toggleEditingField(field: keyof typeof editingFields): void {
     setEditingFields((current) => ({ ...current, [field]: !current[field] }));
@@ -145,6 +160,12 @@ export default function PetRecordCard({
     try {
       await updateRecordDetails(record.id, patch);
       setEditingFields({ address: false, observations: false, paymentStatus: false, outstandingAmount: false, pets: false });
+      setDirtyFields({ address: false, observations: false, paymentStatus: false, outstandingAmount: false, pets: false });
+      setAddress(patch.address);
+      setObservations(patch.observations ?? '');
+      setPaymentStatus(patch.paymentStatus);
+      setOutstandingAmount(patch.outstandingAmount == null ? '' : String(patch.outstandingAmount));
+      setPets(patch.pets);
       onDetailsSaved?.();
     } catch (caught) {
       setDetailsError(caught instanceof ApiError ? caught.message : 'Não foi possível salvar os detalhes.');
@@ -248,7 +269,7 @@ export default function PetRecordCard({
             {editingFields.address ? (
               <div className="form-field">
                 <label className="sr-only" htmlFor={`address-${record.id}`}>Endereço</label>
-                <input id={`address-${record.id}`} name="address" type="text" value={address} onChange={(event) => { setAddress(event.target.value); setDetailsErrors((current) => ({ ...current, address: undefined })); }} aria-invalid={Boolean(detailsErrors.address)} aria-describedby={detailsErrors.address ? `address-error-${record.id}` : undefined} disabled={savingDetails} />
+                <input id={`address-${record.id}`} name="address" type="text" value={address} onChange={(event) => { const value = event.target.value; setAddress(value); setDirtyFields((current) => ({ ...current, address: value !== record.address })); setDetailsErrors((current) => ({ ...current, address: undefined })); }} aria-invalid={Boolean(detailsErrors.address)} aria-describedby={detailsErrors.address ? `address-error-${record.id}` : undefined} disabled={savingDetails} />
                 {detailsErrors.address && <span className="field-error" id={`address-error-${record.id}`} role="alert">{detailsErrors.address}</span>}
               </div>
             ) : (
@@ -273,11 +294,11 @@ export default function PetRecordCard({
                 {pets.map((pet, index) => (
                   <div className="pet-row" key={index}>
                     <label className="sr-only" htmlFor={`pets-${record.id}-${index}`}>Pet {index + 1}</label>
-                    <input id={`pets-${record.id}-${index}`} type="text" maxLength={80} value={pet} onChange={(event) => { setPets((current) => current.map((value, petIndex) => petIndex === index ? event.target.value : value)); setDetailsErrors((current) => ({ ...current, pets: undefined })); }} aria-invalid={Boolean(detailsErrors.pets)} aria-describedby={detailsErrors.pets ? `pets-error-${record.id}` : undefined} disabled={savingDetails} />
-                    <button type="button" className="secondary-button" onClick={() => setPets((current) => current.filter((_, petIndex) => petIndex !== index))} disabled={savingDetails || pets.length <= 1}>Remover</button>
+                    <input id={`pets-${record.id}-${index}`} type="text" maxLength={80} value={pet} onChange={(event) => { const next = pets.map((value, petIndex) => petIndex === index ? event.target.value : value); setPets(next); setDirtyFields((dirty) => ({ ...dirty, pets: next.join('\u0001') !== record.pets.join('\u0001') })); setDetailsErrors((current) => ({ ...current, pets: undefined })); }} aria-invalid={Boolean(detailsErrors.pets)} aria-describedby={detailsErrors.pets ? `pets-error-${record.id}` : undefined} disabled={savingDetails} />
+                    <button type="button" className="secondary-button" onClick={() => { const next = pets.filter((_, petIndex) => petIndex !== index); setPets(next); setDirtyFields((dirty) => ({ ...dirty, pets: next.join('\u0001') !== record.pets.join('\u0001') })); }} disabled={savingDetails || pets.length <= 1}>Remover</button>
                   </div>
                 ))}
-                <button type="button" className="secondary-button add-pet-button" onClick={() => setPets((current) => current.length < 20 ? [...current, ''] : current)} disabled={savingDetails || pets.length >= 20}>Adicionar pet</button>
+                <button type="button" className="secondary-button add-pet-button" onClick={() => { const next = pets.length < 20 ? [...pets, ''] : pets; setPets(next); setDirtyFields((dirty) => ({ ...dirty, pets: next.join('\u0001') !== record.pets.join('\u0001') })); }} disabled={savingDetails || pets.length >= 20}>Adicionar pet</button>
                 {detailsErrors.pets && <span className="field-error" id={`pets-error-${record.id}`} role="alert">{detailsErrors.pets}</span>}
               </div>
             ) : (
@@ -295,7 +316,7 @@ export default function PetRecordCard({
             {editingFields.observations ? (
               <div className="form-field">
                 <label className="sr-only" htmlFor={`observations-${record.id}`}>Observações</label>
-                <textarea id={`observations-${record.id}`} name="observations" rows={3} value={observations} onChange={(event) => { setObservations(event.target.value); setDetailsErrors((current) => ({ ...current, observations: undefined })); }} aria-invalid={Boolean(detailsErrors.observations)} aria-describedby={detailsErrors.observations ? `observations-error-${record.id}` : undefined} disabled={savingDetails} />
+                <textarea id={`observations-${record.id}`} name="observations" rows={3} value={observations} onChange={(event) => { const value = event.target.value; setObservations(value); setDirtyFields((current) => ({ ...current, observations: value !== (record.observations ?? '') })); setDetailsErrors((current) => ({ ...current, observations: undefined })); }} aria-invalid={Boolean(detailsErrors.observations)} aria-describedby={detailsErrors.observations ? `observations-error-${record.id}` : undefined} disabled={savingDetails} />
                 {detailsErrors.observations && <span className="field-error" id={`observations-error-${record.id}`} role="alert">{detailsErrors.observations}</span>}
               </div>
             ) : <p className="record-address-value">{observations || 'Nenhuma observação'}</p>}
@@ -308,9 +329,9 @@ export default function PetRecordCard({
             </legend>
             {editingFields.paymentStatus ? (
               <>
-                <label className="radio-row"><input type="radio" name={`paymentStatus-${record.id}`} checked={paymentStatus === 'pago'} onChange={() => { setPaymentStatus('pago'); setOutstandingAmount(''); setDetailsErrors((current) => ({ ...current, paid: undefined, paymentStatus: undefined, outstandingAmount: undefined })); }} disabled={savingDetails} />Pago</label>
-                <label className="radio-row"><input type="radio" name={`paymentStatus-${record.id}`} checked={paymentStatus === 'pendente'} onChange={() => { setPaymentStatus('pendente'); setDetailsErrors((current) => ({ ...current, paid: undefined, paymentStatus: undefined })); }} disabled={savingDetails} />Pendente</label>
-                <label className="radio-row"><input type="radio" name={`paymentStatus-${record.id}`} checked={paymentStatus === 'indo_para_banho'} onChange={() => { setPaymentStatus('indo_para_banho'); setOutstandingAmount(''); setDetailsErrors((current) => ({ ...current, paid: undefined, paymentStatus: undefined, outstandingAmount: undefined })); }} disabled={savingDetails} />Indo para banho</label>
+                <label className="radio-row"><input type="radio" name={`paymentStatus-${record.id}`} checked={paymentStatus === 'pago'} onChange={() => { const nextStatus: PaymentStatus = 'pago'; const originalStatus = record.paymentStatus ?? (record.paid ? 'pago' : 'pendente'); const originalAmount = record.outstandingAmount == null ? '' : String(record.outstandingAmount); setPaymentStatus(nextStatus); setOutstandingAmount(''); setDirtyFields((current) => ({ ...current, paymentStatus: nextStatus !== originalStatus, outstandingAmount: '' !== originalAmount })); setDetailsErrors((current) => ({ ...current, paid: undefined, paymentStatus: undefined, outstandingAmount: undefined })); }} disabled={savingDetails} />Pago</label>
+                <label className="radio-row"><input type="radio" name={`paymentStatus-${record.id}`} checked={paymentStatus === 'pendente'} onChange={() => { const nextStatus: PaymentStatus = 'pendente'; const originalStatus = record.paymentStatus ?? (record.paid ? 'pago' : 'pendente'); setPaymentStatus(nextStatus); setDirtyFields((current) => ({ ...current, paymentStatus: nextStatus !== originalStatus })); setDetailsErrors((current) => ({ ...current, paid: undefined, paymentStatus: undefined })); }} disabled={savingDetails} />Pendente</label>
+                <label className="radio-row"><input type="radio" name={`paymentStatus-${record.id}`} checked={paymentStatus === 'indo_para_banho'} onChange={() => { const nextStatus: PaymentStatus = 'indo_para_banho'; const originalStatus = record.paymentStatus ?? (record.paid ? 'pago' : 'pendente'); const originalAmount = record.outstandingAmount == null ? '' : String(record.outstandingAmount); setPaymentStatus(nextStatus); setOutstandingAmount(''); setDirtyFields((current) => ({ ...current, paymentStatus: nextStatus !== originalStatus, outstandingAmount: '' !== originalAmount })); setDetailsErrors((current) => ({ ...current, paid: undefined, paymentStatus: undefined, outstandingAmount: undefined })); }} disabled={savingDetails} />Indo para banho</label>
               </>
             ) : <span className="payment-value">{paymentStatus === 'indo_para_banho' ? 'Indo para banho' : paymentStatus === 'pago' ? 'Pago' : 'Pendente'}</span>}
           </fieldset>
@@ -324,7 +345,7 @@ export default function PetRecordCard({
               {editingFields.outstandingAmount ? (
                 <div className="form-field">
                   <label className="sr-only" htmlFor={`outstanding-${record.id}`}>Valor pendente</label>
-                  <input id={`outstanding-${record.id}`} name="outstandingAmount" type="number" min="0.01" step="0.01" value={outstandingAmount} onChange={(event) => { setOutstandingAmount(event.target.value); setDetailsErrors((current) => ({ ...current, outstandingAmount: undefined })); }} aria-invalid={Boolean(detailsErrors.outstandingAmount)} aria-describedby={detailsErrors.outstandingAmount ? `outstanding-error-${record.id}` : undefined} disabled={savingDetails} />
+                  <input id={`outstanding-${record.id}`} name="outstandingAmount" type="number" min="0.01" step="0.01" value={outstandingAmount} onChange={(event) => { const value = event.target.value; const originalAmount = record.outstandingAmount == null ? '' : String(record.outstandingAmount); setOutstandingAmount(value); setDirtyFields((current) => ({ ...current, outstandingAmount: value !== originalAmount })); setDetailsErrors((current) => ({ ...current, outstandingAmount: undefined })); }} aria-invalid={Boolean(detailsErrors.outstandingAmount)} aria-describedby={detailsErrors.outstandingAmount ? `outstanding-error-${record.id}` : undefined} disabled={savingDetails} />
                   {detailsErrors.outstandingAmount && <span className="field-error" id={`outstanding-error-${record.id}`} role="alert">{detailsErrors.outstandingAmount}</span>}
                 </div>
               ) : <p className="record-address-value">{outstandingAmount ? Number(outstandingAmount).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) : 'Não informado'}</p>}
@@ -362,13 +383,6 @@ export default function PetRecordCard({
             {record.observations && <div><dt>Observações</dt><dd>{record.observations}</dd></div>}
             <div><dt>Pagamento</dt><dd>{(record.paymentStatus ?? (record.paid ? 'pago' : 'pendente')) === 'indo_para_banho' ? 'Indo para banho' : (record.paymentStatus ?? (record.paid ? 'pago' : 'pendente')) === 'pago' ? 'Pago' : 'Pendente'}</dd></div>
             {(record.paymentStatus ?? (record.paid ? 'pago' : 'pendente')) === 'pendente' && record.outstandingAmount != null && <div><dt>Valor pendente</dt><dd>{record.outstandingAmount.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</dd></div>}
-            {(record.storeAddress || record.estimateDistance || record.estimateDuration || record.estimatedDistance || record.estimatedDuration) && (
-              <div className="estimate-details">
-                {record.storeAddress && <><dt>Origem da estimativa</dt><dd>{record.storeAddress}</dd></>}
-                {(record.estimateDistance || record.estimatedDistance) && <><dt>Distância estimada</dt><dd>{record.estimateDistance ?? record.estimatedDistance}</dd></>}
-                {(record.estimateDuration || record.estimatedDuration) && <><dt>Tempo estimado</dt><dd>{record.estimateDuration ?? record.estimatedDuration}</dd></>}
-              </div>
-            )}
           </dl>
         </>
       )}

@@ -5,8 +5,10 @@ export const STORE_ADDRESS = 'Av. Adda Mascarenhas de Morais, 787, loja 6, Jardi
 export type PickupEstimate = {
   estimatedDistanceKm: number | null;
   estimatedDurationMin: number | null;
+  estimatedRoundTripDistanceKm: number | null;
+  estimatedRoundTripDurationMin: number | null;
   estimatedOriginAddress: string;
-  estimatedProvider: 'osrm-nominatim' | 'haversine-fallback';
+  estimatedProvider: 'osrm-nominatim' | 'unavailable';
 };
 
 @Injectable()
@@ -31,9 +33,13 @@ export class PickupEstimatorService {
           const data = await response.json() as { code?: string; routes?: Array<{ distance: number; duration: number }> };
           const route = data.routes?.[0];
           if (data.code === 'Ok' && route) {
+            const estimatedDistanceKm = Math.round(route.distance / 100) / 10;
+            const estimatedDurationMin = Math.max(1, Math.round(route.duration / 60));
             const estimate: PickupEstimate = {
-              estimatedDistanceKm: Math.round(route.distance / 100) / 10,
-              estimatedDurationMin: Math.max(1, Math.round(route.duration / 60)),
+              estimatedDistanceKm,
+              estimatedDurationMin,
+              estimatedRoundTripDistanceKm: Math.round(estimatedDistanceKm * 2 * 10) / 10,
+              estimatedRoundTripDurationMin: estimatedDurationMin * 2,
               estimatedOriginAddress: STORE_ADDRESS,
               estimatedProvider: 'osrm-nominatim',
             };
@@ -46,7 +52,14 @@ export class PickupEstimatorService {
       // Public providers are optional: an explicit local estimate is used below.
     }
 
-    const estimate = this.haversineFallback(destinationAddress);
+    const estimate: PickupEstimate = {
+      estimatedDistanceKm: null,
+      estimatedDurationMin: null,
+      estimatedRoundTripDistanceKm: null,
+      estimatedRoundTripDurationMin: null,
+      estimatedOriginAddress: STORE_ADDRESS,
+      estimatedProvider: 'unavailable',
+    };
     this.cache.set(key, estimate);
     return estimate;
   }
@@ -65,15 +78,4 @@ export class PickupEstimatorService {
     return results[0] ?? null;
   }
 
-  private haversineFallback(destinationAddress: string): PickupEstimate {
-    void destinationAddress;
-    // Explicit fallback: no coordinates are invented. It is a conservative local estimate.
-    const explicitFallbackKm = 10;
-    return {
-      estimatedDistanceKm: explicitFallbackKm,
-      estimatedDurationMin: Math.max(1, Math.round(explicitFallbackKm / 30 * 60)),
-      estimatedOriginAddress: STORE_ADDRESS,
-      estimatedProvider: 'haversine-fallback',
-    };
-  }
 }

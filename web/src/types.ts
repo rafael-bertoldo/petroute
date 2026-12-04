@@ -19,11 +19,12 @@ export type PetRecord = {
   pickupStatus: PickupStatus;
   returnStatus: ReturnStatus;
   completed?: boolean;
-  storeAddress?: string;
-  estimateDistance?: string;
-  estimateDuration?: string;
-  estimatedDistance?: string;
-  estimatedDuration?: string;
+  estimatedDistanceKm?: number | null;
+  estimatedDurationMin?: number | null;
+  estimatedRoundTripDistanceKm?: number | null;
+  estimatedRoundTripDurationMin?: number | null;
+  estimatedOriginAddress?: string | null;
+  estimatedProvider?: string | null;
 };
 
 export type AppState = {
