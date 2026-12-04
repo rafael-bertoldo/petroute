@@ -4,6 +4,7 @@
     "buildCommand": "npm run build"
   },
   "deploy": {
+    "preDeployCommand": ["npm run prisma:migrate -w server-nest"],
     "startCommand": "npm run start:api",
     "healthcheckPath": "/api/records",
     "healthcheckTimeout": 120,
