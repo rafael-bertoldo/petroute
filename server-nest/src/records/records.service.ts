@@ -98,7 +98,8 @@ export class RecordsService {
         throw new ValidationException('Não foi possível atualizar o status.', fields);
       }
 
-      const record = await this.prisma.petRecord.update({ where: { id }, data: patch });
+      const data = { ...patch, ...((patch.returnStatus === 'a_caminho' || patch.returnStatus === 'entregue') ? { serviceStatus: null } : {}) };
+      const record = await this.prisma.petRecord.update({ where: { id }, data });
       return this.serialize(record);
     } catch (error: unknown) {
       if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'P2025') notFound();
@@ -149,6 +150,7 @@ export class RecordsService {
       update: { returningToStore: value },
       create: { id: 1, returningToStore: value },
     });
+    if (!value) { await this.prisma.petRecord.updateMany({ where: { pickupStatus: 'coletado', returnStatus: 'pendente' }, data: { serviceStatus: 'em_servico' } }); }
     return value;
   }
 }

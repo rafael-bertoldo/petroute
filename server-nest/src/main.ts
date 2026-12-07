@@ -3,7 +3,13 @@ import { config } from 'dotenv';
 import path from 'node:path';
 import fs from 'node:fs';
 
-config({ path: path.resolve(__dirname, '..', '..', '.env') });
+const envCandidates = [
+  path.resolve(process.cwd(), '.env'),
+  path.resolve(__dirname, '..', '.env'),
+  path.resolve(__dirname, '..', '..', '.env'),
+];
+const envFile = envCandidates.find((candidate) => fs.existsSync(candidate));
+if (envFile) config({ path: envFile });
 
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';

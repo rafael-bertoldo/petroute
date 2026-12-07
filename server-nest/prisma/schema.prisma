@@ -24,6 +24,10 @@ enum PaymentStatus {
   indo_para_banho
 }
 
+enum ServiceStatus {
+  em_servico
+}
+
 model PetRecord {
   id           String       @id
   tutor        String
@@ -41,6 +45,7 @@ model PetRecord {
   createdAt    DateTime     @default(now())
   pickupStatus PickupStatus @default(pendente)
   returnStatus ReturnStatus @default(pendente)
+  serviceStatus ServiceStatus?
 
   @@index([createdAt])
   @@map("pet_records")

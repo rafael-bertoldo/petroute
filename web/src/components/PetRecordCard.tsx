@@ -4,6 +4,7 @@ import type { PaymentStatus, PetRecord, PickupStatus, ReturnStatus } from '../ty
 import { formatPickupDate } from '../date';
 import { buildWazeUrl } from '../waze';
 import { mergeRecordEditField } from '../recordEditMerge';
+import { getReceptionOperationalStatus } from '../status';
 
 type PetRecordCardProps = {
   record: PetRecord;
@@ -58,6 +59,16 @@ export default function PetRecordCard({
   const pickupStatus = statusOverride?.pickupStatus ?? record.pickupStatus;
   const returnStatus = statusOverride?.returnStatus ?? record.returnStatus;
   const isConcluded = pickupStatus === 'coletado' && returnStatus === 'entregue';
+  const isActiveTrip = pickupStatus === 'a_caminho' || returnStatus === 'a_caminho';
+  const operationalStatus = getReceptionOperationalStatus({
+    ...record,
+    pickupStatus,
+    returnStatus,
+    serviceStatus:
+      pickupStatus === 'coletado' && returnStatus === 'pendente'
+        ? record.serviceStatus
+        : null,
+  });
   const latestStatusRef = useRef({ pickupStatus, returnStatus });
   latestStatusRef.current = { pickupStatus, returnStatus };
 
@@ -256,8 +267,14 @@ export default function PetRecordCard({
   }
 
   return (
-    <article className="record-card">
-      <h2 className="record-tutor">{record.tutor}</h2>
+    <article className={`record-card${isActiveTrip ? ' record-card-active-trip' : ''}`}>
+      <div className="record-card-heading">
+        <h2 className="record-tutor">{record.tutor}</h2>
+        <div className="record-card-statuses">
+          {isActiveTrip && <span className="active-trip-badge">Em rota</span>}
+          <span className="operational-status">Status: {operationalStatus}</span>
+        </div>
+      </div>
 
       {editable && !readOnly && !isConcluded ? (
         <form className="details-edit-form" onSubmit={handleDetailsSubmit} noValidate>

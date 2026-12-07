@@ -15,6 +15,15 @@ export function formatPetNames(pets: string[]): string {
 /**
  * Builds the reception status panel messages from the current app state.
  */
+export function getReceptionOperationalStatus(record: AppState['items'][number]): string {
+  if (record.pickupStatus === 'coletado' && record.returnStatus === 'entregue') return 'Concluído';
+  if (record.serviceStatus === 'em_servico' && record.pickupStatus === 'coletado' && record.returnStatus === 'pendente') return 'Em serviço';
+  if (record.returnStatus === 'a_caminho') return 'Devolução: a caminho';
+  if (record.pickupStatus === 'a_caminho') return 'Retirada: a caminho';
+  if (record.pickupStatus === 'coletado') return 'Coletado';
+  return 'Pendente';
+}
+
 export function getStatusMessages(state: AppState): string[] {
   const messages = state.items
     .filter((record) =>

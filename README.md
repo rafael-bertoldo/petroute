@@ -103,6 +103,12 @@ npm run test -w server-nest # runs backend Jest tests
 npm run test -w web         # runs frontend Vitest tests
 ```
 
+## Development Workflow
+- Use Git Flow: `main` is production and `develop` is the integration branch.
+- Start work from `develop` with `feature/<scope>`, `fix/<scope>`, `release/<version>`, or `hotfix/<scope>` branches.
+- Use Conventional Commit messages such as `feat(driver): prioritize active trip cards`.
+- Integrate work through reviewed pull requests; do not commit implementation directly to `main` or `develop` unless explicitly approved.
+
 ## Documentation
 - `PLANO.md` — scope, decisions, and v1.1 acceptance criteria.
 - `CONTRATO.md` — endpoints, payloads, errors, interface states, and PWA.

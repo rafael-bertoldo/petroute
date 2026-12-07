@@ -3,6 +3,19 @@
 ## Objective
 Implement the operational reception → pickup → return flow, including status tracking, payment registration, and an installable mobile experience.
 
+## Repository Workflow
+- Git Flow is mandatory for all implementation work.
+- `main` is the production branch; `develop` is the integration branch.
+- New branches must start from `develop`:
+  - `feature/us-01-driver-priority`
+  - `feature/us-02-reception-service-status`
+  - `feature/us-03-ui-ux-research`
+  - `fix/<scope>` for isolated defects
+  - `release/<version>` and `hotfix/<scope>` for their respective processes
+- Commits must use Conventional Commits and must not include unrelated changes.
+- Work must be delivered through pull requests with acceptance criteria and executed validation.
+- No implementation should be committed directly to `main` or `develop` unless explicitly approved.
+
 ## Current Architecture
 - Monorepo npm com workspaces `server-nest` e `web`.
 - Nest 11 backend on local port `3002` (or `PORT`/`NEST_PORT`).
@@ -63,4 +76,60 @@ Implement the operational reception → pickup → return flow, including status
 Authentication, record deletion, per-pet status, SSE/WebSocket, push notifications, complete offline support, advanced filters, pagination, and active geocoding.
 
 ## Upcoming Changes
+
+### US-01 — Prioritize “a caminho” Operations in the Driver List (Implemented)
+- **Persona:** Driver
+- **Goal:** Immediately identify records that require an active trip action or monitoring.
+- **Stack:** React/Vite and the existing Nest API.
+- **Expected Files:** `web/src/pages/DriverPage.tsx`, `web/src/components/PetRecordCard.tsx`, `web/src/index.css`, and related Vitest tests.
+- **Scope:** Sort only the in-progress records within each currently displayed date. Cards with `pickupStatus === 'a_caminho'` or `returnStatus === 'a_caminho'` must appear before other cards. Suggested precedence: pickup `a_caminho`, return `a_caminho`, then pending/collected records. Apply a persistent visual highlight while the status remains active.
+- **Out of Scope:** Changing date-level ordering, backend states, or creating new transitions.
+- **Owner:** Frontend Developer.
+- **Support:** UI/UX Designer for visual hierarchy and QA Engineer for regression coverage.
+- **Acceptance Criteria:**
+  1. On every active date, a record with pickup or return `a_caminho` appears first.
+  2. The highlight disappears when neither status remains `a_caminho`.
+  3. Date ordering is unchanged and the result updates after polling without a page reload.
+  4. Existing status controls, Waze actions, and completed-record behavior remain unchanged.
+
+### US-02 — Signal Reception Cards and Move Collected Pets to “Em serviço”
+- **Persona:** Reception and Driver
+- **Goal:** Identify each pet’s operational stage and distinguish pets that are in the store receiving services.
+- **Stack:** Nest/Prisma and React/Vite.
+- **Expected Files:** `server-nest/src/records/records.service.ts`, `server-nest/src/records/records.controller.ts` if needed, `web/src/pages/ReceptionPage.tsx`, `web/src/components/PetRecordCard.tsx`, `web/src/types.ts`, `web/src/status.ts`, `web/src/index.css`, and Jest/Vitest tests.
+- **Functional Contract:** When `Retornando a loja` is disabled (`PATCH /api/state` with `returningToStore: false`), the backend must identify records with `pickupStatus === 'coletado' && returnStatus === 'pendente'` and mark them with the derived operational state `em_servico`. Reception cards must display the new label. “Em serviço” is valid only for that combination and ends when `returnStatus` advances to `a_caminho`, `entregue`, or through another PO-approved rule.
+- **Technical Decision:** Do not create a new column or extend `PickupStatus`/`ReturnStatus`. The state may be derived by the backend and exposed as optional `serviceStatus?: 'em_servico' | null`, or calculated by the frontend from persisted application state. Because disabling the toggle must activate the state, the implementation must persist the fact in a dedicated field or derive it from another persisted state approved by the PO.
+- **Owner:** Backend Developer for persisted transition and API; Frontend Developer for card signaling.
+- **Support:** UI/UX Designer and QA Engineer.
+- **Acceptance Criteria:**
+  1. Every Reception card clearly shows one textual status: pending, pickup in transit, collected, in service, return in transit, or delivered/completed. Text must not rely exclusively on color.
+  2. Enabling `Retornando a loja` does not change any record to “em serviço”.
+  3. Disabling `Retornando a loja` moves every collected record with pending return to “em serviço” in Reception.
+  4. Once return changes to `a_caminho` or `entregue`, the card no longer shows “em serviço”.
+  5. The change appears through polling within 2 seconds and uses the existing error envelope.
+  6. A record that is not collected never becomes “em serviço”.
+- **Decision Note:** The PO must approve before implementation whether `em_servico` is a persisted column or calculated from `returningToStore: false`. Persistence per record is recommended for consistency after reloads.
+
+### US-03 — UI/UX Review, Visual Research, and Usability Improvements
+- **Persona:** Reception and Driver users
+- **Goal:** Make the application clearer, more modern, and visually comfortable while reducing ambiguity and eye strain.
+- **Owner:** UI/UX Designer.
+- **Stack:** Existing React/Vite/CSS; no new UI library without approval.
+- **Expected Delivery Files:** Initially, only specifications in `PLANO.md`/`CONTRATO.md` and the agent report. Do not implement frontend work in this US until the specifications are approved.
+- **Scope:** Analyze Reception and Driver; research comparable logistics, pet-shop, and operational-management applications; compare hierarchy, density, cards, status indicators, mobile navigation, and feedback; propose a palette that is less aggressive than the current white, with accessible contrast and states; recommend typography, spacing, borders, shadows, active/success/error states, and status emphasis; prepare wireframes or a textual specification; define loading, empty, success, and error states; consider desktop, tablet, and mobile; provide contrast criteria and keyboard behavior recommendations.
+- **Out of Scope:** Changing business rules, endpoints, persistence, or adding new screens without approval.
+- **Acceptance Criteria:**
+  1. The report includes references from comparable applications and rationale for the recommendations.
+  2. The proposal includes a complete palette, states, typography, spacing, and visual hierarchy.
+  3. Every status is identifiable by text, not only by color.
+  4. An implementation-ready frontend specification is provided for Reception and Driver, including mobile behavior.
+  5. WCAG contrast and keyboard-navigation recommendations are included.
+  6. No dependency is proposed without demonstrated need and no functional contract is changed.
+
+## Agent Ownership
+- US-01: Frontend Developer
+- US-02: Backend Developer + Frontend Developer
+- US-03: UI/UX Designer
+- QA: QA Engineer
+
 Document new features and fixes here before implementation, keeping this plan and `CONTRATO.md` synchronized with delivered behavior.
