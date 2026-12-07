@@ -9,6 +9,7 @@ type UseAppStateResult = {
   loading: boolean;
   error: boolean;
   refresh: () => void;
+  removeRecord: (id: string) => void;
 };
 
 /**
@@ -78,5 +79,11 @@ export function useAppState(): UseAppStateResult {
     void load();
   }, [load]);
 
-  return { state, loading, error, refresh };
+  const removeRecord = useCallback((id: string): void => {
+    setState((current) => current
+      ? { ...current, items: current.items.filter((record) => record.id !== id) }
+      : current);
+  }, []);
+
+  return { state, loading, error, refresh, removeRecord };
 }

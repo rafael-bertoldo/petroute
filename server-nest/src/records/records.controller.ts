@@ -1,4 +1,4 @@
-import { Controller, Get, HttpCode, HttpStatus, Patch, Post, Req } from '@nestjs/common';
+import { Controller, Delete, Get, HttpCode, HttpStatus, Patch, Post, Req } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { notFound } from '../common/errors';
 import { RecordsService } from './records.service';
@@ -39,6 +39,13 @@ export class RecordsController {
     } catch (error) {
       throw error;
     }
+  }
+
+  @Delete('records/:id')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async deleteRecord(@Req() req: Request) {
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    await this.records.delete(id);
   }
 
   @Patch('state')

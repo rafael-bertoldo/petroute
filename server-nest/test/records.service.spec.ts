@@ -78,6 +78,24 @@ describe('RecordsService', () => {
     expect(prisma.petRecord.update).not.toHaveBeenCalled();
   });
 
+  it('hard deletes an existing record', async () => {
+    const prisma = { petRecord: { delete: jest.fn().mockResolvedValue({ id: '1' }) } };
+    const service = new RecordsService(prisma as never);
+
+    await expect(service.delete('1')).resolves.toBeUndefined();
+    expect(prisma.petRecord.delete).toHaveBeenCalledWith({ where: { id: '1' } });
+  });
+
+  it('returns 404 when deleting a record that does not exist', async () => {
+    const prisma = { petRecord: { delete: jest.fn().mockRejectedValue({ code: 'P2025' }) } };
+    const service = new RecordsService(prisma as never);
+
+    await expect(service.delete('missing')).rejects.toMatchObject({
+      status: 404,
+      response: { error: { code: 'NOT_FOUND', message: 'Cadastro não encontrado.' } },
+    });
+  });
+
   it('moves eligible collected records to em_servico when returning is disabled', async () => {
     const prisma = {
       appState: { upsert: jest.fn().mockResolvedValue({ id: 1, returningToStore: false }) },

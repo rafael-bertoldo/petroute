@@ -12,6 +12,8 @@ type PetRecordCardProps = {
   readOnly?: boolean;
   editable?: boolean;
   onDetailsSaved?: () => void;
+  onDelete?: (record: PetRecord) => Promise<void>;
+  deleting?: boolean;
 };
 
 type StatusSnapshot = {
@@ -25,8 +27,11 @@ export default function PetRecordCard({
   readOnly = false,
   editable = false,
   onDetailsSaved,
+  onDelete,
+  deleting = false,
 }: PetRecordCardProps) {
   const [pending, setPending] = useState(false);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [error, setError] = useState(false);
   const [statusOverride, setStatusOverride] = useState<StatusSnapshot | null>(null);
   const [editingFields, setEditingFields] = useState({
@@ -200,6 +205,18 @@ export default function PetRecordCard({
       setDetailsErrors(caught instanceof ApiError ? caught.fields : {});
     } finally {
       setSavingDetails(false);
+    }
+  }
+
+  async function handleDeleteConfirm(): Promise<void> {
+    if (!onDelete || deleting) return;
+
+    try {
+      await onDelete(record);
+    } catch {
+      // Feedback de exclusão é exibido pela página; o card permanece visível.
+    } finally {
+      setDeleteConfirmOpen(false);
     }
   }
 
@@ -451,6 +468,53 @@ export default function PetRecordCard({
         <p className="status-error" role="alert">
           Não foi possível atualizar o status.
         </p>
+      )}
+
+      {onDelete && (
+        <div className="record-card-delete-actions">
+          {!deleteConfirmOpen ? (
+            <button
+              type="button"
+              className="danger-button"
+              onClick={() => setDeleteConfirmOpen(true)}
+              disabled={deleting}
+              aria-haspopup="dialog"
+              aria-expanded="false"
+            >
+              Excluir cadastro
+            </button>
+          ) : (
+            <div
+              className="delete-confirmation"
+              role="dialog"
+              aria-modal="false"
+              aria-labelledby={`delete-confirm-title-${record.id}`}
+            >
+              <p id={`delete-confirm-title-${record.id}`}>
+                Excluir permanentemente este cadastro?
+              </p>
+              <div className="delete-confirmation-actions">
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={() => setDeleteConfirmOpen(false)}
+                  disabled={deleting}
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  className="danger-button"
+                  onClick={() => void handleDeleteConfirm()}
+                  disabled={deleting}
+                  aria-busy={deleting}
+                >
+                  {deleting ? 'Excluindo...' : 'Confirmar exclusão'}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
       )}
 
     </article>

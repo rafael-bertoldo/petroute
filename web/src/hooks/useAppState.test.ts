@@ -2,7 +2,7 @@
 
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { AppState } from '../types';
+import type { AppState, PetRecord } from '../types';
 
 const getStateMock = vi.hoisted(() => vi.fn());
 vi.mock('../api', () => ({ getState: getStateMock }));
@@ -19,7 +19,24 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-const firstState: AppState = { items: [], returningToStore: false };
+const record: PetRecord = {
+  id: 'record-1',
+  tutor: 'Ana',
+  address: 'Rua das Flores, 10',
+  pets: ['Rex'],
+  pickupDate: '2026-12-03',
+  pickupTime: '14:30',
+  observations: null,
+  paid: true,
+  paymentStatus: 'pago',
+  outstandingAmount: null,
+  createdAt: '2026-12-03T12:00:00.000Z',
+  pickupStatus: 'pendente',
+  returnStatus: 'pendente',
+  completed: false,
+};
+
+const firstState: AppState = { items: [record], returningToStore: false };
 const secondState: AppState = { items: [], returningToStore: true };
 
 afterEach(() => {
@@ -28,6 +45,19 @@ afterEach(() => {
 });
 
 describe('useAppState', () => {
+  it('removes a record immediately from the local UI state', async () => {
+    getStateMock.mockResolvedValue(firstState);
+    const { result } = renderHook(() => useAppState());
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(result.current.state?.items).toHaveLength(1);
+    act(() => result.current.removeRecord('record-1'));
+    expect(result.current.state?.items).toHaveLength(0);
+  });
+
   it('does not let an older polling response overwrite a newer response', async () => {
     const initial = deferred<AppState>();
     const first = deferred<AppState>();

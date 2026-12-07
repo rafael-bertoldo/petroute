@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import PetRecordCard from './PetRecordCard';
 import type { PetRecord } from '../types';
@@ -109,6 +109,63 @@ describe('PetRecordCard US-03 card states and icon editing', () => {
       expect(controlsId).toBeTruthy();
       expect(container.querySelector(`#${controlsId}`)).not.toBeNull();
     }
+  });
+});
+
+describe('PetRecordCard deletion', () => {
+  it('opens a confirmation and can cancel without deleting', () => {
+    const onDelete = vi.fn();
+    render(
+      <PetRecordCard
+        record={record}
+        readOnly
+        onStatusChange={vi.fn(async () => undefined)}
+        onDelete={onDelete}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Excluir cadastro' }));
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(onDelete).not.toHaveBeenCalled();
+  });
+
+  it('closes confirmation after a successful delete', async () => {
+    const onDelete = vi.fn(async () => undefined);
+    render(
+      <PetRecordCard
+        record={record}
+        readOnly
+        onStatusChange={vi.fn(async () => undefined)}
+        onDelete={onDelete}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Excluir cadastro' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar exclusão' }));
+    expect(onDelete).toHaveBeenCalledWith(record);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('closes confirmation after a failed delete', async () => {
+    const onDelete = vi.fn(async () => {
+      throw new Error('Não foi possível excluir o cadastro.');
+    });
+    render(
+      <PetRecordCard
+        record={record}
+        readOnly
+        onStatusChange={vi.fn(async () => undefined)}
+        onDelete={onDelete}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Excluir cadastro' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar exclusão' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByText('Status: Concluído')).toBeTruthy();
   });
 });
 
