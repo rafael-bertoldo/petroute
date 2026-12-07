@@ -77,7 +77,7 @@ Authentication, record deletion, per-pet status, SSE/WebSocket, push notificatio
 
 ## Upcoming Changes
 
-### US-01 — Prioritize “a caminho” Operations in the Driver List
+### US-01 — Prioritize “a caminho” Operations in the Driver List (Implemented)
 - **Persona:** Driver
 - **Goal:** Immediately identify records that require an active trip action or monitoring.
 - **Stack:** React/Vite and the existing Nest API.
