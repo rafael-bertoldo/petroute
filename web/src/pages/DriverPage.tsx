@@ -17,6 +17,7 @@ export default function DriverPage() {
   const serverReturning = state?.returningToStore ?? false;
   const [returningOverride, setReturningOverride] = useState<boolean | null>(null);
   const [updatingReturning, setUpdatingReturning] = useState(false);
+  const [returningError, setReturningError] = useState(false);
   const [activeDate, setActiveDate] = useState<string | null>(null);
   const [concludedDate, setConcludedDate] = useState<string | null>(null);
   const [topLevelTab, setTopLevelTab] = useState<'active' | 'concluded'>('active');
@@ -47,6 +48,7 @@ export default function DriverPage() {
 
     setReturningOverride(next);
     setUpdatingReturning(true);
+    setReturningError(false);
 
     try {
       const saved = await setReturningToStore(next);
@@ -54,6 +56,7 @@ export default function DriverPage() {
       refresh();
     } catch {
       setReturningOverride(previous);
+      setReturningError(true);
     } finally {
       setUpdatingReturning(false);
     }
@@ -98,7 +101,11 @@ export default function DriverPage() {
             disabled={updatingReturning}
           >
             Retornando a loja
-            {returningToStore && <span className="badge">Ativo</span>}
+            {updatingReturning ? (
+              <span className="badge">Atualizando...</span>
+            ) : returningToStore ? (
+              <span className="badge">Ativo</span>
+            ) : null}
           </button>
 
           <button
@@ -106,11 +113,19 @@ export default function DriverPage() {
             className="secondary-button"
             onClick={refresh}
             disabled={loading}
+            aria-busy={loading}
           >
             Atualizar lista
           </button>
         </div>
       </div>
+
+      {returningError && (
+        <StateMessage
+          message="Não foi possível atualizar o status de retorno à loja."
+          tone="error"
+        />
+      )}
 
       {loading && <StateMessage message="Carregando cadastros..." />}
 
