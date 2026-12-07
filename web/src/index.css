@@ -362,7 +362,7 @@ button:disabled {
 .record-card-active-trip {
   border-color: var(--accent-blue);
   border-left: 4px solid var(--accent-blue);
-  background: #F8FAFF;
+  background: var(--active-trip-bg);
   box-shadow: var(--shadow-card);
 }
 
@@ -939,8 +939,58 @@ textarea {
   --error-text: #991B1B;
   --info-bg: #EFF6FF;
   --info-text: #1D4ED8;
+  --active-trip-bg: #F8FAFF;
+  --service-bg: #FAF5FF;
+  --collected-bg: #F0FDFA;
+  --hover-subtle: #DFE9EC;
+  --concluded-bg: #FBFDFC;
+  --concluded-border: #BCD4C4;
+  --success-border: #BCD4C4;
+  --status-border: #BFD1DF;
+  --status-hover: #DFEAF3;
   color: var(--text-primary);
   background: var(--bg);
+}
+
+:root[data-theme='dark'],
+:root.dark {
+  color-scheme: dark;
+  --bg: #0F172A;
+  --surface: #111827;
+  --surface-alt: #1F2937;
+  --text-primary: #F8FAFC;
+  --text-secondary: #CBD5E1;
+  --border: #374151;
+  --primary: #8B5CF6;
+  --primary-hover: #7C3AED;
+  --accent-blue: #60A5FA;
+  --accent-blue-hover: #93C5FD;
+  --focus: #93C5FD;
+  --shadow-card: 0 2px 10px rgba(0, 0, 0, 0.35);
+  --pending: #334155;
+  --transit: #60A5FA;
+  --service: #C4B5FD;
+  --collected: #5EEAD4;
+  --completed: #86EFAC;
+  --warning: #FBBF24;
+  --error: #F87171;
+  --success-bg: #14532D;
+  --success-text: #86EFAC;
+  --warning-bg: #451A03;
+  --warning-text: #FDE68A;
+  --error-bg: #450A0A;
+  --error-text: #FECACA;
+  --info-bg: #172554;
+  --info-text: #93C5FD;
+  --active-trip-bg: #172554;
+  --service-bg: #2E1065;
+  --collected-bg: #134E4A;
+  --hover-subtle: #27364A;
+  --concluded-bg: #14532D;
+  --concluded-border: #166534;
+  --success-border: #166534;
+  --status-border: #365A83;
+  --status-hover: #1E3A5F;
 }
 
 body {
@@ -1002,6 +1052,11 @@ textarea:focus-visible,
 .nav-link-active:hover {
   background: var(--primary);
   color: #fff;
+}
+
+.theme-toggle-button {
+  min-width: 44px;
+  white-space: nowrap;
 }
 
 .page h1 {
@@ -1120,6 +1175,7 @@ textarea[aria-invalid='true'] {
 
 .record-form {
   max-width: 640px;
+  background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 12px;
   padding: 16px;
@@ -1157,6 +1213,7 @@ textarea[aria-invalid='true'] {
 
 .record-card {
   height: 100%;
+  background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 12px;
   padding: 16px;
@@ -1171,17 +1228,17 @@ textarea[aria-invalid='true'] {
 .record-card--return-transit,
 .record-card--pickup-transit {
   border-left: 4px solid var(--transit);
-  background: #F8FAFF;
+  background: var(--active-trip-bg);
 }
 
 .record-card--in-service {
   border-left: 4px solid var(--service);
-  background: #FAF5FF;
+  background: var(--service-bg);
 }
 
 .record-card--collected {
   border-left: 4px solid var(--collected);
-  background: #F0FDFA;
+  background: var(--collected-bg);
 }
 
 .record-card--completed {
@@ -1192,7 +1249,7 @@ textarea[aria-invalid='true'] {
 .record-card-active-trip {
   border: 1px solid var(--accent-blue);
   border-left: 4px solid var(--accent-blue);
-  background: #F8FAFF;
+  background: var(--active-trip-bg);
   box-shadow: var(--shadow-card);
 }
 
@@ -1294,7 +1351,7 @@ textarea[aria-invalid='true'] {
 }
 
 .status-button:hover:not(:disabled) {
-  background: #dfeaf3;
+  background: var(--status-hover);
 }
 
 .status-done {
@@ -1322,8 +1379,8 @@ textarea[aria-invalid='true'] {
 
 .concluded-section .record-card,
 .concluded-grid .record-card {
-  background: #fbfdfc;
-  border-color: #bcd4c4;
+  background: var(--concluded-bg);
+  border-color: var(--concluded-border);
 }
 
 .waze-navigation-icon {
@@ -1453,7 +1510,7 @@ textarea[aria-invalid='true'] {
 }
 
 .date-tab:hover {
-  background: #dfe9ec;
+  background: var(--hover-subtle);
 }
 
 .date-tab-active {
