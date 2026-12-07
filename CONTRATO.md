@@ -223,6 +223,8 @@ Global button: text `Retornando a loja`, `aria-pressed={returningToStore}`, and 
 - The proposal must avoid an aggressively pure-white background and must specify text, icon, border, success, warning, error and focus states with contrast.
 - Status communication must never rely exclusively on color.
 - No frontend implementation is part of US-03 itself; implementation requires a separate approved story.
+- The approved specification source is [`US-03-UX-SPEC.md`](/home/bertoldo/projects/personal/petroute/US-03-UX-SPEC.md). It may be used by a future frontend US without changing this contract.
+- The future frontend scope is limited to CSS/component presentation of existing screens and states: no new route, endpoint, payload, persistence, status transition, polling rule, or dependency.
 
 ## Out of Scope
 Authentication, editing/deletion, per-pet status, SSE/WebSocket, push notifications, complete offline support, coordinates, filters, and pagination.
