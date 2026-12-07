@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { ApiError, createRecord, type RecordField, type RecordFieldErrors } from '../api';
+import { ApiError, createRecord, deleteRecord, type RecordField, type RecordFieldErrors } from '../api';
 import DateTabs from '../components/DateTabs';
 import PetRecordCard from '../components/PetRecordCard';
 import StateMessage from '../components/StateMessage';
@@ -52,7 +52,7 @@ function validateInput(input: CreateRecordInput): RecordFieldErrors {
 }
 
 export default function ReceptionPage() {
-  const { state, loading, refresh } = useAppState();
+  const { state, loading, refresh, removeRecord } = useAppState();
 
   const [tutor, setTutor] = useState('');
   const [address, setAddress] = useState('');
@@ -67,6 +67,7 @@ export default function ReceptionPage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<RecordFieldErrors>({});
   const [topTab, setTopTab] = useState<'active' | 'completed'>('active');
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [activeDate, setActiveDate] = useState<string | null>(null);
   const [completedDate, setCompletedDate] = useState<string | null>(null);
 
@@ -137,6 +138,29 @@ export default function ReceptionPage() {
   useEffect(() => {
     setCompletedDate((current) => reconcileRecordDate(current, completedDates));
   }, [completedDatesKey]);
+
+  async function handleDelete(record: PetRecord): Promise<void> {
+    if (deletingId) return;
+
+    setDeletingId(record.id);
+    setSuccessMessage(null);
+    setErrorMessage(null);
+
+    try {
+      await deleteRecord(record.id);
+      removeRecord(record.id);
+      refresh();
+      setSuccessMessage(`Cadastro de ${record.tutor} excluído.`);
+    } catch (error) {
+      if (error instanceof ApiError && error.code === 'NOT_FOUND') {
+        setErrorMessage('Cadastro não encontrado. Atualize a lista e tente novamente.');
+      } else {
+        setErrorMessage(error instanceof ApiError ? error.message : 'Não foi possível excluir o cadastro.');
+      }
+    } finally {
+      setDeletingId(null);
+    }
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
@@ -419,6 +443,8 @@ export default function ReceptionPage() {
                         onStatusChange={async () => undefined}
                         editable
                         onDetailsSaved={refresh}
+                        onDelete={handleDelete}
+                        deleting={deletingId === record.id}
                       />
                     ))}
                 </div>
@@ -450,6 +476,8 @@ export default function ReceptionPage() {
                         record={record}
                         onStatusChange={async () => undefined}
                         readOnly
+                        onDelete={handleDelete}
+                        deleting={deletingId === record.id}
                       />
                     ))}
                 </div>

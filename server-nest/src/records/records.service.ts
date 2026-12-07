@@ -144,6 +144,15 @@ export class RecordsService {
     };
   }
 
+  async delete(id: string) {
+    try {
+      await this.prisma.petRecord.delete({ where: { id } });
+    } catch (error: unknown) {
+      if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'P2025') notFound();
+      throw error;
+    }
+  }
+
   async setState(value: boolean) {
     await this.prisma.appState.upsert({
       where: { id: 1 },

@@ -47,6 +47,7 @@ const LIST_ERROR_MESSAGE = 'Não foi possível carregar os cadastros.';
 const CREATE_ERROR_MESSAGE = 'Não foi possível salvar o cadastro.';
 const STATUS_ERROR_MESSAGE = 'Não foi possível atualizar o status.';
 const DETAILS_ERROR_MESSAGE = 'Não foi possível salvar os detalhes.';
+const DELETE_ERROR_MESSAGE = 'Não foi possível excluir o cadastro.';
 
 const RECORD_FIELDS: RecordField[] = [
   'tutor',
@@ -279,6 +280,27 @@ export async function updateRecordDetails(
   }
 
   return readRecordResponse(response, DETAILS_ERROR_MESSAGE);
+}
+
+export async function deleteRecord(id: string): Promise<void> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}/records/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  } catch {
+    throw new ApiError('INTERNAL_ERROR', DELETE_ERROR_MESSAGE);
+  }
+
+  if (response.status === 204) return;
+
+  if (response.status === 404) {
+    throw new ApiError('NOT_FOUND', 'Cadastro não encontrado.');
+  }
+
+  if (!response.ok) {
+    throw await readApiError(response, DELETE_ERROR_MESSAGE);
+  }
 }
 
 export async function setReturningToStore(value: boolean): Promise<boolean> {
