@@ -13,7 +13,7 @@ Esta especificação define o redesign visual e de usabilidade das telas existen
 - O painel de status usa texto correto, mas tem baixa separação visual dos demais blocos.
 - O formulário e os cards usam superfícies brancas sobre fundo quase branco; a hierarquia depende principalmente de peso e espaçamento.
 - O pagamento usa radios claros, porém o status operacional ainda não aparece como componente textual padronizado no card.
-- Existem ações de edição por lápis sem legenda permanente; isso pode ser pouco descoberto em mobile.
+- Existem ações de edição por lápis; a implementação mantém ícone compacto, tooltip e rótulo acessível sem texto permanente.
 
 ### Motorista
 - A página contém uma ação global importante (`Retornando a loja`) e duas zonas de conteúdo em andamento/concluído.
@@ -43,23 +43,33 @@ Esta especificação define o redesign visual e de usabilidade das telas existen
 4. **Operação compacta, não densa:** cards com hierarquia de 3 níveis e toques de pelo menos 44 px em mobile.
 5. **Consistência:** os mesmos tokens representam status nas duas telas.
 
-### Paleta proposta
+### Paleta implementada
 
-| Token | Cor | Contraste / uso |
+| Token | Cor | Uso |
 |---|---|---|
-| `--bg` | `#F4F7F8` | Fundo geral; menos agressivo que branco puro. |
+| `--bg` | `#F7F8FC` | Fundo geral. |
 | `--surface` | `#FFFFFF` | Cards, formulário e painel. |
-| `--surface-alt` | `#EAF0F2` | Faixas, chips neutros e superfícies secundárias. |
-| `--text-primary` | `#17252A` | Texto principal; 14.62:1 sobre `--bg`. |
-| `--text-secondary` | `#526168` | Texto secundário; 5.97:1 sobre `--bg`, 6.42:1 sobre branco. |
-| `--border` | `#C9D4D8` | Bordas de campos/cards quando separação não é feita por sombra. |
-| `--primary` | `#285B73` | Botões, navegação ativa e ênfase; 7.41:1 com branco. |
-| `--primary-hover` | `#1C465A` | Hover/pressed. |
-| `--focus` | `#005FCC` | Outline de foco; 5.98:1 sobre branco. |
-| `--success-bg/text` | `#EAF4EE` / `#1E5A3A` | Estado concluído/coletado; 7.24:1. |
-| `--warning-bg/text` | `#FFF4D6` / `#7A5500` | Pagamento pendente, urgência moderada; 6.13:1. |
-| `--error-bg/text` | `#FDECEC` / `#A12B2B` | Validação/falha; 6.35:1. |
-| `--info-bg/text` | `#EAF2F8` / `#315F87` | Em trânsito/atualizações; 5.95:1. |
+| `--surface-alt` | `#F1F0F7` | Faixas, chips neutros e superfícies secundárias. |
+| `--text-primary` | `#111827` | Texto principal. |
+| `--text-secondary` | `#4B5563` | Texto secundário. |
+| `--border` | `#CBD5E1` | Bordas de campos e cards. |
+| `--primary` | `#5B21B6` | Botões, navegação ativa e ênfase. |
+| `--primary-hover` | `#3B0764` | Hover/pressed. |
+| `--accent-blue` | `#2563EB` | Destaque de trânsito e ações de navegação. |
+| `--accent-blue-hover` | `#1D4ED8` | Hover azul. |
+| `--focus` | `#2563EB` | Outline de foco. |
+| `--shadow-card` | `0 2px 8px rgba(17,24,39,.10)` | Elevação padrão dos cards. |
+| `--pending` | `#F1F0F7` | Estado pendente/neutro. |
+| `--transit` | `#2563EB` | Retirada ou devolução a caminho. |
+| `--service` | `#7C3AED` | Em serviço válido. |
+| `--collected` | `#0F766E` | Retirada coletada. |
+| `--completed` | `#166534` | Registro concluído. |
+| `--warning` | `#D97706` | Pagamento pendente e avisos. |
+| `--error` | `#DC2626` | Validação e falha. |
+| `--success-bg/text` | `#ECFDF5` / `#166534` | Concluído/coletado. |
+| `--warning-bg/text` | `#FFFBEB` / `#92400E` | Avisos e pendências. |
+| `--error-bg/text` | `#FEF2F2` / `#991B1B` | Validação/falha. |
+| `--info-bg/text` | `#EFF6FF` / `#1D4ED8` | Em trânsito/atualizações. |
 
 ### Tipografia
 
@@ -77,7 +87,7 @@ Esta especificação define o redesign visual e de usabilidade das telas existen
 - Radius: campo/botão 8 px; card/painel 12 px; badges 999 px.
 - Card: padding 16 px; gap interno 12 px; sombra apenas `0 2px 8px rgba(23,37,42,.08)`.
 - Divisor entre seções: 1 px `#C9D4D8` ou `#E1E7EA`.
-- Linha inferior ativa de abas: 3 px `#285B73`.
+- Linha inferior ativa de abas: 3 px `#5B21B6`.
 - Estado ativo em card pode usar borda esquerda de 4 px `#315F87` além da etiqueta textual.
 
 ### Estados visuais padronizados
@@ -94,6 +104,25 @@ Esta especificação define o redesign visual e de usabilidade das telas existen
 | Erro | `Não foi possível...` | Vermelho claro, texto escuro e ícone opcional |
 | Loading | `Carregando cadastros...` | Estado neutro, manter dados anteriores durante polling |
 | Empty | Mensagem específica da área vazia | Neutro, ação apenas quando útil |
+
+### Classes derivadas dos cards
+
+A classe visual de cada card deriva somente do estado já existente, sem alterar payload ou regras de negócio:
+
+| Estado derivado | Classe |
+|---|---|
+| Concluído | `record-card--completed` |
+| Devolução a caminho | `record-card--return-transit` |
+| Em serviço válido | `record-card--in-service` |
+| Retirada coletada | `record-card--collected` |
+| Retirada a caminho | `record-card--pickup-transit` |
+| Demais estados pendentes | `record-card--pending` |
+
+`record-card-active-trip` continua destacando viagens ativas com azul neutro, borda esquerda e badge textual; não usa amarelo agressivo. Em conclusão, serviço, coleta e trânsito prevalece uma hierarquia textual junto à borda sutil.
+
+### Edição icônica
+
+Os lápis de endereço, pets, observações, pagamento e valor pendente são controles quadrados de 44 × 44 px, com ícone apenas visível e tooltip `title`. O texto fica disponível pelo `aria-label`; `aria-expanded` e `aria-controls` acompanham o painel editor correspondente. Em mobile não ocupam largura total nem exibem rótulo textual.
 
 ## Hierarquia das telas
 
@@ -115,7 +144,7 @@ Esta especificação define o redesign visual e de usabilidade das telas existen
 6. Pagamento
 7. Edição ou ações secundárias
 
-A edição atual por lápis deve continuar, mas os rótulos “Editar endereço”, “Editar pets” etc. precisam permanecer perceptíveis ao hover/foco e no mobile usar os mesmos botões com área ampliada.
+A edição atual por lápis continua usando ícone único, tooltip no hover e rótulo acessível para tecnologia assistiva; no mobile os controles usam 44 × 44 px sem texto visível nem largura total.
 
 ### Recepção — mobile
 
@@ -262,7 +291,7 @@ Recomendação para futuro código: CSS Grid com `repeat(auto-fit, minmax(280px,
 - Todos os pares da paleta acima já atingem pelo menos 4.5:1 para os usos definidos.
 
 ### Teclado e foco
-- Foco visível em links, campos, tabs e botões: outline 2 px sólido `#005FCC`, offset 2 px.
+- Foco visível em links, campos, tabs e botões: outline 2 px sólido `#2563EB`, offset 2 px.
 - Ordem de tabulação: header → toggle/ações principais → abas → cards por ordem visual → controles → status.
 - Tabs usam `role=tab`, `aria-selected`, `aria-controls`, `role=tabpanel`; implementar rotação por setas é recomendado na implementação futura.
 - Botões não devem usar apenas `aria-label`; ações visíveis devem ter texto sempre que houver espaço.
@@ -306,7 +335,7 @@ Uma US separada poderá implementar:
 
 ## Decisões abertas para o PO
 
-1. Aprovar `#285B73` como azul principal ou substituir por outra variação mantendo 7:1 com branco.
+1. Confirmar que `#5B21B6` permanece como cor principal para botões e navegação ativa.
 2. Aprovar status `Em serviço` no visual somente após US-02 definir representação/persistência de `em_servico`.
 3. Aprovar mudança do ícone Waze para botão secundário textual em todas as larguras.
 4. Definir se o badge `A caminho` deve aparecer em recepção além da mensagem textual existente.
@@ -323,4 +352,4 @@ Uma US separada poderá implementar:
 - ✓ Regras de loading, empty, success e error.
 - ✓ WCAG/teclado/foco/alvos touch.
 - ✓ Contrato funcional preservado.
-- ✓ Nenhum frontend implementado nesta US.
+- ✓ Frontend desta US implementado com contrato funcional preservado.

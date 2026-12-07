@@ -64,6 +64,54 @@ describe('PetRecordCard operational status', () => {
   });
 });
 
+describe('PetRecordCard US-03 card states and icon editing', () => {
+  it('derives the card state class without changing the operational status', () => {
+    const cases = [
+      { record: { ...record, completed: true }, className: 'record-card--completed' },
+      { record: { ...record, pickupStatus: 'coletado' as const, returnStatus: 'a_caminho' as const, completed: false }, className: 'record-card--return-transit' },
+      { record: { ...record, pickupStatus: 'coletado' as const, returnStatus: 'pendente' as const, serviceStatus: 'em_servico' as const, completed: false }, className: 'record-card--in-service' },
+      { record: { ...record, pickupStatus: 'coletado' as const, returnStatus: 'pendente' as const, completed: false }, className: 'record-card--collected' },
+      { record: { ...record, pickupStatus: 'a_caminho' as const, returnStatus: 'pendente' as const, completed: false }, className: 'record-card--pickup-transit' },
+      { record: { ...record, pickupStatus: 'pendente' as const, returnStatus: 'pendente' as const, completed: false }, className: 'record-card--pending' },
+    ];
+
+    for (const testCase of cases) {
+      const { container, unmount } = render(
+        <PetRecordCard record={testCase.record} readOnly onStatusChange={vi.fn(async () => undefined)} />,
+      );
+      expect(container.querySelector(`.${testCase.className}`)).not.toBeNull();
+      unmount();
+    }
+  });
+
+  it('renders pencil actions as icon-only controls with ARIA relationships', () => {
+    const editableRecord = {
+      ...record,
+      completed: false,
+      pickupStatus: 'pendente' as const,
+      returnStatus: 'pendente' as const,
+      paymentStatus: 'pendente' as const,
+      outstandingAmount: 25,
+    };
+    const { container } = render(
+      <PetRecordCard record={editableRecord} editable onStatusChange={vi.fn(async () => undefined)} />,
+    );
+
+    const pencilButtons = Array.from(container.querySelectorAll<HTMLButtonElement>('.pencil-button'));
+    expect(pencilButtons).toHaveLength(5);
+
+    for (const button of pencilButtons) {
+      expect(button.textContent).toBe('✎');
+      expect(button.getAttribute('aria-label')).toBeTruthy();
+      expect(button.getAttribute('title')).toBe(button.getAttribute('aria-label'));
+      expect(button.getAttribute('aria-expanded')).toBe('false');
+      const controlsId = button.getAttribute('aria-controls');
+      expect(controlsId).toBeTruthy();
+      expect(container.querySelector(`#${controlsId}`)).not.toBeNull();
+    }
+  });
+});
+
 describe('PetRecordCard estimates', () => {
   it('keeps estimate fields out of Reception and Driver card UI', () => {
     render(

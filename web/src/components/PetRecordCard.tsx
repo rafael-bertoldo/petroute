@@ -60,6 +60,18 @@ export default function PetRecordCard({
   const returnStatus = statusOverride?.returnStatus ?? record.returnStatus;
   const isConcluded = pickupStatus === 'coletado' && returnStatus === 'entregue';
   const isActiveTrip = pickupStatus === 'a_caminho' || returnStatus === 'a_caminho';
+  const hasValidInServiceStatus = pickupStatus === 'coletado' && returnStatus === 'pendente' && record.serviceStatus === 'em_servico';
+  const cardStateClass = record.completed === true || isConcluded
+    ? 'record-card--completed'
+    : returnStatus === 'a_caminho'
+      ? 'record-card--return-transit'
+      : hasValidInServiceStatus
+        ? 'record-card--in-service'
+        : pickupStatus === 'coletado'
+          ? 'record-card--collected'
+          : pickupStatus === 'a_caminho'
+            ? 'record-card--pickup-transit'
+            : 'record-card--pending';
   const operationalStatus = getReceptionOperationalStatus({
     ...record,
     pickupStatus,
@@ -272,7 +284,7 @@ export default function PetRecordCard({
   }
 
   return (
-    <article className={`record-card${isActiveTrip ? ' record-card-active-trip' : ''}`}>
+    <article className={`record-card ${cardStateClass}${isActiveTrip ? ' record-card-active-trip' : ''}`}>
       <div className="record-card-heading">
         <h2 className="record-tutor">{record.tutor}</h2>
         <div className="record-card-statuses">
@@ -283,10 +295,10 @@ export default function PetRecordCard({
 
       {editable && !readOnly && !isConcluded ? (
         <form className="details-edit-form" onSubmit={handleDetailsSubmit} noValidate>
-          <div className="inline-detail">
+          <div className="inline-detail" id={`address-edit-${record.id}`}>
             <div className="inline-detail-heading">
               <span className="detail-label">Endereço:</span>
-              <button type="button" className="pencil-button" onClick={() => toggleEditingField('address')} aria-label="Editar endereço" disabled={savingDetails}><span aria-hidden="true">✎</span><span>Editar endereço</span></button>
+              <button type="button" className="pencil-button" onClick={() => toggleEditingField('address')} aria-label="Editar endereço" title="Editar endereço" aria-expanded={editingFields.address} aria-controls={`address-edit-${record.id}`} disabled={savingDetails}><span aria-hidden="true">✎</span></button>
             </div>
             {editingFields.address ? (
               <div className="form-field">
@@ -306,10 +318,10 @@ export default function PetRecordCard({
             <div><dt>Horário da coleta</dt><dd>{record.pickupTime || 'Não informado'}</dd></div>
           </dl>
 
-          <div className="inline-detail record-pets-edit">
+          <div className="inline-detail record-pets-edit" id={`pets-edit-${record.id}`}>
             <div className="inline-detail-heading">
               <span className="detail-label">Pets:</span>
-              <button type="button" className="pencil-button" onClick={() => toggleEditingField('pets')} aria-label="Editar pets" disabled={savingDetails}><span aria-hidden="true">✎</span><span>Editar pets</span></button>
+              <button type="button" className="pencil-button" onClick={() => toggleEditingField('pets')} aria-label="Editar pets" title="Editar pets" aria-expanded={editingFields.pets} aria-controls={`pets-edit-${record.id}`} disabled={savingDetails}><span aria-hidden="true">✎</span></button>
             </div>
             {editingFields.pets ? (
               <div className="pet-edit-fields">
@@ -330,10 +342,10 @@ export default function PetRecordCard({
             )}
           </div>
 
-          <div className="inline-detail">
+          <div className="inline-detail" id={`observations-edit-${record.id}`}>
             <div className="inline-detail-heading">
               <span className="detail-label">Observações:</span>
-              <button type="button" className="pencil-button" onClick={() => toggleEditingField('observations')} aria-label="Editar observações" disabled={savingDetails}><span aria-hidden="true">✎</span><span>Editar observações</span></button>
+              <button type="button" className="pencil-button" onClick={() => toggleEditingField('observations')} aria-label="Editar observações" title="Editar observações" aria-expanded={editingFields.observations} aria-controls={`observations-edit-${record.id}`} disabled={savingDetails}><span aria-hidden="true">✎</span></button>
             </div>
             {editingFields.observations ? (
               <div className="form-field">
@@ -344,10 +356,10 @@ export default function PetRecordCard({
             ) : <p className="record-address-value">{observations || 'Nenhuma observação'}</p>}
           </div>
 
-          <fieldset className="payment-fieldset details-payment">
+          <fieldset className="payment-fieldset details-payment" id={`payment-edit-${record.id}`}>
             <legend>
               Pagamento
-              <button type="button" className="pencil-button legend-pencil" onClick={() => toggleEditingField('paymentStatus')} aria-label="Editar pagamento" disabled={savingDetails}><span aria-hidden="true">✎</span><span>Editar pagamento</span></button>
+              <button type="button" className="pencil-button legend-pencil" onClick={() => toggleEditingField('paymentStatus')} aria-label="Editar pagamento" title="Editar pagamento" aria-expanded={editingFields.paymentStatus} aria-controls={`payment-edit-${record.id}`} disabled={savingDetails}><span aria-hidden="true">✎</span></button>
             </legend>
             {editingFields.paymentStatus ? (
               <>
@@ -359,10 +371,10 @@ export default function PetRecordCard({
           </fieldset>
 
           {paymentStatus === 'pendente' && (
-            <div className="inline-detail">
+            <div className="inline-detail" id={`outstanding-edit-${record.id}`}>
               <div className="inline-detail-heading">
                 <span className="detail-label">Valor pendente:</span>
-                <button type="button" className="pencil-button" onClick={() => toggleEditingField('outstandingAmount')} aria-label="Editar valor pendente" disabled={savingDetails}><span aria-hidden="true">✎</span><span>Editar valor</span></button>
+                <button type="button" className="pencil-button" onClick={() => toggleEditingField('outstandingAmount')} aria-label="Editar valor pendente" title="Editar valor pendente" aria-expanded={editingFields.outstandingAmount} aria-controls={`outstanding-edit-${record.id}`} disabled={savingDetails}><span aria-hidden="true">✎</span></button>
               </div>
               {editingFields.outstandingAmount ? (
                 <div className="form-field">

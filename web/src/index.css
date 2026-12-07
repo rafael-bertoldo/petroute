@@ -360,9 +360,10 @@ button:disabled {
 }
 
 .record-card-active-trip {
-  border: 2px solid #d97706;
-  background: #fffaf0;
-  box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.12);
+  border-color: var(--accent-blue);
+  border-left: 4px solid var(--accent-blue);
+  background: #F8FAFF;
+  box-shadow: var(--shadow-card);
 }
 
 .active-trip-badge {
@@ -909,23 +910,35 @@ textarea {
 
 /* US-03 visual system */
 :root {
-  --bg: #f4f7f8;
-  --surface: #ffffff;
-  --surface-alt: #eaf0f2;
-  --text-primary: #17252a;
-  --text-secondary: #526168;
-  --border: #c9d4d8;
-  --primary: #285b73;
-  --primary-hover: #1c465a;
-  --focus: #005fcc;
-  --success-bg: #eaf4ee;
-  --success-text: #1e5a3a;
-  --warning-bg: #fff4d6;
-  --warning-text: #7a5500;
-  --error-bg: #fdecec;
-  --error-text: #a12b2b;
-  --info-bg: #eaf2f8;
-  --info-text: #315f87;
+  --bg: #F7F8FC;
+  --surface: #FFFFFF;
+  --surface-alt: #F1F0F7;
+  --text-primary: #111827;
+  --text-secondary: #4B5563;
+  --border: #CBD5E1;
+  --primary: #5B21B6;
+  --primary-hover: #3B0764;
+  --accent-blue: #2563EB;
+  --accent-blue-hover: #1D4ED8;
+  --focus: #2563EB;
+  --shadow-card: 0 2px 8px rgba(17,24,39,.10);
+
+  --pending: #F1F0F7;
+  --transit: #2563EB;
+  --service: #7C3AED;
+  --collected: #0F766E;
+  --completed: #166534;
+  --warning: #D97706;
+  --error: #DC2626;
+
+  --success-bg: #ECFDF5;
+  --success-text: #166534;
+  --warning-bg: #FFFBEB;
+  --warning-text: #92400E;
+  --error-bg: #FEF2F2;
+  --error-text: #991B1B;
+  --info-bg: #EFF6FF;
+  --info-text: #1D4ED8;
   color: var(--text-primary);
   background: var(--bg);
 }
@@ -1148,14 +1161,39 @@ textarea[aria-invalid='true'] {
   border-radius: 12px;
   padding: 16px;
   gap: 12px;
-  box-shadow: 0 2px 8px rgba(23, 37, 42, 0.08);
+  box-shadow: var(--shadow-card);
+}
+
+.record-card--pending {
+  border-left: 4px solid var(--pending);
+}
+
+.record-card--return-transit,
+.record-card--pickup-transit {
+  border-left: 4px solid var(--transit);
+  background: #F8FAFF;
+}
+
+.record-card--in-service {
+  border-left: 4px solid var(--service);
+  background: #FAF5FF;
+}
+
+.record-card--collected {
+  border-left: 4px solid var(--collected);
+  background: #F0FDFA;
+}
+
+.record-card--completed {
+  border-left: 4px solid var(--completed);
+  background: var(--success-bg);
 }
 
 .record-card-active-trip {
-  border: 1px solid var(--border);
-  border-left: 4px solid var(--info-text);
-  background: #fbfdfe;
-  box-shadow: 0 2px 8px rgba(23, 37, 42, 0.08);
+  border: 1px solid var(--accent-blue);
+  border-left: 4px solid var(--accent-blue);
+  background: #F8FAFF;
+  box-shadow: var(--shadow-card);
 }
 
 .record-tutor {
@@ -1316,8 +1354,9 @@ textarea[aria-invalid='true'] {
 }
 
 .pencil-button {
-  width: auto;
+  width: 44px;
   min-width: 44px;
+  flex: 0 0 44px;
   height: 44px;
   display: inline-flex;
   gap: 6px;
@@ -1328,10 +1367,6 @@ textarea[aria-invalid='true'] {
   padding: 8px;
   font-size: 14px;
   line-height: 20px;
-}
-
-.pencil-button span:last-child {
-  white-space: nowrap;
 }
 
 .pencil-button:hover:not(:disabled) {
@@ -1586,14 +1621,14 @@ textarea[aria-invalid='true'] {
     flex-wrap: wrap;
   }
 
-  .pencil-button {
-    width: 100%;
-    justify-content: center;
-  }
-
+  .pencil-button,
   .legend-pencil {
-    width: auto;
-    margin-top: 4px;
+    width: 44px;
+    min-width: 44px;
+    flex: 0 0 44px;
+    height: 44px;
+    margin: 0;
+    justify-content: center;
   }
 
   .tab-list {
