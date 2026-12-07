@@ -4,6 +4,7 @@ import type { PaymentStatus, PetRecord, PickupStatus, ReturnStatus } from '../ty
 import { formatPickupDate } from '../date';
 import { buildWazeUrl } from '../waze';
 import { mergeRecordEditField } from '../recordEditMerge';
+import { getReceptionOperationalStatus } from '../status';
 
 type PetRecordCardProps = {
   record: PetRecord;
@@ -58,6 +59,7 @@ export default function PetRecordCard({
   const pickupStatus = statusOverride?.pickupStatus ?? record.pickupStatus;
   const returnStatus = statusOverride?.returnStatus ?? record.returnStatus;
   const isConcluded = pickupStatus === 'coletado' && returnStatus === 'entregue';
+  const operationalStatus = getReceptionOperationalStatus({ ...record, pickupStatus, returnStatus, serviceStatus: pickupStatus === 'coletado' && returnStatus === 'pendente' ? record.serviceStatus : null });
   const latestStatusRef = useRef({ pickupStatus, returnStatus });
   latestStatusRef.current = { pickupStatus, returnStatus };
 

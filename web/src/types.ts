@@ -4,6 +4,8 @@ export type PickupStatus = 'pendente' | 'a_caminho' | 'coletado';
 
 export type ReturnStatus = 'pendente' | 'a_caminho' | 'entregue';
 
+export type ServiceStatus = 'em_servico';
+
 export type PetRecord = {
   id: string;
   tutor: string;
@@ -18,6 +20,7 @@ export type PetRecord = {
   createdAt: string;
   pickupStatus: PickupStatus;
   returnStatus: ReturnStatus;
+  serviceStatus?: ServiceStatus | null;
   completed?: boolean;
   estimatedDistanceKm?: number | null;
   estimatedDurationMin?: number | null;
