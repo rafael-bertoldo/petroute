@@ -78,6 +78,42 @@ describe('RecordsService', () => {
     expect(prisma.petRecord.update).not.toHaveBeenCalled();
   });
 
+  it('moves eligible collected records to em_servico when returning is disabled', async () => {
+    const prisma = {
+      appState: { upsert: jest.fn().mockResolvedValue({ id: 1, returningToStore: false }) },
+      petRecord: { updateMany: jest.fn().mockResolvedValue({ count: 2 }) },
+    };
+    const service = new RecordsService(prisma as never);
+    await expect(service.setState(false)).resolves.toBe(false);
+    expect(prisma.petRecord.updateMany).toHaveBeenCalledWith({
+      where: { pickupStatus: 'coletado', returnStatus: 'pendente' },
+      data: { serviceStatus: 'em_servico' },
+    });
+  });
+
+  it('does not change records when returning is enabled', async () => {
+    const prisma = {
+      appState: { upsert: jest.fn().mockResolvedValue({ id: 1, returningToStore: true }) },
+      petRecord: { updateMany: jest.fn() },
+    };
+    const service = new RecordsService(prisma as never);
+    await expect(service.setState(true)).resolves.toBe(true);
+    expect(prisma.petRecord.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('clears em_servico when return starts', async () => {
+    const record = { id: '1', pickupStatus: 'coletado', returnStatus: 'a_caminho', serviceStatus: null, address: 'Rua', tutor: 'Ana', pets: ['Rex'], pickupDate: new Date('2026-12-03T00:00:00.000Z'), pickupTime: '14:30', observations: null, paymentStatus: 'pago', outstandingAmount: null, createdAt: new Date('2026-12-03T21:00:00.000Z') };
+    const prisma = {
+      petRecord: {
+        findUnique: jest.fn().mockResolvedValue({ id: '1', pickupStatus: 'coletado', returnStatus: 'pendente', serviceStatus: 'em_servico' }),
+        update: jest.fn().mockResolvedValue(record),
+      },
+    };
+    const service = new RecordsService(prisma as never);
+    await expect(service.updateStatus('1', { returnStatus: 'a_caminho' })).resolves.toMatchObject({ returnStatus: 'a_caminho', serviceStatus: null });
+    expect(prisma.petRecord.update).toHaveBeenCalledWith({ where: { id: '1' }, data: { returnStatus: 'a_caminho', serviceStatus: null } });
+  });
+
   it('allows the next forward status only', async () => {
     const date = new Date('2026-12-03T21:00:00.000Z');
     const record = { id: '1', pickupStatus: 'a_caminho', returnStatus: 'pendente', address: 'Rua', tutor: 'Ana', pets: ['Rex'], pickupDate: date, pickupTime: '14:30', observations: null, paymentStatus: 'pago', outstandingAmount: null, estimatedDistanceKm: null, estimatedDurationMin: null, estimatedOriginAddress: null, estimatedProvider: null, createdAt: date };
