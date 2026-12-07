@@ -22,9 +22,16 @@ function deferred<T>() {
 const firstState: AppState = { items: [], returningToStore: false };
 const secondState: AppState = { items: [], returningToStore: true };
 
+async function advance(ms: number): Promise<void> {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+}
+
 afterEach(() => {
   cleanup();
   getStateMock.mockReset();
+  vi.useRealTimers();
 });
 
 describe('useAppState', () => {
@@ -55,5 +62,37 @@ describe('useAppState', () => {
     expect(result.current.state).toBe(secondState);
 
     initial.resolve(firstState);
+  });
+
+  it('lets a slow polling response finish instead of aborting it on the next tick', async () => {
+    vi.useFakeTimers();
+    const slow = deferred<AppState>();
+    getStateMock.mockReturnValueOnce(slow.promise).mockResolvedValue(secondState);
+
+    const { result } = renderHook(() => useAppState());
+    await advance(8000);
+    expect(getStateMock).toHaveBeenCalledTimes(1);
+    expect((getStateMock.mock.calls[0][0] as AbortSignal).aborted).toBe(false);
+
+    slow.resolve(firstState);
+    await advance(0);
+    expect(result.current.state).toBe(firstState);
+
+    await advance(2000);
+    expect(getStateMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('replaces a request that has been pending for 10 seconds', async () => {
+    vi.useFakeTimers();
+    getStateMock.mockReturnValueOnce(new Promise<AppState>(() => undefined)).mockResolvedValue(secondState);
+
+    const { result } = renderHook(() => useAppState());
+    await advance(9999);
+    expect(getStateMock).toHaveBeenCalledTimes(1);
+
+    await advance(1);
+    expect(getStateMock).toHaveBeenCalledTimes(2);
+    expect((getStateMock.mock.calls[0][0] as AbortSignal).aborted).toBe(true);
+    expect(result.current.state).toBe(secondState);
   });
 });
