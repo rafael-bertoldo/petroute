@@ -52,6 +52,18 @@ describe('PetRecordCard active trip emphasis', () => {
   });
 });
 
+describe('PetRecordCard operational status', () => {
+  it('renders em_servico text', () => {
+    render(<PetRecordCard record={{ ...record, pickupStatus: 'coletado', returnStatus: 'pendente', completed: false, serviceStatus: 'em_servico' }} editable onStatusChange={vi.fn(async () => undefined)} />);
+    expect(screen.getByText('Status: Em serviço')).toBeTruthy();
+  });
+
+  it('renders concluded text', () => {
+    render(<PetRecordCard record={record} readOnly onStatusChange={vi.fn(async () => undefined)} />);
+    expect(screen.getByText('Status: Concluído')).toBeTruthy();
+  });
+});
+
 describe('PetRecordCard estimates', () => {
   it('keeps estimate fields out of Reception and Driver card UI', () => {
     render(

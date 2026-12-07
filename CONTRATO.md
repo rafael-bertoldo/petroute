@@ -70,6 +70,7 @@ type PetRecord = {
   createdAt: string;        // ISO 8601
   pickupStatus: PickupStatus;
   returnStatus: ReturnStatus;
+  serviceStatus?: 'em_servico' | null;
 };
 
 type AppState = {
@@ -203,9 +204,7 @@ Global button: text `Retornando a loja`, `aria-pressed={returningToStore}`, and 
 ### US-02 — Reception Operational Statuses and “Em serviço”
 - Reception cards must expose textual states for: `pendente`, `a_caminho` (pickup), `coletado`, `em_servico`, `a_caminho` (return), and `entregue/concluído`.
 - `em_servico` is an operational reception state, not a new `PickupStatus` or `ReturnStatus` value.
-- The persisted representation must be approved by the PO before implementation. Recommended options:
-  1. Add an optional `serviceStatus: 'em_servico' | null` field to `PetRecord` and persist it in Prisma; or
-  2. Add a dedicated persisted app-state marker and derive cards, while preserving reloading/polling behavior.
+- The persisted representation is `PetRecord.serviceStatus?: 'em_servico' | null` in Prisma. It does not add or modify `PickupStatus` or `ReturnStatus`.
 - Trigger: `PATCH /api/state` with `{ "returningToStore": false }`.
 - On the trigger, every eligible record must satisfy `pickupStatus === 'coletado' && returnStatus === 'pendente'` and become `em_servico`.
 - Activating `{ "returningToStore": true }` must not create or remove `em_servico` records.
