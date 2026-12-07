@@ -4,6 +4,40 @@
 
 Backend and frontend must implement this contract exactly. Any discrepancy must be reported to the PO before changing the format.
 
+## Repository Workflow
+
+### Git Flow
+- `main` is the production branch and must remain releasable.
+- `develop` is the integration branch for completed work.
+- Work must start from `develop`, not directly from `main`.
+- Use these branch prefixes:
+  - `feature/<us-or-scope>` for new features.
+  - `fix/<scope>` for bug fixes.
+  - `release/<version>` for release preparation.
+  - `hotfix/<scope>` for urgent production fixes.
+- A work branch must contain only the scope of its assigned US or fix.
+- Merge work into `develop` through a pull request after validation.
+- Merge `develop` into `main` only for a validated release.
+- Hotfixes start from `main`, merge into `main`, and must also be merged back into `develop`.
+
+### Conventional Commits
+- Commits must follow Conventional Commits: `<type>(<scope>): <short description>`.
+- Allowed types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, and `revert`.
+- Examples:
+  - `feat(driver): prioritize active trip cards`
+  - `fix(reception): clear em_servico after return starts`
+  - `docs: document gitflow and commit conventions`
+  - `test(backend): cover returning-to-store transitions`
+- Commits must be small, complete, and describe one logical change.
+- Do not commit secrets, generated dependencies, local databases, credentials, or editor-specific files.
+- Breaking changes must include `!`, for example `feat(api)!: change record status payload`.
+
+### Pull Requests
+- PR titles must use the same Conventional Commit format.
+- PR descriptions must include summary, acceptance criteria, validation commands/results, and linked US or issue.
+- A PR must not mix implementation, unrelated refactoring, or multiple US scopes.
+- Agents must not merge directly to `main` or `develop` unless explicitly delegated to do so.
+
 ## URLs
 - Dev: SPA em `http://localhost:5173`, API em `http://localhost:3002`.
 - O Vite faz proxy de `/api` para `http://localhost:3002`.
@@ -157,6 +191,38 @@ Global button: text `Retornando a loja`, `aria-pressed={returningToStore}`, and 
 - Registrar service worker em `web/src/main.tsx`.
 - `web/index.html` referencia o manifest e `theme-color`.
 - Ícones devem existir como arquivos PNG reais de 192×192 e 512×512.
+
+## Upcoming Functional Contract
+
+### US-01 — Driver Priority
+- The driver active-date list must sort records with `pickupStatus === 'a_caminho'` or `returnStatus === 'a_caminho'` first.
+- Sorting is applied only within the selected pickup date and must not change date tabs or date ordering.
+- The visual highlight must disappear whenever neither status is `a_caminho`.
+- The existing record status endpoint and polling interval remain unchanged.
+
+### US-02 — Reception Operational Statuses and “Em serviço”
+- Reception cards must expose textual states for: `pendente`, `a_caminho` (pickup), `coletado`, `em_servico`, `a_caminho` (return), and `entregue/concluído`.
+- `em_servico` is an operational reception state, not a new `PickupStatus` or `ReturnStatus` value.
+- The persisted representation must be approved by the PO before implementation. Recommended options:
+  1. Add an optional `serviceStatus: 'em_servico' | null` field to `PetRecord` and persist it in Prisma; or
+  2. Add a dedicated persisted app-state marker and derive cards, while preserving reloading/polling behavior.
+- Trigger: `PATCH /api/state` with `{ "returningToStore": false }`.
+- On the trigger, every eligible record must satisfy `pickupStatus === 'coletado' && returnStatus === 'pendente'` and become `em_servico`.
+- Activating `{ "returningToStore": true }` must not create or remove `em_servico` records.
+- Starting the return by setting `returnStatus: 'a_caminho'` must remove `em_servico`.
+- Marking `returnStatus: 'entregue'` must keep the record completed and remove `em_servico`.
+- A record that is only pending or whose pickup is still `a_caminho` must never become `em_servico`.
+- The next `GET /api/records` response must reflect the state within one polling interval.
+- The frontend must not invent independent persistence or transform the two canonical status fields.
+- Exact payload and migration must be added to this contract before implementation if a field is selected.
+
+### US-03 — UI/UX Research and Specification
+- UI/UX Designer owns the analysis and specification only.
+- Must inspect Reception and Driver screens and comparable operational applications (logistics, pet-care, service-center or fleet tools).
+- Must deliver a visual proposal with palette, typography, spacing, component hierarchy, status language, responsive behavior, and accessibility guidance.
+- The proposal must avoid an aggressively pure-white background and must specify text, icon, border, success, warning, error and focus states with contrast.
+- Status communication must never rely exclusively on color.
+- No frontend implementation is part of US-03 itself; implementation requires a separate approved story.
 
 ## Out of Scope
 Authentication, editing/deletion, per-pet status, SSE/WebSocket, push notifications, complete offline support, coordinates, filters, and pagination.
