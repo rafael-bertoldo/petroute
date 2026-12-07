@@ -1,54 +1,54 @@
 # PetRoute
 
-Aplicação simples para cadastrar tutores/pets na recepção, acompanhar o motorista em tempo real e abrir endereços no Waze. A versão do motorista é instalável no celular como PWA.
+A simple application for registering tutors/pets at reception, tracking the driver in real time, and opening addresses in Waze. The driver version is installable on mobile as a PWA.
 
-## Pré-requisitos
+## Prerequisites
 - Node.js 18 ou superior
 - npm 10 ou superior
 
-## Como executar
-Na raiz do projeto:
+## How to Run
+From the project root:
 
 ```bash
 npm install
 npm run dev
 ```
 
-Isso sobe os dois serviços:
+This starts both services:
 
 - SPA: `http://localhost:5173`
 - API Nest: `http://localhost:3002`
 
-O Vite faz proxy de `/api` para a API, então o front sempre chama URLs relativas.
+Vite proxies `/api` to the API, so the frontend always uses relative URLs.
 
-## Usando no celular
-O servidor do Vite escuta em todas as interfaces. Na mesma rede Wi-Fi, você pode pré-visualizar em:
+## Using on Mobile
+The Vite server listens on all interfaces. On the same Wi-Fi network, you can preview it at:
 
 ```text
 http://<ip-da-maquina>:5173
 ```
 
-Para **instalar o PWA**, o navegador exige HTTPS (exceto em `localhost`). Use uma destas opções:
+To **install the PWA**, the browser requires HTTPS (except on `localhost`). Use one of these options:
 
-- publicar em um domínio com HTTPS — recomendado;
-- túnel HTTPS (Cloudflare Tunnel, ngrok) apontando para `:5173`;
-- com USB/Android, `adb reverse tcp:5173 tcp:5173` e abrir `http://localhost:5173` no celular.
+- publish on an HTTPS domain — recommended;
+- an HTTPS tunnel (Cloudflare Tunnel, ngrok) pointing to `:5173`;
+- with USB/Android, use `adb reverse tcp:5173 tcp:5173` and open `http://localhost:5173` on the mobile device.
 
-Depois use **Adicionar à tela inicial** / **Instalar app**. O PWA abre diretamente em `/motorista`.
+Then use **Add to Home Screen** / **Install App**. The PWA opens directly at `/motorista`.
 
-Para testar como produção na mesma origem:
+To test as a same-origin production build:
 
 ```bash
 npm run build
 npm run start:api
 ```
 
-Nesse modo, o build do frontend fica em `web/dist` e a API Nest fica separadamente em `http://localhost:3002`.
+In this mode, the frontend build is in `web/dist` and the Nest API runs separately at `http://localhost:3002`.
 
-Em plataformas como Railway, Render ou Fly.io, a API Nest usa `PORT` quando definida e mantém compatibilidade com `NEST_PORT`; o padrão local é `3002`. O start command continua `npm run start:api`.
+On platforms such as Railway, Render, or Fly.io, the Nest API uses `PORT` when defined and remains compatible with `NEST_PORT`; the local default is `3002`. The start command remains `npm run start:api`.
 
-## Deploy no Railway Free
-O projeto já tem `railway.json` e `.railwayignore` para implantar o backend Nest. Configure `DATABASE_URL` com o PostgreSQL provisionado e use `PORT` para a porta pública:
+## Railway Free Deployment
+The project already has `railway.json` and `.railwayignore` for deploying the Nest backend. The build runs `npm run build`, pre-deploy runs `npm run prisma:migrate -w server-nest`, and start uses `npm run start:api`. Configure `DATABASE_URL` with the provisioned PostgreSQL database and use `PORT` for the public port:
 
 ```bash
 npx --yes @railway/cli login
@@ -59,49 +59,53 @@ npx --yes @railway/cli domain --port 3002 --service petroute
 npx --yes @railway/cli redeploy --service petroute --yes
 ```
 
-O comando `domain` devolve uma URL `https://*.railway.app`, já com HTTPS — use essa URL para instalar o PWA no celular. No plano Free o serviço dorme após alguns minutos sem tráfego; a primeira visita depois disso pode demorar.
+The `domain` command returns an `https://*.railway.app` URL with HTTPS already enabled; use that URL to install the PWA on mobile. On the Free plan, the service sleeps after several minutes without traffic, so the first visit afterward may be slow.
 
-Antes do deploy, aplique as migrações Prisma com `npm run prisma:migrate -w server-nest`. O serviço implantado executa o backend Nest; o build do frontend permanece em `web/dist`.
+Railway pre-deploy applies Prisma migrations automatically. When necessary, they can also be applied manually with `npm run prisma:migrate -w server-nest`. The service serves the Nest API and, when the frontend build is available, serves `web/dist` from the same origin; `/api/records` is used as the health check.
 
-## Rotas e fluxo
-| Rota | Uso |
+## Routes and Flow
+| Route | Usage |
 | --- | --- |
-| `/recepcao` | Cadastro de tutor, endereço e pets; painel com status do motorista |
-| `/motorista` | Cards com status de retirada/devolução, botão global e link do Waze |
+| `/recepcao` | Tutor, address, and pets registration; driver status panel |
+| `/motorista` | Cards with pickup/return status, global toggle, and Waze link |
 
-Não há login: use os links do cabeçalho para alternar entre os perfis.
+There is no login: use the header links to switch between profiles.
+
+Reception separates records into **In Progress** and **Completed** and organizes each group by date. It also allows editing the address, pets, observations, and payment status while the record is not completed.
 
 ### Status
-Cada cadastro tem dois status independentes:
+Each record has two independent statuses:
 
-- Retirada: `pendente` → `a caminho` → `coletado`
-- Devolução: `pendente` → `a caminho` → `entregue`
+- Pickup: `pendente` → `a caminho` → `coletado`
+- Return: `pendente` → `a caminho` → `entregue`
 
-O motorista também tem o botão global **Retornando a loja** (toggle). A recepção atualiza sozinha a cada 2 segundos e mostra:
+The driver also has the global **Retornando a loja** toggle. Reception updates automatically every 2 seconds and shows:
 
 - `motorista a caminho de <pets>`
 - `motorista retornando a loja`
 - `Nenhum status ativo no momento.` quando não há nada em andamento
 
-Novos cadastros feitos na recepção aparecem na lista do motorista também em até 2 segundos, sem recarregar a página.
+New records created in Reception appear in the driver list within 2 seconds without reloading the page.
 
-## Persistência
-Os dados ficam no PostgreSQL por meio do Prisma no backend Nest. Configure `DATABASE_URL` e aplique as migrações com:
+## Persistence
+Data is stored in PostgreSQL through Prisma in the Nest backend. The API can serve the Vite build found in `web/dist` from the same origin. Configure `DATABASE_URL` and apply migrations with:
 
 ```bash
 npm run prisma:migrate -w server-nest
 ```
 
-## Scripts úteis
+## Useful Scripts
 ```bash
-npm run typecheck   # checa types de server e web
-npm run build       # compila API e SPA
-npm run start:api   # inicia apenas a API Nest em :3002
+npm run typecheck   # checks types for server and web
+npm run build       # builds API and SPA
+npm run start:api   # starts only the Nest API on :3002
+npm run test -w server-nest # runs backend Jest tests
+npm run test -w web         # runs frontend Vitest tests
 ```
 
-## Documentação
-- `PLANO.md` — escopo, decisões e critérios de aceite da v1.1.
-- `CONTRATO.md` — endpoints, payloads, erros, estados da interface e PWA.
+## Documentation
+- `PLANO.md` — scope, decisions, and v1.1 acceptance criteria.
+- `CONTRATO.md` — endpoints, payloads, errors, interface states, and PWA.
 
-## Fora de escopo
-Autenticação, edição/exclusão, status por pet individual, SSE/WebSocket, notificações push, offline completo, geocodificação, filtros, paginação e design elaborado.
+## Out of Scope
+Authentication, editing/deletion, per-pet status, SSE/WebSocket, push notifications, complete offline support, geocoding, filters, pagination, and elaborate design.

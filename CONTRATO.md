@@ -1,34 +1,38 @@
-# Contrato de integração — PetRoute v1.1
+# Integration Contract — PetRoute
 
-Backend e frontend devem implementar exatamente este contrato. Qualquer divergência deve ser reportada ao PO antes de mudar o formato.
+> This document is updated to reflect the current Nest/Prisma implementation. Keep this contract and [PLANO.md](/home/bertoldo/projects/personal/petroute/PLANO.md) synchronized with future changes.
 
-## Endereços
+Backend and frontend must implement this contract exactly. Any discrepancy must be reported to the PO before changing the format.
+
+## URLs
 - Dev: SPA em `http://localhost:5173`, API em `http://localhost:3002`.
 - O Vite faz proxy de `/api` para `http://localhost:3002`.
-- O front chama sempre URLs relativas a partir de `/api`. `VITE_API_URL` é opcional; se definido, deve terminar em `/api`.
-- Em desenvolvimento, o Vite serve o frontend e faz proxy da API Nest. Em produção local, a API Nest e o build do Vite são iniciados/servidos separadamente; a API continua em `/api`.
+- The frontend always uses URLs relative to `/api`. `VITE_API_URL` is optional; if defined, it must end with `/api`.
+- During development, Vite serves the frontend and proxies the Nest API. In production, Nest looks for `web/dist` and can serve the frontend from the same origin while reserving `/api` for the API.
 
-## Modelo canônico
+## Canonical Model
 ```ts
 type PickupStatus = 'pendente' | 'a_caminho' | 'coletado';
 type ReturnStatus = 'pendente' | 'a_caminho' | 'entregue';
 
 type PetRecord = {
   id: string;               // crypto.randomUUID()
-  tutor: string;            // 1..120 após trim
-  address: string;          // 1..240 após trim
-  pets: string[];           // 1..20, cada um 1..80 após trim
+  tutor: string;            // 1..120 after trimming
+  address: string;          // 1..240 after trimming
+  pets: string[];           // 1..20, each 1..80 after trimming
   pickupDate: string;       // AAAA-MM-DD
   pickupTime: string;       // HH:mm
   observations?: string | null;
-  isPaid: boolean;
+  paymentStatus: 'pago' | 'pendente' | 'indo_para_banho';
+  paid: boolean;
   outstandingAmount: number | null;
-  estimatedDistanceKm: number | null;             // ida, loja → endereço
+  estimatedDistanceKm: number | null;             // outbound, store → address
   estimatedDurationMin: number | null;            // ida, minutos
-  estimatedRoundTripDistanceKm: number | null;    // ida + volta, rota estimada × 2
+  estimatedRoundTripDistanceKm: number | null;    // round trip, estimated outbound route × 2
   estimatedRoundTripDurationMin: number | null;   // ida + volta, duração estimada × 2
-  estimatedOriginAddress: string | null;          // endereço completo da loja
+  estimatedOriginAddress: string | null;          // complete store address
   estimatedProvider: 'osrm-nominatim' | 'unavailable' | null;
+  completed: boolean;
   createdAt: string;        // ISO 8601
   pickupStatus: PickupStatus;
   returnStatus: ReturnStatus;
@@ -41,11 +45,11 @@ type AppState = {
 ```
 Registros antigos em disco (sem os campos de status) devem ser migrados na leitura para `pendente`/`pendente`.
 
-## Persistência
-Os dados são persistidos no PostgreSQL configurado pela variável `DATABASE_URL`, por meio do Prisma no backend Nest.
-- O modelo de persistência representa os registros e o estado `returningToStore` conforme o modelo canônico.
-- Migrações devem ser aplicadas com `npm run prisma:migrate -w server-nest`.
-- Não há arquivo local `records.json`, volume de JSON nem serviço Express legado.
+## Persistence
+Data is persisted in PostgreSQL configured through `DATABASE_URL`, using Prisma in the Nest backend.
+- The persistence model represents records and `returningToStore` according to the canonical model.
+- Migrations must be applied with `npm run prisma:migrate -w server-nest`.
+- There is no local `records.json` file, JSON volume, or legacy Express service.
 
 ## Endpoints
 
@@ -54,11 +58,11 @@ Os dados são persistidos no PostgreSQL configurado pela variável `DATABASE_URL
 ```json
 { "items": [ …PetRecord ], "returningToStore": false }
 ```
-É o único endpoint usado pelo polling das duas telas.
+It is the only endpoint used by polling from both screens.
 
 ### `POST /api/records`
-Request: `{ "tutor": "Maria", "address": "Rua A, 123", "pets": ["Rex", "Mimi"], "pickupDate": "2026-12-03", "pickupTime": "14:30", "observations": "Cobrir ao sair", "isPaid": false, "outstandingAmount": 25 }`
-`outstandingAmount` é obrigatório e positivo quando `isPaid=false`; para `isPaid=true` deve ser omitido ou `null`.
+Request: `{ "tutor": "Maria", "address": "Rua A, 123", "pets": ["Rex", "Mimi"], "pickupDate": "2026-12-03", "pickupTime": "14:30", "observations": "Cobrir ao sair", "paymentStatus": "pendente", "paid": false, "outstandingAmount": 25 }`
+`paymentStatus` accepts `pago|pendente|indo_para_banho`; `paid` is accepted for backward compatibility. `outstandingAmount` is required and positive for `pendente`; for `pago` or `indo_para_banho` it must be omitted or `null`.
 `201`: `{ "record": PetRecord }` com status iniciais `pendente`/`pendente`.
 
 ### `PATCH /api/records/:id`
@@ -68,26 +72,26 @@ Request (um ou ambos os campos):
 { "returnStatus": "entregue" }
 ```
 Valores aceitos: `pickupStatus` ∈ `pendente|a_caminho|coletado`; `returnStatus` ∈ `pendente|a_caminho|entregue`.
-- Pelo menos um dos dois campos deve estar presente e válido; campos desconhecidos são ignorados.
+- At least one of the two fields must be present and valid; unknown fields are ignored.
 - `200`: `{ "record": PetRecord }` atualizado.
 - `404`: id inexistente.
-- `422`: campo inválido ou nenhum campo enviado.
+- `422`: invalid field or no field submitted.
 
 ### `PATCH /api/records/:id/details`
-Request: todos os campos abaixo são obrigatórios:
+Request: all fields below are required:
 ```json
 { "address": "Rua Nova, 123", "pets": ["Rex", "Mimi"], "observations": "Cobrir ao sair", "paid": false, "outstandingAmount": 25 }
 ```
-- `address`: texto após trim com 1..240 caracteres.
-- `pets`: array obrigatório com 1..20 itens; cada item deve ser texto com 1..80 caracteres após trim.
-- `observations`: opcional; string com máximo de 1000 caracteres após trim; `null` limpa o campo.
-- `paid`: legado boolean opcional quando `paymentStatus` não é enviado; `paymentStatus` (`pago|pendente|indo_para_banho`) é aceito pelo backend. Para detalhes, `paid` boolean ou `paymentStatus` válido é obrigatório.
-- `paid=false`: `outstandingAmount` obrigatório, número positivo.
-- `paid=true`: `outstandingAmount` deve ser omitido ou `null` e será persistido como `null`.
-- O cadastro só pode ser editado enquanto não estiver concluído (`pickupStatus !== coletado` ou `returnStatus !== entregue`).
+- `address`: text after trimming with 1..240 characters.
+- `pets`: required array with 1..20 items; each item must be text with 1..80 characters after trimming.
+- `observations`: optional; string with a maximum of 1000 characters after trimming; `null` clears the field.
+- `paid`: optional legacy boolean when `paymentStatus` is not submitted; `paymentStatus` (`pago|pendente|indo_para_banho`) is accepted by the backend. For details, a boolean `paid` or a valid `paymentStatus` is required.
+- `paid=false`: `outstandingAmount` required and positive.
+- `paid=true`: `outstandingAmount` must be omitted or `null` and will be persisted as `null`.
+- A record can only be edited while it is not completed (`pickupStatus !== coletado` or `returnStatus !== entregue`).
 - `200`: `{ "record": PetRecord }` atualizado.
 - `404`: id inexistente.
-- `422 VALIDATION_ERROR`: endereço, pets, observações ou pagamento inválidos; ou cadastro concluído com mensagem de edição não permitida.
+- `422 VALIDATION_ERROR`: invalid address, pets, observations, or payment; or completed record with an editing-not-allowed message.
 
 ### `PATCH /api/state`
 Request: `{ "returningToStore": true }`
@@ -95,7 +99,7 @@ Request: `{ "returningToStore": true }`
 `422`: valor não-booleano.
 
 ## Erros
-Envelope único:
+Single envelope:
 ```json
 {
   "error": {
@@ -105,25 +109,25 @@ Envelope único:
   }
 }
 ```
-- `400 BAD_REQUEST` — JSON inválido ou corpo não-objeto. Mensagem: `Corpo da requisição inválido.`
-- `422 VALIDATION_ERROR` — mensagem depende da operação; `fields` sempre presente.
-- `404 NOT_FOUND` — mensagem `Cadastro não encontrado.`
+- `400 BAD_REQUEST` — invalid JSON or non-object body. Message: `Corpo da requisição inválido.`
+- `422 VALIDATION_ERROR` — message depends on the operation; `fields` is always present.
+- `404 NOT_FOUND` — message `Cadastro não encontrado.`
 - `500 INTERNAL_ERROR` — mensagem `Erro interno do servidor.`
 
-Chaves possíveis de `fields`: `tutor`, `address`, `pets`, `pickupDate`, `pickupTime`, `observations`, `paid`, `outstandingAmount`, `pickupStatus`, `returnStatus`, `returningToStore`.
+Possible `fields` keys: `tutor`, `address`, `pets`, `pickupDate`, `pickupTime`, `observations`, `paid`, `outstandingAmount`, `pickupStatus`, `returnStatus`, `returningToStore`.
 
-Mensagens de validação já definidas para cadastro permanecem as mesmas. Novas:
+Validation messages already defined for registration remain unchanged. New messages:
 - `pickupStatus`: `Status de retirada inválido.`
 - `returnStatus`: `Status de devolução inválido.`
 - nenhum campo enviado no PATCH: `Informe ao menos um status.`
 - `returningToStore`: `Informe verdadeiro ou falso.`
 
 ## Polling e tempo real
-- Ambas as páginas chamam `GET /api/records` imediatamente e depois a cada **2000 ms**.
-- Não trocar o estado para "carregando" a cada tick; manter os dados atuais durante atualizações.
-- Falha em polling posterior ao primeiro sucesso deve ser silenciosa (mantém últimos dados). Falha no primeiro carregamento mostra o estado de erro existente.
+- Both pages call `GET /api/records` immediately and then every **2000 ms**.
+- Do not switch to the loading state on every tick; preserve current data during updates.
+- A polling failure after the first success must be silent (preserve the last data). Failure on the first load shows the existing error state.
 
-## Recepção — painel de status
+## Reception — Status Panel
 Mensagens exatas:
 - `motorista a caminho de ${formatPets(pets)}` para cada cadastro com `pickupStatus === 'a_caminho'` **ou** `returnStatus === 'a_caminho'` (uma mensagem por cadastro, sem duplicar).
 - `motorista retornando a loja` quando `returningToStore === true`.
@@ -131,7 +135,7 @@ Mensagens exatas:
 
 `formatPets`: `['Rex']` → `Rex`; `['Rex','Mimi']` → `Rex e Mimi`; `['Rex','Mimi','Bidu']` → `Rex, Mimi e Bidu`.
 
-## Motorista — ações por card
+## Driver — Card Actions
 Textos exatos dos controles:
 | Fase | Status atual | Controle |
 | --- | --- | --- |
@@ -142,7 +146,7 @@ Textos exatos dos controles:
 | Devolução | `a_caminho` | botão `Devolução: marcar entregue` → `returnStatus = entregue` |
 | Devolução | `entregue` | texto `Devolução: entregue` |
 
-Botão global: texto `Retornando a loja`, `aria-pressed={returningToStore}` e badge `Ativo` quando ligado. Ao clicar, enviar `PATCH /api/state` com o valor invertido.
+Global button: text `Retornando a loja`, `aria-pressed={returningToStore}`, and badge `Ativo` when enabled. On click, send `PATCH /api/state` with the inverted value.
 
 ## Waze
 `buildWazeUrl(address) = 'https://waze.com/ul?q=' + encodeURIComponent(address.trim())`. Botão `Abrir no Waze`, `target="_blank"`, `rel="noopener noreferrer"`.
@@ -154,5 +158,5 @@ Botão global: texto `Retornando a loja`, `aria-pressed={returningToStore}` e ba
 - `web/index.html` referencia o manifest e `theme-color`.
 - Ícones devem existir como arquivos PNG reais de 192×192 e 512×512.
 
-## Fora de escopo
-Autenticação, edição/exclusão, status por pet individual, SSE/WebSocket, push notifications, offline completo, coordenadas, filtros e paginação.
+## Out of Scope
+Authentication, editing/deletion, per-pet status, SSE/WebSocket, push notifications, complete offline support, coordinates, filters, and pagination.

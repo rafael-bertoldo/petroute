@@ -1,52 +1,66 @@
-# Plano — PetRoute v1.1
+# Plan — PetRoute: Current State
 
-## Objetivo
-Manter o fluxo simples de recepção → motorista e acrescentar: PWA instalável pelo celular, controle de status por cadastro (retirada e devolução), botão global "retornando a loja" e atualização em tempo real nas duas telas.
+## Objective
+Implement the operational reception → pickup → return flow, including status tracking, payment registration, and an installable mobile experience.
 
-## Decisões confirmadas com o usuário
-- **Status por cadastro:** dois campos independentes — `pickupStatus` (`pendente` → `a_caminho` → `coletado`) e `returnStatus` (`pendente` → `a_caminho` → `entregue`).
-- **Botão global:** toggle `returningToStore`, com texto `Retornando a loja` e estado `aria-pressed`.
-- **Mensagem na recepção:** `motorista a caminho de <todos os pets>` nas duas fases; e `motorista retornando a loja` quando o flag global estiver ativo.
-- **Tempo real:** polling a cada 2s nas duas telas, via `GET /api/records`.
-- **PWA/API:** SPA usa URLs relativas `/api`; Vite faz proxy para `:3001` no dev. Em produção, o Express serve `web/dist` na mesma origem.
+## Current Architecture
+- Monorepo npm com workspaces `server-nest` e `web`.
+- Nest 11 backend on local port `3002` (or `PORT`/`NEST_PORT`).
+- React 18 + Vite frontend on port `5173` during development.
+- PostgreSQL accessed through Prisma 7.
+- Frontend build served by the Nest backend from the same origin when `web/dist` exists.
+- CORS configurable through `CORS_ORIGIN`, `CORS_ORIGINS`, public URLs, and Railway.
+- Railway deployment configured in `railway.json`, with migrations before start and a health check at `/api/records`.
 
-## Escopo da v1.1
-Inclui:
-- Cadastro de tutor/endereço/pets (como antes).
-- Cards do motorista com status de retirada e devolução e botões para avançar cada fase.
-- Botão global `Retornando a loja` no motorista.
-- Painel de status na recepção, atualizado por polling.
-- Lista do motorista também atualizada por polling (novos cadastros aparecem sozinhos).
-- PWA instalável: manifest, service worker, ícones 192/512 e `start_url` em `/motorista`.
+## Implemented
+### Registration and Reception
+- Tutor, address, pet list, date, and time registration.
+- Optional observations.
+- Payment situations: pago, pendente, and indo para banho.
+- Outstanding amount required and positive for pending payments.
+- Separation of active and completed records.
+- Organization by pickup date.
+- Editing of address, pets, observations, and payment until completion.
+- Completion only after pickup and return.
 
-Fora de escopo:
-- Autenticação, edição/exclusão de cadastros, status de entrega por pet individual, SSE/WebSocket, notificações push, funcionamento offline completo, geocodificação, filtros, paginação e design elaborado.
+### Driver Status
+- Retirada: `pendente` → `a_caminho` → `coletado`.
+- Return: `pendente` → `a_caminho` → `entregue`.
+- Backend-validated transitions; backward movement and phase skipping are prohibited.
+- Toggle global `Retornando a loja` com estado otimista na interface.
+- Button to open the address in Waze.
 
-## Estrutura de pastas
-```text
-petroute/
-├─ package.json, .gitignore, README.md, PLANO.md, CONTRATO.md   # PO
-├─ server/
-│  ├─ package.json, tsconfig.json
-│  ├─ src/{index,app,store,validation,types}.ts
-│  └─ data/.gitkeep
-└─ web/
-   ├─ package.json, index.html, vite.config.ts, tsconfig.json
-   ├─ public/{manifest.webmanifest,sw.js,icons/icon-192.png,icons/icon-512.png}
-   └─ src/{main.tsx,App.tsx,api.ts,types.ts,waze.ts,pages/,components/,hooks/}
-```
+### Updates and PWA
+- 2-second polling on the Reception and Driver pages.
+- The last known state is preserved after failures following the first successful load.
+- New records and changes appear without reloading.
+- Manifest, service worker, 192/512 icons, and `start_url` at `/motorista`.
+- The service worker does not intercept `/api`.
 
-## Critérios de aceite
-1. `npm install` + `npm run dev` sobem API em `:3001` e SPA em `:5173`; `/api` funciona via proxy.
-2. No celular da mesma rede, abrir `http://<ip-da-maquina>:5173` e instalar o PWA pela opção do navegador; ao abrir, vai para `/motorista`.
-3. Motorista clica `Retirada: marcar a caminho`; em até ~2s a recepção mostra `motorista a caminho de Rex e Mimi`.
-4. Motorista ativa `Retornando a loja`; em até ~2s a recepção mostra `motorista retornando a loja`.
-5. Recepção cadastra novo tutor/pet; em até ~2s o card aparece na lista do motorista sem recarregar.
-6. `PATCH /api/records/:id` e `PATCH /api/state` validam valores e respondem `422`/`404` conforme `CONTRATO.md`.
-7. Service worker nunca cacheia `/api`; `npm run typecheck`, `npm run build` e `npm audit` passam.
+### Backend and Deployment
+- Migration from Express to Nest.
+- PostgreSQL persistence with versioned Prisma migrations.
+- Single API error-response filter.
+- Railway health check and restart policy configured.
+- Route estimation retained in code but temporarily disabled during creation and editing.
 
-## Tarefas
-- [x] PO: confirmar decisões e atualizar contrato/plano.
-- [x] Backend: estender modelo, endpoints PATCH, persistência versionada e servir `web/dist`.
-- [x] Frontend: PWA, polling, painel de status na recepção e botões de status no motorista.
-- [x] PO: conferir contrato, reinstalar, rodar typecheck/build/audit e testar API ponta a ponta.
+## Current Acceptance Criteria
+1. `npm install` e `npm run dev` sobem API em `:3002` e SPA em `:5173`.
+2. `/api/records` works through the Vite proxy and through the same-origin API in production.
+3. Reception creates and lists records, separates them by date, and allows editing active records.
+4. The driver advances pickup/return through allowed transitions and enables “Retornando a loja”.
+5. Reception receives updated statuses within approximately 2 seconds.
+6. O build gera a API Nest e `web/dist`.
+7. Railway aplica migrations antes do deploy e usa `/api/records` como health check.
+8. O service worker nunca cacheia `/api`.
+
+## Existing Validation
+- Backend: Jest for validation, record service, and deployment configuration.
+- Frontend: Vitest for editing, dates, polling, cards, and the main page.
+- Commands: `npm run typecheck`, `npm run build`, `npm run test -w server-nest` e `npm run test -w web`.
+
+## Current Out of Scope
+Authentication, record deletion, per-pet status, SSE/WebSocket, push notifications, complete offline support, advanced filters, pagination, and active geocoding.
+
+## Upcoming Changes
+Document new features and fixes here before implementation, keeping this plan and `CONTRATO.md` synchronized with delivered behavior.
