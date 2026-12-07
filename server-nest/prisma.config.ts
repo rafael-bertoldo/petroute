@@ -1,8 +1,13 @@
 import { config } from 'dotenv';
 import path from 'node:path';
+import { defineConfig } from 'prisma/config';
 
-config({ path: path.resolve(__dirname, '..', '.env') });
-import { defineConfig, env } from 'prisma/config';
+config({ path: path.resolve(__dirname, '.env') });
+
+const databaseUrl = process.env.DATABASE_URL;
+if (!databaseUrl) {
+  throw new Error('DATABASE_URL não está configurada.');
+}
 
 export default defineConfig({
   schema: path.join(__dirname, 'prisma', 'schema.prisma'),
@@ -10,6 +15,6 @@ export default defineConfig({
     path: path.join(__dirname, 'prisma', 'migrations'),
   },
   datasource: {
-    url: env('DATABASE_URL'),
+    url: databaseUrl,
   },
 });
