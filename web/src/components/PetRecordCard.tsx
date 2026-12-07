@@ -259,7 +259,10 @@ export default function PetRecordCard({
 
   return (
     <article className="record-card">
-      <h2 className="record-tutor">{record.tutor}</h2>
+      <div className="record-card-heading">
+        <h2 className="record-tutor">{record.tutor}</h2>
+        <span className="operational-status">Status: {operationalStatus}</span>
+      </div>
 
       {editable && !readOnly && !isConcluded ? (
         <form className="details-edit-form" onSubmit={handleDetailsSubmit} noValidate>

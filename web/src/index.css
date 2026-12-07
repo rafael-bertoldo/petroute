@@ -342,6 +342,24 @@ button:disabled {
   gap: 0.625rem;
 }
 
+.record-card-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.operational-status {
+  margin-left: auto;
+  border: 1px solid #b8c4cf;
+  border-radius: 999px;
+  background: #eef3f7;
+  color: #1b4965;
+  padding: 0.25rem 0.6rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
 .record-tutor {
   margin: 0;
   font-size: 1.1rem;

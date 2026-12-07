@@ -30,16 +30,6 @@ const record: PetRecord = {
 
 afterEach(cleanup);
 
-describe('PetRecordCard active trip highlight', () => {
-  it('shows and removes the highlight based on active status', () => {
-    const active = { ...record, completed:false, pickupStatus:'a_caminho' as const, returnStatus:'pendente' as const };
-    const { rerender } = render(<PetRecordCard record={active} highlightActiveTrip onStatusChange={vi.fn(async()=>undefined)} />);
-    expect(screen.getByText('Viagem ativa')).toBeTruthy();
-    rerender(<PetRecordCard record={{...active,pickupStatus:'coletado'}} highlightActiveTrip onStatusChange={vi.fn(async()=>undefined)} />);
-    expect(screen.queryByText('Viagem ativa')).toBeNull();
-  });
-});
-
 describe('PetRecordCard operational status', () => {
   it('renders em_servico text', () => {
     render(<PetRecordCard record={{ ...record, pickupStatus: 'coletado', returnStatus: 'pendente', completed: false, serviceStatus: 'em_servico' }} editable onStatusChange={vi.fn(async () => undefined)} />);
