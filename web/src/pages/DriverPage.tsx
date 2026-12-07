@@ -9,6 +9,7 @@ import PetRecordCard from '../components/PetRecordCard';
 import StateMessage from '../components/StateMessage';
 import { useAppState } from '../hooks/useAppState';
 import { formatPickupDate, getRecordDates, reconcileRecordDate } from '../date';
+import { sortActiveTripRecords } from '../driverPriority';
 
 export default function DriverPage() {
   const { state, loading, error, refresh } = useAppState();
@@ -162,7 +163,9 @@ export default function DriverPage() {
                 getCount={(date) => activeItems.filter((record) => record.pickupDate === date).length}
               >
                 {(date) => {
-                  const records = activeItems.filter((record) => record.pickupDate === date);
+                  const records = sortActiveTripRecords(
+                    activeItems.filter((record) => record.pickupDate === date),
+                  );
                   return records.length > 0 ? (
                     <div className="record-grid">
                       {records.map((record) => (

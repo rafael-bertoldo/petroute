@@ -58,6 +58,7 @@ export default function PetRecordCard({
   const pickupStatus = statusOverride?.pickupStatus ?? record.pickupStatus;
   const returnStatus = statusOverride?.returnStatus ?? record.returnStatus;
   const isConcluded = pickupStatus === 'coletado' && returnStatus === 'entregue';
+  const isActiveTrip = pickupStatus === 'a_caminho' || returnStatus === 'a_caminho';
   const latestStatusRef = useRef({ pickupStatus, returnStatus });
   latestStatusRef.current = { pickupStatus, returnStatus };
 
@@ -256,8 +257,11 @@ export default function PetRecordCard({
   }
 
   return (
-    <article className="record-card">
-      <h2 className="record-tutor">{record.tutor}</h2>
+    <article className={`record-card${isActiveTrip ? ' record-card-active-trip' : ''}`}>
+      <div className="record-card-heading">
+        <h2 className="record-tutor">{record.tutor}</h2>
+        {isActiveTrip && <span className="active-trip-badge">Em rota</span>}
+      </div>
 
       {editable && !readOnly && !isConcluded ? (
         <form className="details-edit-form" onSubmit={handleDetailsSubmit} noValidate>

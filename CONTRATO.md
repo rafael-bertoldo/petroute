@@ -194,7 +194,7 @@ Global button: text `Retornando a loja`, `aria-pressed={returningToStore}`, and 
 
 ## Upcoming Functional Contract
 
-### US-01 — Driver Priority
+### US-01 — Driver Priority (Implemented)
 - The driver active-date list must sort records with `pickupStatus === 'a_caminho'` or `returnStatus === 'a_caminho'` first.
 - Sorting is applied only within the selected pickup date and must not change date tabs or date ordering.
 - The visual highlight must disappear whenever neither status is `a_caminho`.
