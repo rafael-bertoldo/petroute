@@ -69,6 +69,11 @@ export default function PetRecordCard({
         ? record.serviceStatus
         : null,
   });
+  const operationalStatusTone = operationalStatus === 'Concluído' || operationalStatus === 'Em serviço' || operationalStatus === 'Coletado'
+    ? 'success'
+    : operationalStatus.includes('a caminho')
+      ? 'info'
+      : 'neutral';
   const latestStatusRef = useRef({ pickupStatus, returnStatus });
   latestStatusRef.current = { pickupStatus, returnStatus };
 
@@ -215,7 +220,7 @@ export default function PetRecordCard({
           onClick={() => handleStatusChange({ pickupStatus: 'a_caminho' })}
           disabled={pending}
         >
-          Retirada: marcar a caminho
+          {pending ? 'Atualizando status...' : 'Retirada: marcar a caminho'}
         </button>
       );
     }
@@ -228,7 +233,7 @@ export default function PetRecordCard({
           onClick={() => handleStatusChange({ pickupStatus: 'coletado' })}
           disabled={pending}
         >
-          Retirada: marcar coletado
+          {pending ? 'Atualizando status...' : 'Retirada: marcar coletado'}
         </button>
       );
     }
@@ -245,7 +250,7 @@ export default function PetRecordCard({
           onClick={() => handleStatusChange({ returnStatus: 'a_caminho' })}
           disabled={pending}
         >
-          Devolução: marcar a caminho
+          {pending ? 'Atualizando status...' : 'Devolução: marcar a caminho'}
         </button>
       );
     }
@@ -258,7 +263,7 @@ export default function PetRecordCard({
           onClick={() => handleStatusChange({ returnStatus: 'entregue' })}
           disabled={pending}
         >
-          Devolução: marcar entregue
+          {pending ? 'Atualizando status...' : 'Devolução: marcar entregue'}
         </button>
       );
     }
@@ -272,7 +277,7 @@ export default function PetRecordCard({
         <h2 className="record-tutor">{record.tutor}</h2>
         <div className="record-card-statuses">
           {isActiveTrip && <span className="active-trip-badge">Em rota</span>}
-          <span className="operational-status">Status: {operationalStatus}</span>
+          <span className={`operational-status operational-status-${operationalStatusTone}`}>Status: {operationalStatus}</span>
         </div>
       </div>
 
@@ -281,7 +286,7 @@ export default function PetRecordCard({
           <div className="inline-detail">
             <div className="inline-detail-heading">
               <span className="detail-label">Endereço:</span>
-              <button type="button" className="pencil-button" onClick={() => toggleEditingField('address')} aria-label="Editar endereço" disabled={savingDetails}>✎</button>
+              <button type="button" className="pencil-button" onClick={() => toggleEditingField('address')} aria-label="Editar endereço" disabled={savingDetails}><span aria-hidden="true">✎</span><span>Editar endereço</span></button>
             </div>
             {editingFields.address ? (
               <div className="form-field">
@@ -304,7 +309,7 @@ export default function PetRecordCard({
           <div className="inline-detail record-pets-edit">
             <div className="inline-detail-heading">
               <span className="detail-label">Pets:</span>
-              <button type="button" className="pencil-button" onClick={() => toggleEditingField('pets')} aria-label="Editar pets" disabled={savingDetails}>✎</button>
+              <button type="button" className="pencil-button" onClick={() => toggleEditingField('pets')} aria-label="Editar pets" disabled={savingDetails}><span aria-hidden="true">✎</span><span>Editar pets</span></button>
             </div>
             {editingFields.pets ? (
               <div className="pet-edit-fields">
@@ -328,7 +333,7 @@ export default function PetRecordCard({
           <div className="inline-detail">
             <div className="inline-detail-heading">
               <span className="detail-label">Observações:</span>
-              <button type="button" className="pencil-button" onClick={() => toggleEditingField('observations')} aria-label="Editar observações" disabled={savingDetails}>✎</button>
+              <button type="button" className="pencil-button" onClick={() => toggleEditingField('observations')} aria-label="Editar observações" disabled={savingDetails}><span aria-hidden="true">✎</span><span>Editar observações</span></button>
             </div>
             {editingFields.observations ? (
               <div className="form-field">
@@ -342,7 +347,7 @@ export default function PetRecordCard({
           <fieldset className="payment-fieldset details-payment">
             <legend>
               Pagamento
-              <button type="button" className="pencil-button legend-pencil" onClick={() => toggleEditingField('paymentStatus')} aria-label="Editar pagamento" disabled={savingDetails}>✎</button>
+              <button type="button" className="pencil-button legend-pencil" onClick={() => toggleEditingField('paymentStatus')} aria-label="Editar pagamento" disabled={savingDetails}><span aria-hidden="true">✎</span><span>Editar pagamento</span></button>
             </legend>
             {editingFields.paymentStatus ? (
               <>
@@ -350,14 +355,14 @@ export default function PetRecordCard({
                 <label className="radio-row"><input type="radio" name={`paymentStatus-${record.id}`} checked={paymentStatus === 'pendente'} onChange={() => { const nextStatus: PaymentStatus = 'pendente'; const originalStatus = record.paymentStatus ?? (record.paid ? 'pago' : 'pendente'); setPaymentStatus(nextStatus); setDirtyFields((current) => ({ ...current, paymentStatus: nextStatus !== originalStatus })); setDetailsErrors((current) => ({ ...current, paid: undefined, paymentStatus: undefined })); }} disabled={savingDetails} />Pendente</label>
                 <label className="radio-row"><input type="radio" name={`paymentStatus-${record.id}`} checked={paymentStatus === 'indo_para_banho'} onChange={() => { const nextStatus: PaymentStatus = 'indo_para_banho'; const originalStatus = record.paymentStatus ?? (record.paid ? 'pago' : 'pendente'); const originalAmount = record.outstandingAmount == null ? '' : String(record.outstandingAmount); setPaymentStatus(nextStatus); setOutstandingAmount(''); setDirtyFields((current) => ({ ...current, paymentStatus: nextStatus !== originalStatus, outstandingAmount: '' !== originalAmount })); setDetailsErrors((current) => ({ ...current, paid: undefined, paymentStatus: undefined, outstandingAmount: undefined })); }} disabled={savingDetails} />Indo para banho</label>
               </>
-            ) : <span className="payment-value">{paymentStatus === 'indo_para_banho' ? 'Indo para banho' : paymentStatus === 'pago' ? 'Pago' : 'Pendente'}</span>}
+            ) : <span className={`payment-value${paymentStatus === 'pendente' ? ' payment-value-pending' : ''}`}>{paymentStatus === 'indo_para_banho' ? 'Indo para banho' : paymentStatus === 'pago' ? 'Pago' : 'Pendente'}</span>}
           </fieldset>
 
           {paymentStatus === 'pendente' && (
             <div className="inline-detail">
               <div className="inline-detail-heading">
                 <span className="detail-label">Valor pendente:</span>
-                <button type="button" className="pencil-button" onClick={() => toggleEditingField('outstandingAmount')} aria-label="Editar valor pendente" disabled={savingDetails}>✎</button>
+                <button type="button" className="pencil-button" onClick={() => toggleEditingField('outstandingAmount')} aria-label="Editar valor pendente" disabled={savingDetails}><span aria-hidden="true">✎</span><span>Editar valor</span></button>
               </div>
               {editingFields.outstandingAmount ? (
                 <div className="form-field">
@@ -390,6 +395,7 @@ export default function PetRecordCard({
                   <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                     <path d="M12 2 4.5 20l7.5-3.2 7.5 3.2L12 2Zm0 5.1 3.8 9.2-3.8-1.6-3.8 1.6L12 7.1Z" />
                   </svg>
+                  <span>Abrir no Waze</span>
                 </a>
               )}
             </span>
@@ -398,7 +404,7 @@ export default function PetRecordCard({
             <div><dt>Data da coleta</dt><dd>{formatPickupDate(record.pickupDate || 'Não informada')}</dd></div>
             <div><dt>Horário da coleta</dt><dd>{record.pickupTime || 'Não informado'}</dd></div>
             {record.observations && <div><dt>Observações</dt><dd>{record.observations}</dd></div>}
-            <div><dt>Pagamento</dt><dd>{(record.paymentStatus ?? (record.paid ? 'pago' : 'pendente')) === 'indo_para_banho' ? 'Indo para banho' : (record.paymentStatus ?? (record.paid ? 'pago' : 'pendente')) === 'pago' ? 'Pago' : 'Pendente'}</dd></div>
+            <div><dt>Pagamento</dt><dd className={(record.paymentStatus ?? (record.paid ? 'pago' : 'pendente')) === 'pendente' ? 'payment-value-pending' : ''}>{(record.paymentStatus ?? (record.paid ? 'pago' : 'pendente')) === 'indo_para_banho' ? 'Indo para banho' : (record.paymentStatus ?? (record.paid ? 'pago' : 'pendente')) === 'pago' ? 'Pago' : 'Pendente'}</dd></div>
             {(record.paymentStatus ?? (record.paid ? 'pago' : 'pendente')) === 'pendente' && record.outstandingAmount != null && <div><dt>Valor pendente</dt><dd>{record.outstandingAmount.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</dd></div>}
           </dl>
         </>

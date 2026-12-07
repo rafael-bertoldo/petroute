@@ -206,6 +206,7 @@ export default function ReceptionPage() {
       </section>
 
       <form className="record-form" onSubmit={handleSubmit} noValidate>
+        <h2 className="record-form-title">Cadastro</h2>
         <div className="form-field">
           <label htmlFor="tutor">Nome do tutor</label>
           <input
