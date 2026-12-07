@@ -77,7 +77,7 @@ Authentication, record deletion, per-pet status, SSE/WebSocket, push notificatio
 
 ## Upcoming Changes
 
-### US-01 — Prioritize “a caminho” Operations in the Driver List (Implemented)
+### US-01 — Prioritize “a caminho” Operations in the Driver List
 - **Persona:** Driver
 - **Goal:** Immediately identify records that require an active trip action or monitoring.
 - **Stack:** React/Vite and the existing Nest API.
@@ -125,6 +125,8 @@ Authentication, record deletion, per-pet status, SSE/WebSocket, push notificatio
   4. An implementation-ready frontend specification is provided for Reception and Driver, including mobile behavior.
   5. WCAG contrast and keyboard-navigation recommendations are included.
   6. No dependency is proposed without demonstrated need and no functional contract is changed.
+- **Delivery:** [`US-03-UX-SPEC.md`](/home/bertoldo/projects/personal/petroute/US-03-UX-SPEC.md) contains the implementation-ready specification, comparable-app references, palette and contrast results, visual hierarchy, responsive behavior, accessibility criteria, open PO decisions, and the exact future frontend scope.
+- **Boundary:** US-03 is specification-only. It starts no frontend implementation and changes no endpoint, payload, persistence, or business rule.
 
 ## Agent Ownership
 - US-01: Frontend Developer

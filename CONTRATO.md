@@ -70,7 +70,6 @@ type PetRecord = {
   createdAt: string;        // ISO 8601
   pickupStatus: PickupStatus;
   returnStatus: ReturnStatus;
-  serviceStatus?: 'em_servico' | null;
 };
 
 type AppState = {
@@ -195,7 +194,7 @@ Global button: text `Retornando a loja`, `aria-pressed={returningToStore}`, and 
 
 ## Upcoming Functional Contract
 
-### US-01 — Driver Priority (Implemented)
+### US-01 — Driver Priority
 - The driver active-date list must sort records with `pickupStatus === 'a_caminho'` or `returnStatus === 'a_caminho'` first.
 - Sorting is applied only within the selected pickup date and must not change date tabs or date ordering.
 - The visual highlight must disappear whenever neither status is `a_caminho`.
@@ -204,7 +203,9 @@ Global button: text `Retornando a loja`, `aria-pressed={returningToStore}`, and 
 ### US-02 — Reception Operational Statuses and “Em serviço”
 - Reception cards must expose textual states for: `pendente`, `a_caminho` (pickup), `coletado`, `em_servico`, `a_caminho` (return), and `entregue/concluído`.
 - `em_servico` is an operational reception state, not a new `PickupStatus` or `ReturnStatus` value.
-- The persisted representation is `PetRecord.serviceStatus?: 'em_servico' | null` in Prisma. It does not add or modify `PickupStatus` or `ReturnStatus`.
+- The persisted representation must be approved by the PO before implementation. Recommended options:
+  1. Add an optional `serviceStatus: 'em_servico' | null` field to `PetRecord` and persist it in Prisma; or
+  2. Add a dedicated persisted app-state marker and derive cards, while preserving reloading/polling behavior.
 - Trigger: `PATCH /api/state` with `{ "returningToStore": false }`.
 - On the trigger, every eligible record must satisfy `pickupStatus === 'coletado' && returnStatus === 'pendente'` and become `em_servico`.
 - Activating `{ "returningToStore": true }` must not create or remove `em_servico` records.
@@ -222,6 +223,8 @@ Global button: text `Retornando a loja`, `aria-pressed={returningToStore}`, and 
 - The proposal must avoid an aggressively pure-white background and must specify text, icon, border, success, warning, error and focus states with contrast.
 - Status communication must never rely exclusively on color.
 - No frontend implementation is part of US-03 itself; implementation requires a separate approved story.
+- The approved specification source is [`US-03-UX-SPEC.md`](/home/bertoldo/projects/personal/petroute/US-03-UX-SPEC.md). It may be used by a future frontend US without changing this contract.
+- The future frontend scope is limited to CSS/component presentation of existing screens and states: no new route, endpoint, payload, persistence, status transition, polling rule, or dependency.
 
 ## Out of Scope
 Authentication, editing/deletion, per-pet status, SSE/WebSocket, push notifications, complete offline support, coordinates, filters, and pagination.
