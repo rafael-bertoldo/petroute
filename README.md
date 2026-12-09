@@ -105,7 +105,9 @@ npm run test -w web         # runs frontend Vitest tests
 
 ## Development Workflow
 - Use Git Flow: `main` is production and `develop` is the integration branch.
-- Start work from `develop` with `feature/<scope>`, `fix/<scope>`, `release/<version>`, or `hotfix/<scope>` branches.
+- Frontend and backend agents must update `develop` before every implementation task: `git switch develop && git pull --ff-only origin develop`.
+- Only then may the agent create a new branch with `git switch -c feature/<scope>` or `git switch -c fix/<scope>`. Never work on stale `develop`, `main`, or a directly shared branch.
+- Report update, authentication, conflict, or branch-creation blockers before modifying files.
 - Use Conventional Commit messages such as `feat(driver): prioritize active trip cards`.
 - Integrate work through reviewed pull requests; do not commit implementation directly to `main` or `develop` unless explicitly approved.
 
