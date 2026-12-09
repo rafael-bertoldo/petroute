@@ -10,6 +10,12 @@ Backend and frontend must implement this contract exactly. Any discrepancy must 
 - `main` is the production branch and must remain releasable.
 - `develop` is the integration branch for completed work.
 - Work must start from `develop`, not directly from `main`.
+- Before any Frontend Developer or Backend Developer starts implementation, that agent must update `develop` and create a new work branch from the updated branch. Starting steps are mandatory:
+  1. `git switch develop`
+  2. `git pull --ff-only origin develop`
+  3. `git switch -c feature/<us-or-scope>`
+- For a bug fix, the third step uses `git switch -c fix/<scope>` after PO or QA approval.
+- It is prohibited to implement on `develop`, `main`, or a branch created from stale local `develop`. Conflicts, remote divergence, or authentication failures must be reported before changes are made.
 - Use these branch prefixes:
   - `feature/<us-or-scope>` for new features.
   - `fix/<scope>` for bug fixes.

@@ -1,12 +1,12 @@
 import { useState } from 'react';
-import { BrowserRouter, NavLink, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import AppShell from './components/AppShell';
+import { AppStateProvider } from './hooks/AppStateProvider';
+import DashboardPage from './pages/DashboardPage';
 import DriverPage from './pages/DriverPage';
+import FuturePage from './pages/FuturePage';
 import ReceptionPage from './pages/ReceptionPage';
 import { applyTheme, getInitialTheme, type Theme } from './theme';
-
-function navLinkClass({ isActive }: { isActive: boolean }): string {
-  return isActive ? 'nav-link nav-link-active' : 'nav-link';
-}
 
 export default function App() {
   const [theme, setTheme] = useState<Theme>(getInitialTheme);
@@ -19,38 +19,18 @@ export default function App() {
 
   return (
     <BrowserRouter>
-      <div className="app-shell">
-        <header className="site-header">
-          <div className="header-inner">
-            <span className="brand">PetRoute</span>
-            <div className="header-actions">
-              <nav className="main-nav" aria-label="Navegação principal">
-                <NavLink to="/recepcao" className={navLinkClass}>Recepção</NavLink>
-                <NavLink to="/motorista" className={navLinkClass}>Motorista</NavLink>
-              </nav>
-              <button
-                type="button"
-                className="theme-toggle-button toggle-button"
-                aria-label={theme === 'dark' ? 'Ativar modo claro' : 'Ativar modo escuro'}
-                aria-pressed={theme === 'dark'}
-                title={theme === 'dark' ? 'Ativar modo claro' : 'Ativar modo escuro'}
-                onClick={toggleTheme}
-              >
-                <span aria-hidden="true">{theme === 'dark' ? '☀' : '🌙'}</span>
-                <span>{theme === 'dark' ? 'Modo claro' : 'Modo escuro'}</span>
-              </button>
-            </div>
-          </div>
-        </header>
-
-        <main className="main-content">
+      <AppStateProvider>
+        <AppShell theme={theme} onToggleTheme={toggleTheme}>
           <Routes>
-            <Route path="/" element={<Navigate to="/recepcao" replace />} />
+            <Route path="/" element={<Navigate to="/dashboard" replace />} />
+            <Route path="/dashboard" element={<DashboardPage />} />
             <Route path="/recepcao" element={<ReceptionPage />} />
             <Route path="/motorista" element={<DriverPage />} />
+            <Route path="/futuro" element={<FuturePage />} />
+            <Route path="*" element={<Navigate to="/dashboard" replace />} />
           </Routes>
-        </main>
-      </div>
+        </AppShell>
+      </AppStateProvider>
     </BrowserRouter>
   );
 }

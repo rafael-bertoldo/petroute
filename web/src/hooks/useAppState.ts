@@ -14,12 +14,21 @@ type UseAppStateResult = {
   removeRecord: (id: string) => void;
 };
 
+type UseAppStateOptions = {
+  /**
+   * When false, polling is suspended but already loaded data is kept.
+   * Used by the admin shell to stop requests on non-operational routes
+   * without losing the shared state.
+   */
+  enabled?: boolean;
+};
+
 /**
  * Shared polling hook for the reception and driver pages.
  * Fetches immediately and then every 2 seconds, keeping the last successful
  * data during transient failures.
  */
-export function useAppState(): UseAppStateResult {
+export function useAppState({ enabled = true }: UseAppStateOptions = {}): UseAppStateResult {
   const [state, setState] = useState<AppState | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -63,6 +72,12 @@ export function useAppState(): UseAppStateResult {
   }, []);
 
   useEffect(() => {
+    if (!enabled) {
+      activeControllerRef.current?.abort();
+      activeControllerRef.current = null;
+      return;
+    }
+
     mountedRef.current = true;
     void load();
 
@@ -80,7 +95,7 @@ export function useAppState(): UseAppStateResult {
       activeControllerRef.current = null;
       window.clearInterval(intervalId);
     };
-  }, [load]);
+  }, [enabled, load]);
 
   const refresh = useCallback((): void => {
     void load();
