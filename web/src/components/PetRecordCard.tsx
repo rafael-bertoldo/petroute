@@ -11,6 +11,7 @@ type PetRecordCardProps = {
   onStatusChange: (patch: RecordStatusPatch) => Promise<void>;
   readOnly?: boolean;
   editable?: boolean;
+  showStatusControls?: boolean;
   onDetailsSaved?: () => void;
   onDelete?: (record: PetRecord) => Promise<void>;
   deleting?: boolean;
@@ -26,6 +27,7 @@ export default function PetRecordCard({
   onStatusChange,
   readOnly = false,
   editable = false,
+  showStatusControls = true,
   onDetailsSaved,
   onDelete,
   deleting = false,
@@ -453,7 +455,7 @@ export default function PetRecordCard({
         </div>
       )}
 
-      {!readOnly && !editable && !isConcluded && (
+      {showStatusControls && !readOnly && !editable && !isConcluded && (
         <div className="status-controls" aria-busy={pending}>
           {renderPickupControl()}
           {renderReturnControl()}

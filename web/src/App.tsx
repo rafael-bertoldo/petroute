@@ -2,10 +2,11 @@ import { useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import AppShell from './components/AppShell';
 import { AppStateProvider } from './hooks/AppStateProvider';
+import AgendaPage from './pages/AgendaPage';
 import DashboardPage from './pages/DashboardPage';
 import DriverPage from './pages/DriverPage';
-import FuturePage from './pages/FuturePage';
-import ReceptionPage from './pages/ReceptionPage';
+import MapPage from './pages/MapPage';
+import PetsDoDiaPage from './pages/PetsDoDiaPage';
 import { applyTheme, getInitialTheme, type Theme } from './theme';
 
 export default function App() {
@@ -24,9 +25,12 @@ export default function App() {
           <Routes>
             <Route path="/" element={<Navigate to="/dashboard" replace />} />
             <Route path="/dashboard" element={<DashboardPage />} />
-            <Route path="/recepcao" element={<ReceptionPage />} />
+            <Route path="/pets-do-dia" element={<PetsDoDiaPage />} />
+            <Route path="/agenda" element={<AgendaPage />} />
             <Route path="/motorista" element={<DriverPage />} />
-            <Route path="/futuro" element={<FuturePage />} />
+            <Route path="/mapa" element={<MapPage />} />
+            <Route path="/recepcao" element={<Navigate to="/pets-do-dia" replace />} />
+            <Route path="/futuro" element={<Navigate to="/mapa" replace />} />
             <Route path="*" element={<Navigate to="/dashboard" replace />} />
           </Routes>
         </AppShell>

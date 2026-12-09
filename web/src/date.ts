@@ -10,9 +10,23 @@ export function getRecordDates(records: readonly { pickupDate?: string | null }[
   return Array.from(dates).sort((left, right) => left.localeCompare(right));
 }
 
-export function reconcileRecordDate(current: string | null, dates: readonly string[]): string | null {
+export function reconcileRecordDate(
+  current: string | null,
+  dates: readonly string[],
+  preferredDate?: string | null,
+): string | null {
   if (dates.length === 0) return null;
-  return current && dates.includes(current) ? current : dates[0];
+  if (current && dates.includes(current)) return current;
+  if (preferredDate && dates.includes(preferredDate)) return preferredDate;
+  return dates[0];
+}
+
+/** Local calendar date in ISO `AAAA-MM-DD` format. */
+export function getTodayIsoDate(date: Date = new Date()): string {
+  const year = String(date.getFullYear());
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
 }
 
 export function formatPickupDate(value: string): string {
