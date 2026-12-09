@@ -30,6 +30,15 @@ const record: PetRecord = {
 
 afterEach(cleanup);
 
+describe('PetRecordCard primary identity', () => {
+  it('shows pet names as the main heading and the tutor as secondary text', () => {
+    render(<PetRecordCard record={{ ...record, pets: ['Rex', 'Lua'] }} onStatusChange={vi.fn(async () => undefined)} />);
+
+    expect(screen.getByRole('heading', { name: 'Rex · Lua' })).toBeTruthy();
+    expect(screen.getByText('Tutor: Ana')).toBeTruthy();
+  });
+});
+
 describe('PetRecordCard active trip emphasis', () => {
   it('shows persistent text and visual emphasis while in transit', () => {
     const activeRecord = { ...record, pickupStatus: 'a_caminho' as const, returnStatus: 'pendente' as const, completed: false };
