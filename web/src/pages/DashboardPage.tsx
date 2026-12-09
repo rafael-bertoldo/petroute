@@ -15,7 +15,8 @@ export default function DashboardPage() {
           simulado nesta etapa.
         </p>
         <p>
-          Enquanto isso, consulte os cadastros na <Link to="/recepcao">página da Recepção</Link>.
+          Enquanto isso, consulte os cadastros na <Link to="/pets-do-dia">página Pets do dia</Link> ou na{' '}
+          <Link to="/agenda">Agenda</Link>.
         </p>
       </section>
     </section>

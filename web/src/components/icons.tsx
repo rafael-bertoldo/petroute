@@ -56,3 +56,39 @@ export function CompassIcon(props: IconProps) {
     </svg>
   );
 }
+
+export function PetsIcon(props: IconProps) {
+  return (
+    <svg {...baseProps} {...props}>
+      <circle cx="7" cy="8" r="2" />
+      <circle cx="12" cy="6" r="2" />
+      <circle cx="17" cy="8" r="2" />
+      <path d="M8.5 14.5c0-2 1.5-3.5 3.5-3.5s3.5 1.5 3.5 3.5c0 2.5-2 4.5-3.5 4.5s-3.5-2-3.5-4.5Z" />
+    </svg>
+  );
+}
+
+export function AgendaIcon(props: IconProps) {
+  return (
+    <svg {...baseProps} {...props}>
+      <rect x="3" y="5" width="18" height="16" rx="2" />
+      <path d="M8 3v4" />
+      <path d="M16 3v4" />
+      <path d="M3 10h18" />
+      <path d="M8 14h2" />
+      <path d="M14 14h2" />
+      <path d="M8 18h2" />
+    </svg>
+  );
+}
+
+export function MapIcon(props: IconProps) {
+  return (
+    <svg {...baseProps} {...props}>
+      <path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2Z" />
+      <path d="M9 4v14" />
+      <path d="M15 6v14" />
+      <circle cx="12" cy="11" r="2" />
+    </svg>
+  );
+}

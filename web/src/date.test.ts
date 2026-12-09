@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getRecordDates, reconcileRecordDate } from './date';
+import { getRecordDates, getTodayIsoDate, reconcileRecordDate } from './date';
 
 describe('record date tabs', () => {
   it('includes persisted dates outside the current week and removes duplicates', () => {
@@ -19,5 +19,14 @@ describe('record date tabs', () => {
 
   it('falls back without retaining stale navigation', () => {
     expect(reconcileRecordDate('2026-10-01', ['2026-11-10', '2026-12-03'])).toBe('2026-11-10');
+  });
+
+  it('prefers a provided date when no active date is available', () => {
+    expect(reconcileRecordDate(null, ['2026-11-10', '2026-12-09'], '2026-12-09')).toBe('2026-12-09');
+    expect(reconcileRecordDate('2026-10-01', ['2026-11-10'], '2026-12-09')).toBe('2026-11-10');
+  });
+
+  it('formats the local calendar date as ISO', () => {
+    expect(getTodayIsoDate(new Date(2026, 11, 9))).toBe('2026-12-09');
   });
 });
