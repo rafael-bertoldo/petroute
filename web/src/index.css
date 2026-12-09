@@ -1773,3 +1773,328 @@ textarea[aria-invalid='true'] {
     transition: none;
   }
 }
+
+/* US-04 admin shell and primary navigation */
+.app-shell {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  min-height: 100vh;
+  background: var(--bg);
+}
+
+.app-sidebar {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  padding: 20px 16px;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  overflow-y: auto;
+  z-index: 20;
+}
+
+.brand-row {
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+}
+
+.brand {
+  color: var(--primary);
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.primary-nav {
+  min-width: 0;
+}
+
+.primary-nav-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.primary-nav-link {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--text-secondary);
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.primary-nav-link:hover {
+  background: var(--surface-alt);
+  color: var(--text-primary);
+}
+
+/* Active item uses shape (solid background + inset stripe) and weight, not colour alone. */
+.primary-nav-link-active,
+.primary-nav-link-active:hover {
+  background: var(--primary);
+  color: #ffffff;
+  font-weight: 700;
+  box-shadow: inset 4px 0 0 var(--primary-hover);
+}
+
+:root[data-theme='dark'] .primary-nav-link-active,
+:root[data-theme='dark'] .primary-nav-link-active:hover,
+:root.dark .primary-nav-link-active,
+:root.dark .primary-nav-link-active:hover {
+  background: var(--surface-alt);
+  color: var(--primary);
+  box-shadow: inset 4px 0 0 var(--primary);
+}
+
+.primary-nav-icon {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+}
+
+.primary-nav-label {
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.sidebar-footer {
+  margin-top: auto;
+}
+
+.sidebar-footer .theme-toggle-button {
+  width: 100%;
+  justify-content: center;
+}
+
+.main-content {
+  width: 100%;
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 24px 32px 48px;
+  min-width: 0;
+}
+
+.dashboard-placeholder {
+  max-width: 640px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 24px;
+  background: var(--surface);
+  border: 1px dashed var(--border);
+  border-radius: 12px;
+}
+
+.dashboard-placeholder-icon {
+  width: 32px;
+  height: 32px;
+  color: var(--primary);
+}
+
+.dashboard-placeholder h2 {
+  margin: 0;
+  font-size: 18px;
+  line-height: 24px;
+  color: var(--text-primary);
+}
+
+.dashboard-placeholder p {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.dashboard-placeholder a {
+  color: var(--primary);
+  font-weight: 700;
+}
+
+.future-page {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: calc(100vh - 72px);
+  padding: 24px 0;
+}
+
+.future-page-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+  color: var(--text-secondary);
+}
+
+.future-compass {
+  width: 64px;
+  height: 64px;
+  color: var(--primary);
+}
+
+.future-page-content h1 {
+  margin: 0;
+  font-size: 28px;
+  line-height: 32px;
+  color: var(--text-primary);
+}
+
+.future-page-content p {
+  margin: 0;
+  font-size: 16px;
+  line-height: 24px;
+}
+
+@media (max-width: 1199px) {
+  .app-shell {
+    display: block;
+  }
+
+  .app-sidebar {
+    position: sticky;
+    top: 0;
+    height: auto;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 16px;
+    padding: 10px 16px;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+    overflow: visible;
+  }
+
+  .brand-row {
+    padding: 0;
+  }
+
+  .primary-nav {
+    flex: 1 1 auto;
+  }
+
+  .primary-nav-list {
+    flex-direction: row;
+    gap: 8px;
+  }
+
+  .primary-nav-link {
+    padding: 8px 10px;
+  }
+
+  .primary-nav-icon {
+    display: none;
+  }
+
+  .sidebar-footer {
+    margin-top: 0;
+    margin-left: auto;
+  }
+
+  .main-content {
+    padding: 24px 16px 48px;
+  }
+}
+
+@media (max-width: 767px) {
+  .app-shell {
+    display: block;
+    padding-bottom: calc(72px + env(safe-area-inset-bottom));
+  }
+
+  .app-sidebar {
+    gap: 8px;
+    padding: 8px 12px;
+  }
+
+  .primary-nav {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 30;
+    padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+  }
+
+  .primary-nav-list {
+    gap: 0;
+  }
+
+  .primary-nav-list > li {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .primary-nav-link {
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    min-height: 56px;
+    padding: 6px 2px;
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  .primary-nav-icon {
+    display: block;
+    width: 22px;
+    height: 22px;
+    flex: 0 0 22px;
+  }
+
+  .primary-nav-link-active,
+  .primary-nav-link-active:hover {
+    background: var(--surface-alt);
+    color: var(--primary);
+    box-shadow: inset 0 3px 0 var(--primary);
+    border-radius: 8px;
+  }
+
+  :root[data-theme='dark'] .primary-nav-link-active,
+  :root[data-theme='dark'] .primary-nav-link-active:hover,
+  :root.dark .primary-nav-link-active,
+  :root.dark .primary-nav-link-active:hover {
+    box-shadow: inset 0 3px 0 var(--primary);
+  }
+
+  .sidebar-footer {
+    margin-left: auto;
+  }
+
+  .theme-toggle-button {
+    padding: 8px;
+  }
+
+  .theme-toggle-label {
+    display: none;
+  }
+
+  .main-content {
+    padding: 16px 12px 24px;
+  }
+
+  .future-page {
+    min-height: calc(100vh - 72px - 72px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .primary-nav-link {
+    transition: none;
+  }
+}
