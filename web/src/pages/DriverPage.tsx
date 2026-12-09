@@ -7,12 +7,12 @@ import {
 import DateTabs from '../components/DateTabs';
 import PetRecordCard from '../components/PetRecordCard';
 import StateMessage from '../components/StateMessage';
-import { useAppState } from '../hooks/useAppState';
+import { useAppStateContext } from '../hooks/AppStateProvider';
 import { formatPickupDate, getRecordDates, reconcileRecordDate } from '../date';
 import { sortActiveTripRecords } from '../driverPriority';
 
 export default function DriverPage() {
-  const { state, loading, error, refresh } = useAppState();
+  const { state, loading, error, refresh } = useAppStateContext();
 
   const serverReturning = state?.returningToStore ?? false;
   const [returningOverride, setReturningOverride] = useState<boolean | null>(null);

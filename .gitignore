@@ -7,4 +7,3 @@ server/data/*.json
 !server/data/.gitkeep
 web/dist/
 .DS_Store
-.opencode/

@@ -3,7 +3,7 @@ import { ApiError, createRecord, deleteRecord, type RecordField, type RecordFiel
 import DateTabs from '../components/DateTabs';
 import PetRecordCard from '../components/PetRecordCard';
 import StateMessage from '../components/StateMessage';
-import { useAppState } from '../hooks/useAppState';
+import { useAppStateContext } from '../hooks/AppStateProvider';
 import { getStatusMessages } from '../status';
 import { formatPickupDate, getRecordDates, reconcileRecordDate } from '../date';
 import type { CreateRecordInput, PaymentStatus, PetRecord } from '../types';
@@ -52,7 +52,7 @@ function validateInput(input: CreateRecordInput): RecordFieldErrors {
 }
 
 export default function ReceptionPage() {
-  const { state, loading, refresh, removeRecord } = useAppState();
+  const { state, loading, refresh, removeRecord } = useAppStateContext();
 
   const [tutor, setTutor] = useState('');
   const [address, setAddress] = useState('');
