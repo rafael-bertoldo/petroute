@@ -1,14 +1,15 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppState, PetRecord } from './types';
 
 const getStateMock = vi.hoisted(() => vi.fn());
+const createRecordMock = vi.hoisted(() => vi.fn());
 vi.mock('./api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./api')>();
-  return { ...actual, getState: getStateMock };
+  return { ...actual, getState: getStateMock, createRecord: createRecordMock };
 });
 
 import App from './App';
@@ -42,6 +43,8 @@ beforeEach(() => {
   window.localStorage.clear();
   getStateMock.mockReset();
   getStateMock.mockResolvedValue(emptyState);
+  createRecordMock.mockReset();
+  createRecordMock.mockResolvedValue(record);
 });
 
 afterEach(() => {
@@ -60,13 +63,13 @@ describe('App admin navigation', () => {
     expect(dashboardLink.className).toContain('primary-nav-link-active');
   });
 
-  it('exposes the four destinations in the primary navigation', async () => {
+  it('exposes the five destinations in the primary navigation', async () => {
     render(<App />);
     await screen.findByRole('heading', { name: 'Dashboard do dia' });
 
     const nav = screen.getByRole('navigation', { name: 'Navegação principal' });
     expect(nav).toBeTruthy();
-    for (const label of ['Dashboard', 'Recepção', 'Motorista', 'Em breve']) {
+    for (const label of ['Dashboard', 'Pets do dia', 'Agenda', 'Motorista', 'Mapa em tempo real']) {
       expect(within(nav).getByRole('link', { name: label })).toBeTruthy();
     }
   });
@@ -76,85 +79,43 @@ describe('App admin navigation', () => {
     render(<App />);
     await screen.findByRole('heading', { name: 'Dashboard do dia' });
 
-    await user.click(navLink('Recepção'));
-    expect(await screen.findByRole('heading', { name: 'Recepção' })).toBeTruthy();
-    expect(navLink('Recepção').getAttribute('aria-current')).toBe('page');
+    await user.click(navLink('Pets do dia'));
+    expect(await screen.findByRole('heading', { name: 'Pets do dia' })).toBeTruthy();
+    expect(navLink('Pets do dia').getAttribute('aria-current')).toBe('page');
+
+    await user.click(navLink('Agenda'));
+    expect(await screen.findByRole('heading', { name: 'Agenda' })).toBeTruthy();
+    expect(navLink('Agenda').getAttribute('aria-current')).toBe('page');
 
     await user.click(navLink('Motorista'));
     expect(await screen.findByRole('heading', { name: 'Motorista' })).toBeTruthy();
     expect(navLink('Motorista').getAttribute('aria-current')).toBe('page');
 
-    await user.click(navLink('Em breve'));
-    expect(await screen.findByRole('heading', { name: 'Em breve' })).toBeTruthy();
-    expect(navLink('Em breve').getAttribute('aria-current')).toBe('page');
-    expect(navLink('Dashboard').getAttribute('aria-current')).toBeNull();
+    await user.click(navLink('Mapa em tempo real'));
+    expect(await screen.findByRole('heading', { name: 'Mapa em tempo real' })).toBeTruthy();
+    expect(navLink('Mapa em tempo real').getAttribute('aria-current')).toBe('page');
+
+    await user.click(navLink('Dashboard'));
+    expect(await screen.findByRole('heading', { name: 'Dashboard do dia' })).toBeTruthy();
+    expect(navLink('Dashboard').getAttribute('aria-current')).toBe('page');
+    expect(navLink('Mapa em tempo real').getAttribute('aria-current')).toBeNull();
   });
 
-  it('keeps polling data when switching between operational screens', async () => {
-    const loadedState: AppState = { items: [record], returningToStore: false };
-    getStateMock.mockResolvedValue(loadedState);
-    const user = userEvent.setup();
+  it('redirects the legacy reception route to /pets-do-dia', async () => {
+    window.history.replaceState({}, '', '/recepcao');
     render(<App />);
-    await screen.findByRole('heading', { name: 'Dashboard do dia' });
 
-    await user.click(navLink('Recepção'));
-    expect((await screen.findAllByText('Rex')).length).toBeGreaterThanOrEqual(1);
-    const callsAfterReceptionLoad = getStateMock.mock.calls.length;
-    expect(callsAfterReceptionLoad).toBeGreaterThanOrEqual(1);
-
-    await user.click(navLink('Motorista'));
-    expect(await screen.findByRole('heading', { name: 'Motorista' })).toBeTruthy();
-    expect(screen.getAllByText('Rex').length).toBeGreaterThanOrEqual(1);
-    expect(getStateMock.mock.calls.length).toBe(callsAfterReceptionLoad);
-
-    await user.click(navLink('Recepção'));
-    expect(await screen.findByRole('heading', { name: 'Recepção' })).toBeTruthy();
-    expect(screen.getAllByText('Rex').length).toBeGreaterThanOrEqual(1);
-    expect(getStateMock.mock.calls.length).toBe(callsAfterReceptionLoad);
+    expect(await screen.findByRole('heading', { name: 'Pets do dia' })).toBeTruthy();
+    await waitFor(() => expect(window.location.pathname).toBe('/pets-do-dia'));
   });
 
-  it('keeps loaded data when stopping by the future screen', async () => {
-    const loadedState: AppState = { items: [record], returningToStore: false };
-    getStateMock.mockResolvedValue(loadedState);
-    const user = userEvent.setup();
-    render(<App />);
-    await screen.findByRole('heading', { name: 'Dashboard do dia' });
-
-    await user.click(navLink('Recepção'));
-    expect((await screen.findAllByText('Rex')).length).toBeGreaterThanOrEqual(1);
-    const callsAfterLoad = getStateMock.mock.calls.length;
-
-    await user.click(navLink('Em breve'));
-    expect(await screen.findByRole('heading', { name: 'Em breve' })).toBeTruthy();
-    expect(getStateMock.mock.calls.length).toBe(callsAfterLoad);
-
-    await user.click(navLink('Recepção'));
-    expect(await screen.findByRole('heading', { name: 'Recepção' })).toBeTruthy();
-    expect(screen.getAllByText('Rex').length).toBeGreaterThanOrEqual(1);
-  });
-
-  it('renders the provisional future screen without calling the API', async () => {
+  it('redirects the legacy future route to the live map', async () => {
     window.history.replaceState({}, '', '/futuro');
     render(<App />);
 
-    expect(await screen.findByRole('heading', { name: 'Em breve' })).toBeTruthy();
-    expect(screen.getByText('Novo módulo em construção.')).toBeTruthy();
-    expect(getStateMock).not.toHaveBeenCalled();
-  });
-
-  it('keeps the selected theme when switching screens', async () => {
-    getStateMock.mockResolvedValue(emptyState);
-    const user = userEvent.setup();
-    render(<App />);
-    await screen.findByRole('heading', { name: 'Dashboard do dia' });
-
-    await user.click(screen.getByRole('button', { name: 'Ativar modo escuro' }));
-    expect(document.documentElement.dataset.theme).toBe('dark');
-
-    await user.click(navLink('Recepção'));
-    expect(await screen.findByRole('heading', { name: 'Recepção' })).toBeTruthy();
-    expect(document.documentElement.dataset.theme).toBe('dark');
-    expect(screen.getByRole('button', { name: 'Ativar modo claro' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Mapa em tempo real' })).toBeTruthy();
+    await waitFor(() => expect(window.location.pathname).toBe('/mapa'));
+    expect(screen.getByText(/Localização do motorista indisponível/)).toBeTruthy();
   });
 
   it('redirects unknown routes to /dashboard', async () => {
@@ -163,5 +124,172 @@ describe('App admin navigation', () => {
 
     expect(await screen.findByRole('heading', { name: 'Dashboard do dia' })).toBeTruthy();
     await waitFor(() => expect(window.location.pathname).toBe('/dashboard'));
+  });
+});
+
+describe('App operational data sharing', () => {
+  it('keeps polling data when switching between operational screens', async () => {
+    const loadedState: AppState = { items: [record], returningToStore: false };
+    getStateMock.mockResolvedValue(loadedState);
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Dashboard do dia' });
+
+    await user.click(navLink('Pets do dia'));
+    expect((await screen.findAllByText('Rex')).length).toBeGreaterThanOrEqual(1);
+    const callsAfterPetsLoad = getStateMock.mock.calls.length;
+    expect(callsAfterPetsLoad).toBeGreaterThanOrEqual(1);
+
+    await user.click(navLink('Motorista'));
+    expect(await screen.findByRole('heading', { name: 'Motorista' })).toBeTruthy();
+    expect(screen.getAllByText('Rex').length).toBeGreaterThanOrEqual(1);
+    expect(getStateMock.mock.calls.length).toBe(callsAfterPetsLoad);
+
+    await user.click(navLink('Agenda'));
+    expect(await screen.findByRole('heading', { name: 'Agenda' })).toBeTruthy();
+    expect(screen.getAllByText('Rex').length).toBeGreaterThanOrEqual(1);
+    expect(getStateMock.mock.calls.length).toBe(callsAfterPetsLoad);
+  });
+
+  it('keeps loaded data when stopping by the non-operational dashboard', async () => {
+    const loadedState: AppState = { items: [record], returningToStore: false };
+    getStateMock.mockResolvedValue(loadedState);
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Dashboard do dia' });
+
+    await user.click(navLink('Pets do dia'));
+    expect((await screen.findAllByText('Rex')).length).toBeGreaterThanOrEqual(1);
+    const callsAfterLoad = getStateMock.mock.calls.length;
+
+    await user.click(navLink('Dashboard'));
+    expect(await screen.findByRole('heading', { name: 'Dashboard do dia' })).toBeTruthy();
+    expect(screen.queryAllByText('Rex')).toHaveLength(0);
+    expect(getStateMock.mock.calls.length).toBe(callsAfterLoad);
+
+    await user.click(navLink('Agenda'));
+    expect(await screen.findByRole('heading', { name: 'Agenda' })).toBeTruthy();
+    expect(screen.getAllByText('Rex').length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('keeps the selected theme when switching screens', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Dashboard do dia' });
+
+    await user.click(screen.getByRole('button', { name: 'Ativar modo escuro' }));
+    expect(document.documentElement.dataset.theme).toBe('dark');
+
+    await user.click(navLink('Pets do dia'));
+    expect(await screen.findByRole('heading', { name: 'Pets do dia' })).toBeTruthy();
+    expect(document.documentElement.dataset.theme).toBe('dark');
+    expect(screen.getByRole('button', { name: 'Ativar modo claro' })).toBeTruthy();
+  });
+});
+
+describe('App agenda and live map MVP', () => {
+  it('lists all records grouped by pickup date on the agenda', async () => {
+    getStateMock.mockResolvedValue({ items: [record], returningToStore: false });
+    window.history.replaceState({}, '', '/agenda');
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: 'Agenda' })).toBeTruthy();
+    expect((await screen.findAllByText('Rex')).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByRole('tab', { name: /09\/12\/26/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Retirada: marcar a caminho' })).toBeNull();
+  });
+
+  it('shows operational status and an explicit unavailable location on the map', async () => {
+    const activeRecord: PetRecord = {
+      ...record,
+      pickupStatus: 'a_caminho',
+      returnStatus: 'pendente',
+      completed: false,
+    };
+    getStateMock.mockResolvedValue({ items: [activeRecord], returningToStore: true });
+    window.history.replaceState({}, '', '/mapa');
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: 'Mapa em tempo real' })).toBeTruthy();
+    expect(screen.getByText(/Localização do motorista indisponível até integração com o app do motorista/)).toBeTruthy();
+    expect(await screen.findByText('motorista a caminho de Rex')).toBeTruthy();
+    expect(screen.getByText('motorista retornando a loja')).toBeTruthy();
+    expect(screen.getByText('Motorista retornando à loja')).toBeTruthy();
+    expect(screen.getByText('Retirada a caminho')).toBeTruthy();
+  });
+});
+
+describe('Global registration modal', () => {
+  it('is available on every screen and closes with Escape', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Dashboard do dia' });
+
+    await user.click(screen.getByRole('button', { name: 'Cadastrar' }));
+    const dialog = screen.getByRole('dialog', { name: 'Novo cadastro' });
+    expect(dialog.getAttribute('aria-modal')).toBe('true');
+    expect(screen.getByLabelText('Nome do tutor')).toBeTruthy();
+
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    await user.click(navLink('Mapa em tempo real'));
+    expect(await screen.findByRole('heading', { name: 'Mapa em tempo real' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Cadastrar' }));
+    expect(screen.getByRole('dialog', { name: 'Novo cadastro' })).toBeTruthy();
+  });
+
+  it('validates required fields before creating a record', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Dashboard do dia' });
+
+    await user.click(screen.getByRole('button', { name: 'Cadastrar' }));
+    await user.click(screen.getByRole('button', { name: 'Salvar cadastro' }));
+
+    expect(await screen.findByText('Informe o nome do tutor.')).toBeTruthy();
+    expect(screen.getByText('Informe o endereço.')).toBeTruthy();
+    expect(screen.getByText('Informe ao menos 1 pet.')).toBeTruthy();
+    expect(screen.getByText('Informe a data da coleta.')).toBeTruthy();
+    expect(screen.getByText('Informe o horário da coleta.')).toBeTruthy();
+    expect(createRecordMock).not.toHaveBeenCalled();
+  });
+
+  it('creates a record with the existing contract, closes and refreshes the list', async () => {
+    const user = userEvent.setup();
+    window.history.replaceState({}, '', '/pets-do-dia');
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Pets do dia' });
+
+    const callsBeforeCreate = getStateMock.mock.calls.length;
+
+    await user.click(screen.getByRole('button', { name: 'Cadastrar' }));
+    await user.type(screen.getByLabelText('Nome do tutor'), 'Ana');
+    await user.type(screen.getByLabelText('Endereço'), 'Rua das Flores, 10');
+    fireEvent.change(screen.getByLabelText('Data da coleta'), { target: { value: '2026-12-09' } });
+    fireEvent.change(screen.getByLabelText('Horário da coleta'), { target: { value: '14:30' } });
+    await user.type(screen.getByLabelText('Pet 1'), 'Rex');
+
+    await user.click(screen.getByRole('button', { name: 'Salvar cadastro' }));
+
+    await waitFor(() => expect(createRecordMock).toHaveBeenCalledTimes(1));
+    expect(createRecordMock).toHaveBeenCalledWith({
+      tutor: 'Ana',
+      address: 'Rua das Flores, 10',
+      pets: ['Rex'],
+      pickupDate: '2026-12-09',
+      pickupTime: '14:30',
+      observations: undefined,
+      paid: true,
+      paymentStatus: 'pago',
+      outstandingAmount: undefined,
+    });
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(getStateMock.mock.calls.length).toBeGreaterThan(callsBeforeCreate));
+    expect(screen.getByText('Cadastro salvo.')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Cadastrar' }));
+    expect((screen.getByLabelText('Nome do tutor') as HTMLInputElement).value).toBe('');
   });
 });

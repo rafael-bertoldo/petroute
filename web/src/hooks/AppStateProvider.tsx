@@ -7,13 +7,13 @@ type AppStateValue = ReturnType<typeof useAppState>;
 const AppStateContext = createContext<AppStateValue | null>(null);
 
 /** Routes that load and poll the operational data. */
-const POLLING_ROUTES = new Set(['/recepcao', '/motorista']);
+const POLLING_ROUTES = new Set(['/pets-do-dia', '/agenda', '/motorista', '/mapa']);
 
 /**
  * Keeps the shared operational state mounted for the whole app session.
  * Polling only runs while an operational screen is active, so provisional
  * screens never issue API requests. Data already loaded survives route
- * changes, including a stop by the future screen.
+ * changes, including a stop by a non-operational screen such as Dashboard.
  */
 export function AppStateProvider({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
