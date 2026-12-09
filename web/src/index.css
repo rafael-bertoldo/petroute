@@ -388,9 +388,21 @@ button:disabled {
   font-weight: 700;
 }
 
-.record-tutor {
+.record-primary-name {
+  min-width: 0;
+}
+
+.record-pet-name {
   margin: 0;
-  font-size: 1.1rem;
+  font-size: 1.35rem;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.record-tutor {
+  margin: 0.25rem 0 0;
+  color: #52606d;
+  font-size: 0.875rem;
 }
 
 .record-address {
@@ -1253,10 +1265,16 @@ textarea[aria-invalid='true'] {
   box-shadow: var(--shadow-card);
 }
 
-.record-tutor {
-  font-size: 18px;
-  line-height: 24px;
+.record-pet-name {
+  font-size: 22px;
+  line-height: 28px;
   color: var(--text-primary);
+}
+
+.record-tutor {
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--text-secondary);
 }
 
 .record-address,

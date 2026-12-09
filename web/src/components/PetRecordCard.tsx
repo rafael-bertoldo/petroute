@@ -303,7 +303,10 @@ export default function PetRecordCard({
   return (
     <article className={`record-card ${cardStateClass}${isActiveTrip ? ' record-card-active-trip' : ''}`}>
       <div className="record-card-heading">
-        <h2 className="record-tutor">{record.tutor}</h2>
+        <div className="record-primary-name">
+          <h2 className="record-pet-name">{record.pets.join(' · ')}</h2>
+          <p className="record-tutor">Tutor: {record.tutor}</p>
+        </div>
         <div className="record-card-statuses">
           {isActiveTrip && <span className="active-trip-badge">Em rota</span>}
           <span className={`operational-status operational-status-${operationalStatusTone}`}>Status: {operationalStatus}</span>
