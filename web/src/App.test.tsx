@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getTodayIsoDate } from './date';
@@ -38,6 +38,14 @@ const record: PetRecord = {
   returnStatus: 'pendente',
   completed: false,
 };
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
 
 beforeEach(() => {
   window.history.replaceState({}, '', '/');
@@ -404,5 +412,72 @@ describe('Inline registration on Pets do dia', () => {
     expect(dateInput.value).toBe(expectedDate);
     expect(getInlineRegion()).toBeTruthy();
     await waitFor(() => expect(document.activeElement).toBe(tutorInput));
+  });
+
+  it('ignores duplicate submits while a create request is pending', async () => {
+    const pending = deferred<PetRecord>();
+    createRecordMock.mockReturnValue(pending.promise);
+    window.history.replaceState({}, '', '/pets-do-dia');
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Pets do dia' });
+
+    const region = getInlineRegion();
+    const form = within(region).getByLabelText('Nome do tutor').closest('form') as HTMLFormElement;
+    fireEvent.change(within(region).getByLabelText('Nome do tutor'), {
+      target: { value: 'Ana' },
+    });
+    fireEvent.change(within(region).getByLabelText('Endereço'), {
+      target: { value: 'Rua das Flores, 10' },
+    });
+    fireEvent.change(within(region).getByLabelText('Horário da coleta'), {
+      target: { value: '14:30' },
+    });
+    fireEvent.change(within(region).getByLabelText('Pet 1'), { target: { value: 'Rex' } });
+
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+
+    expect(createRecordMock).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      pending.resolve(record);
+    });
+    await screen.findByText('Cadastro de Ana salvo.');
+    expect(createRecordMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not steal focus from an open modal when the inline save finishes', async () => {
+    const pending = deferred<PetRecord>();
+    createRecordMock.mockReturnValue(pending.promise);
+    const user = userEvent.setup();
+    window.history.replaceState({}, '', '/pets-do-dia');
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Pets do dia' });
+
+    const region = getInlineRegion();
+    const inlineTutor = within(region).getByLabelText('Nome do tutor') as HTMLInputElement;
+    await user.type(inlineTutor, 'Ana');
+    await user.type(within(region).getByLabelText('Endereço'), 'Rua das Flores, 10');
+    fireEvent.change(within(region).getByLabelText('Horário da coleta'), {
+      target: { value: '14:30' },
+    });
+    await user.type(within(region).getByLabelText('Pet 1'), 'Rex');
+
+    await user.click(within(region).getByRole('button', { name: 'Salvar cadastro' }));
+    await waitFor(() => expect(createRecordMock).toHaveBeenCalledTimes(1));
+
+    await user.click(screen.getByRole('button', { name: 'Cadastrar' }));
+    const dialog = screen.getByRole('dialog', { name: 'Novo cadastro' });
+    const dialogTutor = within(dialog).getByLabelText('Nome do tutor') as HTMLInputElement;
+    expect(document.activeElement).toBe(dialogTutor);
+
+    await act(async () => {
+      pending.resolve(record);
+    });
+    await screen.findByText('Cadastro de Ana salvo.');
+
+    expect(screen.getByRole('dialog', { name: 'Novo cadastro' })).toBe(dialog);
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).not.toBe(inlineTutor);
   });
 });

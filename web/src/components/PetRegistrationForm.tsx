@@ -127,6 +127,8 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
     useEffect(() => {
       if (saving || !focusTutorAfterSave) return;
       setFocusTutorAfterSave(false);
+      // Never steal focus from an open dialog (for example the global registration modal).
+      if (document.querySelector('[aria-modal="true"]')) return;
       tutorInputRef.current?.focus();
     }, [saving, focusTutorAfterSave]);
 
@@ -211,6 +213,7 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
 
     async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
       event.preventDefault();
+      if (savingRef.current) return;
 
       const input: CreateRecordInput = {
         tutor: tutor.trim(),

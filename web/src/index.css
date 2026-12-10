@@ -2214,18 +2214,6 @@ textarea[aria-invalid='true'] {
   background: transparent;
 }
 
-.modal-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.modal-actions .primary-button {
-  align-self: auto;
-}
-
 .agenda-records {
   display: flex;
   flex-direction: column;
