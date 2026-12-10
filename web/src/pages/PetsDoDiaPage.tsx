@@ -13,7 +13,7 @@ function isCompleted(record: PetRecord): boolean {
 }
 
 export default function PetsDoDiaPage() {
-  const { state, loading, refresh, removeRecord } = useAppStateContext();
+  const { state, loading, error, refresh, removeRecord } = useAppStateContext();
 
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -117,47 +117,57 @@ export default function PetsDoDiaPage() {
           </button>
         </div>
 
-        {topTab === 'active' && (
-          <div className="tab-panel" role="tabpanel">
-            {activeItems.length > 0 ? (
-              <div className="record-grid">
-                {activeItems.map((record) => (
-                  <PetRecordCard
-                    key={record.id}
-                    record={record}
-                    onStatusChange={async () => undefined}
-                    editable
-                    onDetailsSaved={refresh}
-                    onDelete={handleDelete}
-                    deleting={deletingId === record.id}
-                  />
-                ))}
+        {error && state === null ? (
+          <StateMessage
+            message="Não foi possível carregar os cadastros."
+            tone="error"
+            action={{ label: 'Tentar novamente', onClick: refresh }}
+          />
+        ) : (
+          <>
+            {topTab === 'active' && (
+              <div className="tab-panel" role="tabpanel">
+                {activeItems.length > 0 ? (
+                  <div className="record-grid">
+                    {activeItems.map((record) => (
+                      <PetRecordCard
+                        key={record.id}
+                        record={record}
+                        onStatusChange={async () => undefined}
+                        editable
+                        onDetailsSaved={refresh}
+                        onDelete={handleDelete}
+                        deleting={deletingId === record.id}
+                      />
+                    ))}
+                  </div>
+                ) : (
+                  !loading && <StateMessage message="Nenhum cadastro ativo hoje." />
+                )}
               </div>
-            ) : (
-              !loading && <StateMessage message="Nenhum cadastro ativo hoje." />
             )}
-          </div>
-        )}
 
-        {topTab === 'completed' && (
-          <div className="tab-panel" role="tabpanel">
-            {concludedItems.length > 0 ? (
-              <div className="record-grid concluded-grid">
-                {concludedItems.map((record) => (
-                  <PetRecordCard
-                    key={record.id}
-                    record={record}
-                    onStatusChange={async () => undefined}
-                    readOnly
-                    onDelete={handleDelete}
-                    deleting={deletingId === record.id}
-                  />
-                ))}
+            {topTab === 'completed' && (
+              <div className="tab-panel" role="tabpanel">
+                {concludedItems.length > 0 ? (
+                  <div className="record-grid concluded-grid">
+                    {concludedItems.map((record) => (
+                      <PetRecordCard
+                        key={record.id}
+                        record={record}
+                        onStatusChange={async () => undefined}
+                        readOnly
+                        onDelete={handleDelete}
+                        deleting={deletingId === record.id}
+                      />
+                    ))}
+                  </div>
+                ) : (
+                  !loading && <StateMessage message="Nenhum cadastro concluído hoje." />
+                )}
               </div>
-            ) : (
-              !loading && <StateMessage message="Nenhum cadastro concluído hoje." />
             )}
-          </div>
+          </>
         )}
       </section>
     </section>

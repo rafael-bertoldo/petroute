@@ -460,6 +460,29 @@ describe('Inline registration on Pets do dia', () => {
     expect(getInlineRegion()).toBeTruthy();
   });
 
+  it('shows a load error with retry instead of the empty state when the first load fails', async () => {
+    getStateMock.mockRejectedValueOnce(new Error('offline'));
+    const user = userEvent.setup();
+    window.history.replaceState({}, '', '/pets-do-dia');
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Pets do dia' });
+
+    const records = screen.getByRole('region', { name: 'Cadastros de hoje' });
+    expect(
+      await within(records).findByText('Não foi possível carregar os cadastros.'),
+    ).toBeTruthy();
+    expect(within(records).getByRole('button', { name: 'Tentar novamente' })).toBeTruthy();
+    expect(screen.queryByText('Nenhum cadastro ativo hoje.')).toBeNull();
+
+    const callsBeforeRetry = getStateMock.mock.calls.length;
+    await user.click(within(records).getByRole('button', { name: 'Tentar novamente' }));
+    await waitFor(() => expect(getStateMock.mock.calls.length).toBeGreaterThan(callsBeforeRetry));
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Tentar novamente' })).toBeNull(),
+    );
+    expect(screen.getByText('Nenhum cadastro ativo hoje.')).toBeTruthy();
+  });
+
   it('defaults the pickup date to today, stays editable and preserves manual edits across polling', async () => {
     const otherDateRecord: PetRecord = {
       ...record,
