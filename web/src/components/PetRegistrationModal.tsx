@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import type { PetRecord } from '../types';
 import PetRegistrationForm, { type PetRegistrationFormHandle } from './PetRegistrationForm';
 
@@ -15,21 +15,40 @@ export default function PetRegistrationModal({
 }: PetRegistrationModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const formRef = useRef<PetRegistrationFormHandle>(null);
+  const keepEditingButtonRef = useRef<HTMLButtonElement>(null);
   const savingRef = useRef(false);
   const [saving, setSaving] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setConfirmOpen(false);
+      return;
+    }
 
     const previouslyFocused = document.activeElement as HTMLElement | null;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     formRef.current?.focusTutor();
 
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      previouslyFocused?.focus?.();
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+
     function handleKeyDown(event: KeyboardEvent): void {
       if (event.key === 'Escape' && !savingRef.current) {
         event.preventDefault();
-        onClose();
+        if (confirmOpen) {
+          setConfirmOpen(false);
+          formRef.current?.focusTutor();
+          return;
+        }
+        requestClose();
         return;
       }
 
@@ -55,16 +74,35 @@ export default function PetRegistrationModal({
     }
 
     document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [open, confirmOpen, onClose]);
 
-    return () => {
-      document.removeEventListener('keydown', handleKeyDown);
-      document.body.style.overflow = previousOverflow;
-      previouslyFocused?.focus?.();
-    };
-  }, [open, onClose]);
+  useEffect(() => {
+    if (confirmOpen) keepEditingButtonRef.current?.focus();
+  }, [confirmOpen]);
 
-  function handleClose(): void {
+  function requestClose(): void {
     if (savingRef.current) return;
+    if (formRef.current?.isDirty()) {
+      setConfirmOpen(true);
+      return;
+    }
+    onClose();
+  }
+
+  function handleBackdropMouseDown(event: ReactMouseEvent<HTMLDivElement>): void {
+    if (event.target !== event.currentTarget) return;
+    if (confirmOpen) return;
+    requestClose();
+  }
+
+  function handleKeepEditing(): void {
+    setConfirmOpen(false);
+    formRef.current?.focusTutor();
+  }
+
+  function handleDiscard(): void {
+    setConfirmOpen(false);
     onClose();
   }
 
@@ -81,12 +119,7 @@ export default function PetRegistrationModal({
   if (!open) return null;
 
   return (
-    <div
-      className="modal-backdrop"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) handleClose();
-      }}
-    >
+    <div className="modal-backdrop" onMouseDown={handleBackdropMouseDown}>
       <div
         className="modal-dialog"
         ref={dialogRef}
@@ -101,7 +134,7 @@ export default function PetRegistrationModal({
           <button
             type="button"
             className="modal-close-button"
-            onClick={handleClose}
+            onClick={requestClose}
             disabled={saving}
             aria-label="Fechar cadastro"
             title="Fechar cadastro"
@@ -115,9 +148,38 @@ export default function PetRegistrationModal({
           idPrefix="registration"
           className="modal-form"
           onCreated={handleCreated}
-          onCancel={handleClose}
+          onCancel={requestClose}
           onSavingChange={handleSavingChange}
         />
+
+        {confirmOpen && (
+          <div
+            className="discard-confirmation"
+            role="alertdialog"
+            aria-labelledby="registration-discard-title"
+            aria-describedby="registration-discard-description"
+          >
+            <h3 className="discard-confirmation-title" id="registration-discard-title">
+              Descartar cadastro não salvo?
+            </h3>
+            <p className="discard-confirmation-text" id="registration-discard-description">
+              Os dados preenchidos serão perdidos.
+            </p>
+            <div className="discard-confirmation-actions">
+              <button
+                ref={keepEditingButtonRef}
+                type="button"
+                className="secondary-button"
+                onClick={handleKeepEditing}
+              >
+                Continuar editando
+              </button>
+              <button type="button" className="danger-button" onClick={handleDiscard}>
+                Descartar
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

@@ -15,6 +15,7 @@ const MAX_PETS = 20;
 export type PetRegistrationFormHandle = {
   focusTutor: () => void;
   isSaving: () => boolean;
+  isDirty: () => boolean;
 };
 
 export type PetRegistrationFormProps = {
@@ -105,11 +106,25 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
     const previousDefaultPickupDateRef = useRef(defaultPickupDate);
     const pickupDateTouchedRef = useRef(false);
 
+    const isDirty =
+      tutor !== '' ||
+      address !== '' ||
+      pets.length !== 1 ||
+      pets[0] !== '' ||
+      pickupDate !== (defaultPickupDate ?? '') ||
+      pickupTime !== '' ||
+      observations !== '' ||
+      paymentStatus !== 'pago' ||
+      outstandingAmount !== '';
+    const dirtyRef = useRef(isDirty);
+    dirtyRef.current = isDirty;
+
     useImperativeHandle(
       ref,
       () => ({
         focusTutor: () => tutorInputRef.current?.focus(),
         isSaving: () => savingRef.current,
+        isDirty: () => dirtyRef.current,
       }),
       [],
     );
@@ -255,6 +270,7 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
       <form
         className={`record-form${className ? ` ${className}` : ''}`}
         onSubmit={handleSubmit}
+        aria-busy={saving}
         noValidate
       >
         <div className="form-field">
