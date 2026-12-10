@@ -633,6 +633,31 @@ button:disabled {
   margin-bottom: 1.5rem;
 }
 
+.reception-registration {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 640px;
+  margin-bottom: 24px;
+}
+
+.reception-registration .record-form {
+  width: 100%;
+  max-width: none;
+}
+
+.record-form-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.record-form-actions .primary-button {
+  align-self: auto;
+}
+
 .top-tabs,
 .date-tabs {
   display: flex;
@@ -2189,16 +2214,44 @@ textarea[aria-invalid='true'] {
   background: transparent;
 }
 
-.modal-actions {
+.discard-confirmation {
+  margin-top: 16px;
+  padding: 16px;
+  background: var(--warning-bg);
+  border: 1px solid var(--warning);
+  border-left: 4px solid var(--warning);
+  border-radius: 8px;
+  color: var(--text-primary);
+}
+
+.discard-confirmation-title {
+  margin: 0 0 4px;
+  font-size: 16px;
+  line-height: 22px;
+}
+
+.discard-confirmation-text {
+  margin: 0;
+  color: var(--warning-text);
+}
+
+.discard-confirmation-actions {
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
   flex-wrap: wrap;
+  margin-top: 12px;
 }
 
-.modal-actions .primary-button {
-  align-self: auto;
+.danger-button {
+  background: #b42318;
+  border-color: #b42318;
+  color: #ffffff;
+}
+
+.danger-button:hover:not(:disabled) {
+  background: #8f1c13;
 }
 
 .agenda-records {

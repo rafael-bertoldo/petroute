@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getTodayIsoDate } from './date';
 import type { AppState, PetRecord } from './types';
 
 const getStateMock = vi.hoisted(() => vi.fn());
@@ -36,6 +37,20 @@ const record: PetRecord = {
   pickupStatus: 'pendente',
   returnStatus: 'pendente',
   completed: false,
+};
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
+const todayRecord: PetRecord = {
+  ...record,
+  id: 'record-today',
+  pickupDate: getTodayIsoDate(),
 };
 
 beforeEach(() => {
@@ -129,7 +144,7 @@ describe('App admin navigation', () => {
 
 describe('App operational data sharing', () => {
   it('keeps polling data when switching between operational screens', async () => {
-    const loadedState: AppState = { items: [record], returningToStore: false };
+    const loadedState: AppState = { items: [todayRecord], returningToStore: false };
     getStateMock.mockResolvedValue(loadedState);
     const user = userEvent.setup();
     render(<App />);
@@ -152,7 +167,7 @@ describe('App operational data sharing', () => {
   });
 
   it('keeps loaded data when stopping by the non-operational dashboard', async () => {
-    const loadedState: AppState = { items: [record], returningToStore: false };
+    const loadedState: AppState = { items: [todayRecord], returningToStore: false };
     getStateMock.mockResolvedValue(loadedState);
     const user = userEvent.setup();
     render(<App />);
@@ -245,13 +260,14 @@ describe('Global registration modal', () => {
     await screen.findByRole('heading', { name: 'Dashboard do dia' });
 
     await user.click(screen.getByRole('button', { name: 'Cadastrar' }));
-    await user.click(screen.getByRole('button', { name: 'Salvar cadastro' }));
+    const dialog = screen.getByRole('dialog', { name: 'Novo cadastro' });
+    await user.click(within(dialog).getByRole('button', { name: 'Salvar cadastro' }));
 
-    expect(await screen.findByText('Informe o nome do tutor.')).toBeTruthy();
-    expect(screen.getByText('Informe o endereço.')).toBeTruthy();
-    expect(screen.getByText('Informe ao menos 1 pet.')).toBeTruthy();
-    expect(screen.getByText('Informe a data da coleta.')).toBeTruthy();
-    expect(screen.getByText('Informe o horário da coleta.')).toBeTruthy();
+    expect(await within(dialog).findByText('Informe o nome do tutor.')).toBeTruthy();
+    expect(within(dialog).getByText('Informe o endereço.')).toBeTruthy();
+    expect(within(dialog).getByText('Informe ao menos 1 pet.')).toBeTruthy();
+    expect(within(dialog).getByText('Informe a data da coleta.')).toBeTruthy();
+    expect(within(dialog).getByText('Informe o horário da coleta.')).toBeTruthy();
     expect(createRecordMock).not.toHaveBeenCalled();
   });
 
@@ -264,13 +280,18 @@ describe('Global registration modal', () => {
     const callsBeforeCreate = getStateMock.mock.calls.length;
 
     await user.click(screen.getByRole('button', { name: 'Cadastrar' }));
-    await user.type(screen.getByLabelText('Nome do tutor'), 'Ana');
-    await user.type(screen.getByLabelText('Endereço'), 'Rua das Flores, 10');
-    fireEvent.change(screen.getByLabelText('Data da coleta'), { target: { value: '2026-12-09' } });
-    fireEvent.change(screen.getByLabelText('Horário da coleta'), { target: { value: '14:30' } });
-    await user.type(screen.getByLabelText('Pet 1'), 'Rex');
+    const dialog = screen.getByRole('dialog', { name: 'Novo cadastro' });
+    await user.type(within(dialog).getByLabelText('Nome do tutor'), 'Ana');
+    await user.type(within(dialog).getByLabelText('Endereço'), 'Rua das Flores, 10');
+    fireEvent.change(within(dialog).getByLabelText('Data da coleta'), {
+      target: { value: '2026-12-09' },
+    });
+    fireEvent.change(within(dialog).getByLabelText('Horário da coleta'), {
+      target: { value: '14:30' },
+    });
+    await user.type(within(dialog).getByLabelText('Pet 1'), 'Rex');
 
-    await user.click(screen.getByRole('button', { name: 'Salvar cadastro' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Salvar cadastro' }));
 
     await waitFor(() => expect(createRecordMock).toHaveBeenCalledTimes(1));
     expect(createRecordMock).toHaveBeenCalledWith({
@@ -286,10 +307,397 @@ describe('Global registration modal', () => {
     });
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.queryByRole('alertdialog')).toBeNull();
     await waitFor(() => expect(getStateMock.mock.calls.length).toBeGreaterThan(callsBeforeCreate));
     expect(screen.getByText('Cadastro salvo.')).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Novo cadastro' })).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Cadastrar' }));
-    expect((screen.getByLabelText('Nome do tutor') as HTMLInputElement).value).toBe('');
+    const reopened = screen.getByRole('dialog', { name: 'Novo cadastro' });
+    expect((within(reopened).getByLabelText('Nome do tutor') as HTMLInputElement).value).toBe('');
+  });
+});
+
+describe('Global registration modal unsaved changes', () => {
+  it('closes directly when the form is untouched', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Dashboard do dia' });
+
+    await user.click(screen.getByRole('button', { name: 'Cadastrar' }));
+    let dialog = screen.getByRole('dialog', { name: 'Novo cadastro' });
+    await user.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Cadastrar' }));
+    dialog = screen.getByRole('dialog', { name: 'Novo cadastro' });
+    fireEvent.mouseDown(dialog.parentElement as HTMLElement);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  it('confirms every dirty close path and keeps data when continuing', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Dashboard do dia' });
+
+    await user.click(screen.getByRole('button', { name: 'Cadastrar' }));
+    const dialog = screen.getByRole('dialog', { name: 'Novo cadastro' });
+    const tutor = within(dialog).getByLabelText('Nome do tutor') as HTMLInputElement;
+    await user.type(tutor, 'Ana');
+
+    await user.keyboard('{Escape}');
+    let alert = screen.getByRole('alertdialog', { name: 'Descartar cadastro não salvo?' });
+    expect(dialog.contains(alert)).toBe(true);
+    const keepEditing = within(alert).getByRole('button', { name: 'Continuar editando' });
+    expect(document.activeElement).toBe(keepEditing);
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(screen.getByRole('dialog', { name: 'Novo cadastro' })).toBe(dialog);
+    expect(tutor.value).toBe('Ana');
+
+    await user.click(within(dialog).getByRole('button', { name: 'Fechar cadastro' }));
+    alert = screen.getByRole('alertdialog', { name: 'Descartar cadastro não salvo?' });
+    expect(tutor.value).toBe('Ana');
+    await user.click(within(alert).getByRole('button', { name: 'Continuar editando' }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+    alert = screen.getByRole('alertdialog', { name: 'Descartar cadastro não salvo?' });
+    await user.click(within(alert).getByRole('button', { name: 'Continuar editando' }));
+
+    fireEvent.mouseDown(dialog.parentElement as HTMLElement);
+    alert = screen.getByRole('alertdialog', { name: 'Descartar cadastro não salvo?' });
+    fireEvent.mouseDown(dialog.parentElement as HTMLElement);
+    expect(screen.getByRole('alertdialog', { name: 'Descartar cadastro não salvo?' })).toBe(alert);
+    expect(screen.getByRole('dialog', { name: 'Novo cadastro' })).toBe(dialog);
+    expect(tutor.value).toBe('Ana');
+
+    await user.click(within(alert).getByRole('button', { name: 'Descartar' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(createRecordMock).not.toHaveBeenCalled();
+  });
+
+  it('blocks close paths while saving and exposes aria-busy', async () => {
+    const pending = deferred<PetRecord>();
+    createRecordMock.mockReturnValue(pending.promise);
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Dashboard do dia' });
+
+    await user.click(screen.getByRole('button', { name: 'Cadastrar' }));
+    const dialog = screen.getByRole('dialog', { name: 'Novo cadastro' });
+    await user.type(within(dialog).getByLabelText('Nome do tutor'), 'Ana');
+    await user.type(within(dialog).getByLabelText('Endereço'), 'Rua das Flores, 10');
+    fireEvent.change(within(dialog).getByLabelText('Data da coleta'), {
+      target: { value: '2026-12-09' },
+    });
+    fireEvent.change(within(dialog).getByLabelText('Horário da coleta'), {
+      target: { value: '14:30' },
+    });
+    await user.type(within(dialog).getByLabelText('Pet 1'), 'Rex');
+
+    const form = within(dialog).getByLabelText('Nome do tutor').closest('form') as HTMLFormElement;
+    await user.click(within(dialog).getByRole('button', { name: 'Salvar cadastro' }));
+    await waitFor(() => expect(createRecordMock).toHaveBeenCalledTimes(1));
+
+    expect(form.getAttribute('aria-busy')).toBe('true');
+    expect(
+      (within(dialog).getByRole('button', { name: 'Cancelar' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(
+      (within(dialog).getByRole('button', { name: 'Fechar cadastro' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('dialog', { name: 'Novo cadastro' })).toBe(dialog);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+
+    fireEvent.mouseDown(dialog.parentElement as HTMLElement);
+    expect(screen.getByRole('dialog', { name: 'Novo cadastro' })).toBe(dialog);
+
+    await act(async () => {
+      pending.resolve({ ...record, pickupDate: '2026-12-09' });
+    });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+});
+
+describe('Inline registration on Pets do dia', () => {
+  function getInlineRegion(): HTMLElement {
+    return screen.getByRole('region', { name: 'Novo cadastro' });
+  }
+
+  it('is visible without opening the modal and coexists with it using unique ids', async () => {
+    const user = userEvent.setup();
+    window.history.replaceState({}, '', '/pets-do-dia');
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Pets do dia' });
+
+    const region = getInlineRegion();
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    const inlineTutor = within(region).getByLabelText('Nome do tutor');
+    expect(inlineTutor.id).toBe('pets-day-registration-tutor');
+    expect(document.querySelectorAll('#pets-day-registration-tutor')).toHaveLength(1);
+    expect(within(region).getByLabelText('Endereço')).toBeTruthy();
+    expect(within(region).getByLabelText('Data da coleta')).toBeTruthy();
+    expect(within(region).getByLabelText('Horário da coleta')).toBeTruthy();
+    expect(within(region).getByLabelText('Observações')).toBeTruthy();
+    expect(within(region).getByLabelText('Pet 1')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Cadastrar' }));
+    const dialog = screen.getByRole('dialog', { name: 'Novo cadastro' });
+
+    expect(within(dialog).getByLabelText('Nome do tutor').id).toBe('registration-tutor');
+    expect(document.querySelectorAll('#registration-tutor')).toHaveLength(1);
+    expect(within(region).getByLabelText('Nome do tutor')).toBe(inlineTutor);
+
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(getInlineRegion()).toBeTruthy();
+  });
+
+  it('shows a load error with retry instead of the empty state when the first load fails', async () => {
+    getStateMock.mockRejectedValueOnce(new Error('offline'));
+    const user = userEvent.setup();
+    window.history.replaceState({}, '', '/pets-do-dia');
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Pets do dia' });
+
+    const records = screen.getByRole('region', { name: 'Cadastros de hoje' });
+    expect(
+      await within(records).findByText('Não foi possível carregar os cadastros.'),
+    ).toBeTruthy();
+    expect(within(records).getByRole('button', { name: 'Tentar novamente' })).toBeTruthy();
+    expect(screen.queryByText('Nenhum cadastro ativo hoje.')).toBeNull();
+
+    const callsBeforeRetry = getStateMock.mock.calls.length;
+    await user.click(within(records).getByRole('button', { name: 'Tentar novamente' }));
+    await waitFor(() => expect(getStateMock.mock.calls.length).toBeGreaterThan(callsBeforeRetry));
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Tentar novamente' })).toBeNull(),
+    );
+    expect(screen.getByText('Nenhum cadastro ativo hoje.')).toBeTruthy();
+  });
+
+  it('defaults the pickup date to today, stays editable and preserves manual edits across polling', async () => {
+    const otherDateRecord: PetRecord = {
+      ...record,
+      id: 'record-other',
+      tutor: 'Bruno',
+      pets: ['Thor'],
+      pickupDate: '2020-01-02',
+    };
+    getStateMock.mockResolvedValue({ items: [otherDateRecord], returningToStore: false });
+    const user = userEvent.setup();
+    window.history.replaceState({}, '', '/pets-do-dia');
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Pets do dia' });
+
+    expect(await screen.findByText('Nenhum cadastro ativo hoje.')).toBeTruthy();
+    expect(screen.queryByText('Thor')).toBeNull();
+    expect(screen.queryByText('Bruno')).toBeNull();
+    expect(screen.queryByRole('tab', { name: /01\/01\/20/ })).toBeNull();
+
+    await user.click(screen.getByRole('tab', { name: /Concluídas/ }));
+    expect(screen.getByText('Nenhum cadastro concluído hoje.')).toBeTruthy();
+    await user.click(screen.getByRole('tab', { name: /Ativos/ }));
+
+    const region = getInlineRegion();
+    const dateInput = within(region).getByLabelText('Data da coleta') as HTMLInputElement;
+    await waitFor(() => expect(dateInput.value).toBe(getTodayIsoDate()));
+
+    fireEvent.change(dateInput, { target: { value: '2020-01-05' } });
+    expect(dateInput.value).toBe('2020-01-05');
+
+    const callsBeforePoll = getStateMock.mock.calls.length;
+    await waitFor(() => expect(getStateMock.mock.calls.length).toBeGreaterThan(callsBeforePoll), {
+      timeout: 3000,
+    });
+    expect(dateInput.value).toBe('2020-01-05');
+  });
+
+  it('lists only today records split into active and completed tabs', async () => {
+    const doneToday: PetRecord = {
+      ...todayRecord,
+      id: 'record-today-done',
+      tutor: 'Carla',
+      pets: ['Mia'],
+      pickupStatus: 'coletado',
+      returnStatus: 'entregue',
+      completed: true,
+    };
+    const otherDateRecord: PetRecord = {
+      ...record,
+      id: 'record-other',
+      tutor: 'Bruno',
+      pets: ['Thor'],
+      pickupDate: '2020-01-02',
+    };
+    getStateMock.mockResolvedValue({
+      items: [todayRecord, doneToday, otherDateRecord],
+      returningToStore: false,
+    });
+    const user = userEvent.setup();
+    window.history.replaceState({}, '', '/pets-do-dia');
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Pets do dia' });
+
+    const activeTab = await screen.findByRole('tab', { name: /Ativos/ });
+    const completedTab = screen.getByRole('tab', { name: /Concluídas/ });
+    expect(activeTab.textContent).toContain('1');
+    expect(completedTab.textContent).toContain('1');
+
+    expect(screen.getAllByText('Rex').length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryAllByText('Mia')).toHaveLength(0);
+    expect(screen.queryAllByText('Thor')).toHaveLength(0);
+    expect(screen.queryAllByText('Bruno')).toHaveLength(0);
+
+    await user.click(completedTab);
+    expect(screen.getAllByText('Mia').length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryAllByText('Rex')).toHaveLength(0);
+    expect(screen.queryAllByText('Thor')).toHaveLength(0);
+  });
+
+  it('creates with the pre-filled date, refreshes, resets and keeps focus for the next cadastro', async () => {
+    createRecordMock.mockResolvedValue({ ...record, pickupDate: getTodayIsoDate() });
+    const user = userEvent.setup();
+    window.history.replaceState({}, '', '/pets-do-dia');
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Pets do dia' });
+
+    const region = getInlineRegion();
+    const tutorInput = within(region).getByLabelText('Nome do tutor') as HTMLInputElement;
+    const dateInput = within(region).getByLabelText('Data da coleta') as HTMLInputElement;
+    const expectedDate = getTodayIsoDate();
+    await waitFor(() => expect(dateInput.value).toBe(expectedDate));
+
+    const callsBeforeCreate = getStateMock.mock.calls.length;
+
+    await user.type(tutorInput, 'Ana');
+    await user.type(within(region).getByLabelText('Endereço'), 'Rua das Flores, 10');
+    fireEvent.change(within(region).getByLabelText('Horário da coleta'), {
+      target: { value: '14:30' },
+    });
+    await user.type(within(region).getByLabelText('Pet 1'), 'Rex');
+
+    await user.click(within(region).getByRole('button', { name: 'Salvar cadastro' }));
+
+    await waitFor(() => expect(createRecordMock).toHaveBeenCalledTimes(1));
+    expect(createRecordMock).toHaveBeenCalledWith({
+      tutor: 'Ana',
+      address: 'Rua das Flores, 10',
+      pets: ['Rex'],
+      pickupDate: expectedDate,
+      pickupTime: '14:30',
+      observations: undefined,
+      paid: true,
+      paymentStatus: 'pago',
+      outstandingAmount: undefined,
+    });
+
+    expect(await screen.findByText('Cadastro de Ana salvo.')).toBeTruthy();
+    await waitFor(() => expect(getStateMock.mock.calls.length).toBeGreaterThan(callsBeforeCreate));
+
+    expect(tutorInput.value).toBe('');
+    expect(dateInput.value).toBe(expectedDate);
+    expect(getInlineRegion()).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(tutorInput));
+  });
+
+  it('includes the date in the success message when the created record is not for today', async () => {
+    createRecordMock.mockResolvedValue({ ...record, pickupDate: '2020-01-05' });
+    const user = userEvent.setup();
+    window.history.replaceState({}, '', '/pets-do-dia');
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Pets do dia' });
+
+    const region = getInlineRegion();
+    await user.type(within(region).getByLabelText('Nome do tutor'), 'Ana');
+    await user.type(within(region).getByLabelText('Endereço'), 'Rua das Flores, 10');
+    fireEvent.change(within(region).getByLabelText('Data da coleta'), {
+      target: { value: '2020-01-05' },
+    });
+    fireEvent.change(within(region).getByLabelText('Horário da coleta'), {
+      target: { value: '14:30' },
+    });
+    await user.type(within(region).getByLabelText('Pet 1'), 'Rex');
+
+    await user.click(within(region).getByRole('button', { name: 'Salvar cadastro' }));
+
+    expect(await screen.findByText('Cadastro de Ana salvo para 05/01/20.')).toBeTruthy();
+    expect(screen.getByText('Nenhum cadastro ativo hoje.')).toBeTruthy();
+    expect(screen.queryByText('Rex')).toBeNull();
+  });
+
+  it('ignores duplicate submits while a create request is pending', async () => {
+    const pending = deferred<PetRecord>();
+    createRecordMock.mockReturnValue(pending.promise);
+    window.history.replaceState({}, '', '/pets-do-dia');
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Pets do dia' });
+
+    const region = getInlineRegion();
+    const form = within(region).getByLabelText('Nome do tutor').closest('form') as HTMLFormElement;
+    fireEvent.change(within(region).getByLabelText('Nome do tutor'), {
+      target: { value: 'Ana' },
+    });
+    fireEvent.change(within(region).getByLabelText('Endereço'), {
+      target: { value: 'Rua das Flores, 10' },
+    });
+    fireEvent.change(within(region).getByLabelText('Horário da coleta'), {
+      target: { value: '14:30' },
+    });
+    fireEvent.change(within(region).getByLabelText('Pet 1'), { target: { value: 'Rex' } });
+
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+
+    expect(createRecordMock).toHaveBeenCalledTimes(1);
+    expect(form.getAttribute('aria-busy')).toBe('true');
+
+    await act(async () => {
+      pending.resolve({ ...record, pickupDate: getTodayIsoDate() });
+    });
+    await screen.findByText('Cadastro de Ana salvo.');
+    expect(createRecordMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not steal focus from an open modal when the inline save finishes', async () => {
+    const pending = deferred<PetRecord>();
+    createRecordMock.mockReturnValue(pending.promise);
+    const user = userEvent.setup();
+    window.history.replaceState({}, '', '/pets-do-dia');
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Pets do dia' });
+
+    const region = getInlineRegion();
+    const inlineTutor = within(region).getByLabelText('Nome do tutor') as HTMLInputElement;
+    await user.type(inlineTutor, 'Ana');
+    await user.type(within(region).getByLabelText('Endereço'), 'Rua das Flores, 10');
+    fireEvent.change(within(region).getByLabelText('Horário da coleta'), {
+      target: { value: '14:30' },
+    });
+    await user.type(within(region).getByLabelText('Pet 1'), 'Rex');
+
+    await user.click(within(region).getByRole('button', { name: 'Salvar cadastro' }));
+    await waitFor(() => expect(createRecordMock).toHaveBeenCalledTimes(1));
+
+    await user.click(screen.getByRole('button', { name: 'Cadastrar' }));
+    const dialog = screen.getByRole('dialog', { name: 'Novo cadastro' });
+    const dialogTutor = within(dialog).getByLabelText('Nome do tutor') as HTMLInputElement;
+    expect(document.activeElement).toBe(dialogTutor);
+
+    await act(async () => {
+      pending.resolve({ ...record, pickupDate: getTodayIsoDate() });
+    });
+    await screen.findByText('Cadastro de Ana salvo.');
+
+    expect(screen.getByRole('dialog', { name: 'Novo cadastro' })).toBe(dialog);
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).not.toBe(inlineTutor);
   });
 });
