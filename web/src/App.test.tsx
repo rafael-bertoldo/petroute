@@ -3,6 +3,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getTodayIsoDate } from './date';
 import type { AppState, PetRecord } from './types';
 
 const getStateMock = vi.hoisted(() => vi.fn());
@@ -245,13 +246,14 @@ describe('Global registration modal', () => {
     await screen.findByRole('heading', { name: 'Dashboard do dia' });
 
     await user.click(screen.getByRole('button', { name: 'Cadastrar' }));
-    await user.click(screen.getByRole('button', { name: 'Salvar cadastro' }));
+    const dialog = screen.getByRole('dialog', { name: 'Novo cadastro' });
+    await user.click(within(dialog).getByRole('button', { name: 'Salvar cadastro' }));
 
-    expect(await screen.findByText('Informe o nome do tutor.')).toBeTruthy();
-    expect(screen.getByText('Informe o endereço.')).toBeTruthy();
-    expect(screen.getByText('Informe ao menos 1 pet.')).toBeTruthy();
-    expect(screen.getByText('Informe a data da coleta.')).toBeTruthy();
-    expect(screen.getByText('Informe o horário da coleta.')).toBeTruthy();
+    expect(await within(dialog).findByText('Informe o nome do tutor.')).toBeTruthy();
+    expect(within(dialog).getByText('Informe o endereço.')).toBeTruthy();
+    expect(within(dialog).getByText('Informe ao menos 1 pet.')).toBeTruthy();
+    expect(within(dialog).getByText('Informe a data da coleta.')).toBeTruthy();
+    expect(within(dialog).getByText('Informe o horário da coleta.')).toBeTruthy();
     expect(createRecordMock).not.toHaveBeenCalled();
   });
 
@@ -264,13 +266,18 @@ describe('Global registration modal', () => {
     const callsBeforeCreate = getStateMock.mock.calls.length;
 
     await user.click(screen.getByRole('button', { name: 'Cadastrar' }));
-    await user.type(screen.getByLabelText('Nome do tutor'), 'Ana');
-    await user.type(screen.getByLabelText('Endereço'), 'Rua das Flores, 10');
-    fireEvent.change(screen.getByLabelText('Data da coleta'), { target: { value: '2026-12-09' } });
-    fireEvent.change(screen.getByLabelText('Horário da coleta'), { target: { value: '14:30' } });
-    await user.type(screen.getByLabelText('Pet 1'), 'Rex');
+    const dialog = screen.getByRole('dialog', { name: 'Novo cadastro' });
+    await user.type(within(dialog).getByLabelText('Nome do tutor'), 'Ana');
+    await user.type(within(dialog).getByLabelText('Endereço'), 'Rua das Flores, 10');
+    fireEvent.change(within(dialog).getByLabelText('Data da coleta'), {
+      target: { value: '2026-12-09' },
+    });
+    fireEvent.change(within(dialog).getByLabelText('Horário da coleta'), {
+      target: { value: '14:30' },
+    });
+    await user.type(within(dialog).getByLabelText('Pet 1'), 'Rex');
 
-    await user.click(screen.getByRole('button', { name: 'Salvar cadastro' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Salvar cadastro' }));
 
     await waitFor(() => expect(createRecordMock).toHaveBeenCalledTimes(1));
     expect(createRecordMock).toHaveBeenCalledWith({
@@ -288,8 +295,114 @@ describe('Global registration modal', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(() => expect(getStateMock.mock.calls.length).toBeGreaterThan(callsBeforeCreate));
     expect(screen.getByText('Cadastro salvo.')).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Novo cadastro' })).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Cadastrar' }));
-    expect((screen.getByLabelText('Nome do tutor') as HTMLInputElement).value).toBe('');
+    const reopened = screen.getByRole('dialog', { name: 'Novo cadastro' });
+    expect((within(reopened).getByLabelText('Nome do tutor') as HTMLInputElement).value).toBe('');
+  });
+});
+
+describe('Inline registration on Pets do dia', () => {
+  function getInlineRegion(): HTMLElement {
+    return screen.getByRole('region', { name: 'Novo cadastro' });
+  }
+
+  it('is visible without opening the modal and coexists with it using unique ids', async () => {
+    const user = userEvent.setup();
+    window.history.replaceState({}, '', '/pets-do-dia');
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Pets do dia' });
+
+    const region = getInlineRegion();
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    const inlineTutor = within(region).getByLabelText('Nome do tutor');
+    expect(inlineTutor.id).toBe('pets-day-registration-tutor');
+    expect(document.querySelectorAll('#pets-day-registration-tutor')).toHaveLength(1);
+    expect(within(region).getByLabelText('Endereço')).toBeTruthy();
+    expect(within(region).getByLabelText('Data da coleta')).toBeTruthy();
+    expect(within(region).getByLabelText('Horário da coleta')).toBeTruthy();
+    expect(within(region).getByLabelText('Observações')).toBeTruthy();
+    expect(within(region).getByLabelText('Pet 1')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Cadastrar' }));
+    const dialog = screen.getByRole('dialog', { name: 'Novo cadastro' });
+
+    expect(within(dialog).getByLabelText('Nome do tutor').id).toBe('registration-tutor');
+    expect(document.querySelectorAll('#registration-tutor')).toHaveLength(1);
+    expect(within(region).getByLabelText('Nome do tutor')).toBe(inlineTutor);
+
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(getInlineRegion()).toBeTruthy();
+  });
+
+  it('pre-fills the pickup date from the selected day without clobbering manual edits', async () => {
+    const firstRecord: PetRecord = { ...record, id: 'record-a', pickupDate: '2020-01-01' };
+    const secondRecord: PetRecord = { ...record, id: 'record-b', pickupDate: '2020-01-02' };
+    getStateMock.mockResolvedValue({ items: [firstRecord, secondRecord], returningToStore: false });
+    const user = userEvent.setup();
+    window.history.replaceState({}, '', '/pets-do-dia');
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Pets do dia' });
+
+    const region = getInlineRegion();
+    const dateInput = within(region).getByLabelText('Data da coleta') as HTMLInputElement;
+    await waitFor(() => expect(dateInput.value).toBe('2020-01-01'));
+
+    await user.click(screen.getByRole('tab', { name: /02\/01\/20/ }));
+    await waitFor(() => expect(dateInput.value).toBe('2020-01-02'));
+
+    fireEvent.change(dateInput, { target: { value: '2020-01-05' } });
+    expect(dateInput.value).toBe('2020-01-05');
+
+    await user.click(screen.getByRole('tab', { name: /01\/01\/20/ }));
+    expect(dateInput.value).toBe('2020-01-05');
+  });
+
+  it('creates with the pre-filled date, refreshes, resets and keeps focus for the next cadastro', async () => {
+    const user = userEvent.setup();
+    window.history.replaceState({}, '', '/pets-do-dia');
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Pets do dia' });
+
+    const region = getInlineRegion();
+    const tutorInput = within(region).getByLabelText('Nome do tutor') as HTMLInputElement;
+    const dateInput = within(region).getByLabelText('Data da coleta') as HTMLInputElement;
+    const expectedDate = getTodayIsoDate();
+    await waitFor(() => expect(dateInput.value).toBe(expectedDate));
+
+    const callsBeforeCreate = getStateMock.mock.calls.length;
+
+    await user.type(tutorInput, 'Ana');
+    await user.type(within(region).getByLabelText('Endereço'), 'Rua das Flores, 10');
+    fireEvent.change(within(region).getByLabelText('Horário da coleta'), {
+      target: { value: '14:30' },
+    });
+    await user.type(within(region).getByLabelText('Pet 1'), 'Rex');
+
+    await user.click(within(region).getByRole('button', { name: 'Salvar cadastro' }));
+
+    await waitFor(() => expect(createRecordMock).toHaveBeenCalledTimes(1));
+    expect(createRecordMock).toHaveBeenCalledWith({
+      tutor: 'Ana',
+      address: 'Rua das Flores, 10',
+      pets: ['Rex'],
+      pickupDate: expectedDate,
+      pickupTime: '14:30',
+      observations: undefined,
+      paid: true,
+      paymentStatus: 'pago',
+      outstandingAmount: undefined,
+    });
+
+    expect(await screen.findByText('Cadastro de Ana salvo.')).toBeTruthy();
+    await waitFor(() => expect(getStateMock.mock.calls.length).toBeGreaterThan(callsBeforeCreate));
+
+    expect(tutorInput.value).toBe('');
+    expect(dateInput.value).toBe(expectedDate);
+    expect(getInlineRegion()).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(tutorInput));
   });
 });

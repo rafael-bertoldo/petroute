@@ -34,6 +34,8 @@ Implement the operational reception → pickup → return flow, including status
 ## Implemented (current)
 ### Registration and Reception
 - Tutor, address, pet list, date, and time registration.
+- Persistent inline registration form on "Pets do dia", pre-filled with the selected active day for fast daily use.
+- The global "Cadastrar" modal remains available on every screen with the same form.
 - Optional observations.
 - Payment situations: `pago`, `pendente`, and `indo_para_banho`.
 - Outstanding amount required and positive for pending payments.

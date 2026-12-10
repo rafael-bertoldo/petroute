@@ -633,6 +633,31 @@ button:disabled {
   margin-bottom: 1.5rem;
 }
 
+.reception-registration {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 640px;
+  margin-bottom: 24px;
+}
+
+.reception-registration .record-form {
+  width: 100%;
+  max-width: none;
+}
+
+.record-form-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.record-form-actions .primary-button {
+  align-self: auto;
+}
+
 .top-tabs,
 .date-tabs {
   display: flex;

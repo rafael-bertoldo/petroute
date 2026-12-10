@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ApiError, deleteRecord } from '../api';
 import DateTabs from '../components/DateTabs';
 import PetRecordCard from '../components/PetRecordCard';
+import PetRegistrationForm from '../components/PetRegistrationForm';
 import StateMessage from '../components/StateMessage';
 import { useAppStateContext } from '../hooks/AppStateProvider';
 import { getStatusMessages } from '../status';
@@ -60,6 +61,14 @@ export default function PetsDoDiaPage() {
     }
   }
 
+  function handleCreated(created: PetRecord): void {
+    refresh();
+    setErrorMessage(null);
+    setSuccessMessage(`Cadastro de ${created.tutor} salvo.`);
+  }
+
+  const registrationPickupDate = activeDate ?? getTodayIsoDate();
+
   return (
     <section className="page">
       <h1>Pets do dia</h1>
@@ -78,6 +87,20 @@ export default function PetsDoDiaPage() {
         ) : (
           <p className="status-panel-empty">Não foi possível carregar os cadastros.</p>
         )}
+      </section>
+
+      <section
+        className="reception-registration"
+        aria-labelledby="pets-day-registration-title"
+      >
+        <h2 className="record-form-title" id="pets-day-registration-title">
+          Novo cadastro
+        </h2>
+        <PetRegistrationForm
+          idPrefix="pets-day-registration"
+          onCreated={handleCreated}
+          defaultPickupDate={registrationPickupDate}
+        />
       </section>
 
       {successMessage && <p className="form-success" role="status">{successMessage}</p>}
