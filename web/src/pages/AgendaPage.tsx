@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import DateTabs from '../components/DateTabs';
+import MonthCalendar from '../components/MonthCalendar';
 import PetRecordCard from '../components/PetRecordCard';
 import StateMessage from '../components/StateMessage';
 import { useAppStateContext } from '../hooks/AppStateProvider';
-import { formatPickupDate, getRecordDates, getTodayIsoDate, reconcileRecordDate } from '../date';
+import { formatPickupDate, getRecordDates } from '../date';
 import type { PetRecord } from '../types';
 
 function isCompleted(record: PetRecord): boolean {
@@ -16,20 +16,27 @@ function byPickupTime(left: PetRecord, right: PetRecord): number {
 
 export default function AgendaPage() {
   const { state, loading, error, refresh } = useAppStateContext();
-  const [activeDate, setActiveDate] = useState<string | null>(null);
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
 
   const items = state?.items ?? [];
   const dates = getRecordDates(items);
   const datesKey = dates.join('\u0001');
 
   useEffect(() => {
-    setActiveDate((current) => reconcileRecordDate(current, dates, getTodayIsoDate()));
+    setSelectedDate((current) => {
+      if (current && dates.includes(current)) return current;
+      return null;
+    });
   }, [datesKey]);
+
+  const selectedRecords = selectedDate
+    ? items.filter((record) => record.pickupDate === selectedDate).slice().sort(byPickupTime)
+    : [];
 
   return (
     <section className="page">
       <h1>Agenda</h1>
-      <p className="page-description">Todos os pets agendados, agrupados por data de coleta.</p>
+      <p className="page-description">Todos os pets agendados por data de coleta. Selecione um dia no calendário para ver as entregas.</p>
 
       {loading && state === null && <StateMessage message="Carregando cadastros..." />}
 
@@ -47,38 +54,37 @@ export default function AgendaPage() {
 
       {state !== null && items.length > 0 && (
         <section className="agenda-records" aria-label="Agenda de cadastros">
-          <DateTabs
-            id="agenda-date"
-            label="Dias com cadastros agendados"
+          <MonthCalendar
             dates={dates}
-            activeDate={activeDate}
-            onChange={setActiveDate}
-            formatDate={formatPickupDate}
+            selectedDate={selectedDate}
+            onSelectDate={setSelectedDate}
             getCount={(date) => items.filter((record) => record.pickupDate === date).length}
-          >
-            {(date) => {
-              const records = items
-                .filter((record) => record.pickupDate === date)
-                .slice()
-                .sort(byPickupTime);
+          />
 
-              return records.length > 0 ? (
-                <div className="record-grid">
-                  {records.map((record) => (
-                    <PetRecordCard
-                      key={record.id}
-                      record={record}
-                      onStatusChange={async () => undefined}
-                      readOnly={isCompleted(record)}
-                      showStatusControls={false}
-                    />
-                  ))}
-                </div>
-              ) : (
-                <StateMessage message="Nenhum cadastro agendado nesta data." />
-              );
-            }}
-          </DateTabs>
+          <div className="agenda-day-panel" aria-live="polite">
+            {selectedDate === null ? (
+              <StateMessage message="Selecione um dia no calendário para ver as entregas." />
+            ) : (
+              <>
+                <h2 className="agenda-day-title">Entregas de {formatPickupDate(selectedDate)}</h2>
+                {selectedRecords.length > 0 ? (
+                  <div className="record-grid">
+                    {selectedRecords.map((record) => (
+                      <PetRecordCard
+                        key={record.id}
+                        record={record}
+                        onStatusChange={async () => undefined}
+                        readOnly={isCompleted(record)}
+                        showStatusControls={false}
+                      />
+                    ))}
+                  </div>
+                ) : (
+                  <StateMessage message="Nenhum cadastro agendado nesta data." />
+                )}
+              </>
+            )}
+          </div>
         </section>
       )}
     </section>
