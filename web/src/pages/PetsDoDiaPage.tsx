@@ -4,7 +4,7 @@ import PetRecordCard from '../components/PetRecordCard';
 import PetRegistrationForm from '../components/PetRegistrationForm';
 import StateMessage from '../components/StateMessage';
 import { useAppStateContext } from '../hooks/AppStateProvider';
-import { getStatusMessages } from '../status';
+import { getReceptionStatusItems } from '../status';
 import { formatPickupDate, getTodayIsoDate } from '../date';
 import type { PetRecord } from '../types';
 
@@ -58,19 +58,32 @@ export default function PetsDoDiaPage() {
     );
   }
 
+  const statusItems = state !== null ? getReceptionStatusItems(state) : [];
+  const hasActiveTransit = statusItems.some((item) => item.tone === 'transit');
+
   return (
     <section className="page">
       <h1>Pets do dia</h1>
       <p className="page-description">Agenda operacional do dia: cadastros, status, edição e exclusão.</p>
 
-      <section className="status-panel" aria-labelledby="status-panel-title">
+      <section
+        className={`status-panel ${hasActiveTransit ? 'status-panel--transit' : 'status-panel--idle'}`}
+        aria-labelledby="status-panel-title"
+      >
         <h2 id="status-panel-title">Status do motorista</h2>
         {loading && state === null ? (
           <p className="status-panel-empty">Carregando status...</p>
         ) : state !== null ? (
           <ul className="status-list">
-            {getStatusMessages(state).map((message, index) => (
-              <li key={`${message}-${index}`}>{message}</li>
+            {statusItems.map((item, index) => (
+              <li
+                key={`${item.message}-${index}`}
+                className={`status-item status-item--${item.tone}`}
+                data-tone={item.tone}
+              >
+                <span className="status-item-dot" aria-hidden="true" />
+                <span className="status-item-text">{item.message}</span>
+              </li>
             ))}
           </ul>
         ) : (
