@@ -36,6 +36,7 @@ Implement the operational reception → pickup → return flow, including status
 - Tutor, address, pet list, date, and time registration.
 - Persistent inline registration form on "Pets do dia", pre-filled with today for fast daily use.
 - "Pets do dia" is today-only; other dates are available in "Agenda", the all-dates view.
+- Driver status hero (`Status do motorista`) uses transit/neutral tones: orange for active transit and neutral when idle, preserving the contractual messages.
 - The global "Cadastrar" modal remains available on every screen with the same form and confirms before discarding unsaved data.
 - Optional observations.
 - Payment situations: `pago`, `pendente`, and `indo_para_banho`.
@@ -50,7 +51,13 @@ Implement the operational reception → pickup → return flow, including status
 - Return: `pendente` → `a_caminho` → `entregue`.
 - Backend-validated transitions; backward movement and phase skipping are prohibited.
 - Global `Retornando a loja` toggle with optimistic UI.
+- `a_caminho` uses the orange transit palette across cards, badges, and status pills, in light and dark themes.
 - Button to open the address in Waze.
+
+### Agenda
+- Monthly calendar with previous/next navigation.
+- Days with scheduled deliveries are marked and counted.
+- Cards are shown only after the receptionist selects a day; the selection survives polling.
 
 ### Updates and PWA
 - 2-second polling on operational screens.
@@ -74,6 +81,7 @@ Implement the operational reception → pickup → return flow, including status
 6. The build generates the Nest API and `web/dist`.
 7. Railway applies migrations before deploy and uses `/api/records` as health check.
 8. The service worker never caches `/api`.
+9. The reception driver status hero uses transit/neutral tones, and the Agenda shows a monthly calendar where cards appear only after selecting a delivery day.
 
 ## Existing Validation
 - Backend: Jest for validation, record service, and deployment configuration.
