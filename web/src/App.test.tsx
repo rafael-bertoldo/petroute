@@ -162,6 +162,9 @@ describe('App operational data sharing', () => {
 
     await user.click(navLink('Agenda'));
     expect(await screen.findByRole('heading', { name: 'Agenda' })).toBeTruthy();
+    expect(screen.getByText('Selecione um dia no calendário para ver as entregas.')).toBeTruthy();
+    expect(screen.queryByText('Rex')).toBeNull();
+    await user.click(screen.getByRole('gridcell', { name: /1 entrega/ }));
     expect(screen.getAllByText('Rex').length).toBeGreaterThanOrEqual(1);
     expect(getStateMock.mock.calls.length).toBe(callsAfterPetsLoad);
   });
@@ -184,6 +187,8 @@ describe('App operational data sharing', () => {
 
     await user.click(navLink('Agenda'));
     expect(await screen.findByRole('heading', { name: 'Agenda' })).toBeTruthy();
+    expect(screen.queryByText('Rex')).toBeNull();
+    await user.click(screen.getByRole('gridcell', { name: /1 entrega/ }));
     expect(screen.getAllByText('Rex').length).toBeGreaterThanOrEqual(1);
   });
 
@@ -202,15 +207,57 @@ describe('App operational data sharing', () => {
   });
 });
 
+describe('Pets do dia status panel', () => {
+  it('renders transit and neutral tones for reception status messages', async () => {
+    getStateMock.mockResolvedValue({
+      items: [{ ...todayRecord, id: 't1', pets: ['Rex'], pickupStatus: 'a_caminho', returnStatus: 'pendente', completed: false }],
+      returningToStore: true,
+    });
+    window.history.replaceState({}, '', '/pets-do-dia');
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: 'Pets do dia' })).toBeTruthy();
+    expect(await screen.findByText('motorista a caminho de Rex')).toBeTruthy();
+    const transitItems = screen.getAllByText(/motorista a caminho|motorista retornando a loja/);
+    for (const el of transitItems) {
+      expect(el.closest('li')?.getAttribute('data-tone')).toBe('transit');
+    }
+    const panel = screen.getByRole('heading', { name: 'Status do motorista' }).closest('section');
+    expect(panel?.className).toContain('status-panel--transit');
+  });
+
+  it('renders the neutral empty status when there is no active trip', async () => {
+    getStateMock.mockResolvedValue({ items: [], returningToStore: false });
+    window.history.replaceState({}, '', '/pets-do-dia');
+    render(<App />);
+
+    const empty = await screen.findByText('Nenhum status ativo no momento.');
+    expect(empty.closest('li')?.getAttribute('data-tone')).toBe('neutral');
+    const panel = screen.getByRole('heading', { name: 'Status do motorista' }).closest('section');
+    expect(panel?.className).toContain('status-panel--idle');
+  });
+});
+
 describe('App agenda and live map MVP', () => {
-  it('lists all records grouped by pickup date on the agenda', async () => {
-    getStateMock.mockResolvedValue({ items: [record], returningToStore: false });
+  it('shows agenda records only after selecting a calendar day', async () => {
+    const otherDay: PetRecord = { ...record, id: 'record-2', tutor: 'Bia', pets: ['Mimi'], pickupDate: '2026-12-10', pickupTime: '09:00' };
+    getStateMock.mockResolvedValue({ items: [record, otherDay], returningToStore: false });
     window.history.replaceState({}, '', '/agenda');
+    const user = userEvent.setup();
     render(<App />);
 
     expect(await screen.findByRole('heading', { name: 'Agenda' })).toBeTruthy();
-    expect((await screen.findAllByText('Rex')).length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByRole('tab', { name: /09\/12\/26/ })).toBeTruthy();
+    expect(screen.getByText('Selecione um dia no calendário para ver as entregas.')).toBeTruthy();
+    expect(screen.queryByText('Rex')).toBeNull();
+
+    const dayButton = screen.getByRole('gridcell', { name: /09 de dezembro de 2026, 1 entrega/ });
+    expect(dayButton.getAttribute('aria-pressed')).toBe('false');
+    await user.click(dayButton);
+
+    expect(screen.getByRole('gridcell', { name: /09 de dezembro de 2026, 1 entrega/ }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByText('Entregas de 09/12/26')).toBeTruthy();
+    expect(screen.getAllByText('Rex').length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByText('Mimi')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Retirada: marcar a caminho' })).toBeNull();
   });
 
