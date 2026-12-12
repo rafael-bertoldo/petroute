@@ -164,7 +164,7 @@ describe('App operational data sharing', () => {
     expect(await screen.findByRole('heading', { name: 'Agenda' })).toBeTruthy();
     expect(screen.getByText('Selecione um dia no calendário para ver as entregas.')).toBeTruthy();
     expect(screen.queryByText('Rex')).toBeNull();
-    await user.click(screen.getByRole('gridcell', { name: /1 entrega/ }));
+    await user.click(screen.getByRole('button', { name: /1 entrega/ }));
     expect(screen.getAllByText('Rex').length).toBeGreaterThanOrEqual(1);
     expect(getStateMock.mock.calls.length).toBe(callsAfterPetsLoad);
   });
@@ -188,7 +188,7 @@ describe('App operational data sharing', () => {
     await user.click(navLink('Agenda'));
     expect(await screen.findByRole('heading', { name: 'Agenda' })).toBeTruthy();
     expect(screen.queryByText('Rex')).toBeNull();
-    await user.click(screen.getByRole('gridcell', { name: /1 entrega/ }));
+    await user.click(screen.getByRole('button', { name: /1 entrega/ }));
     expect(screen.getAllByText('Rex').length).toBeGreaterThanOrEqual(1);
   });
 
@@ -250,11 +250,11 @@ describe('App agenda and live map MVP', () => {
     expect(screen.getByText('Selecione um dia no calendário para ver as entregas.')).toBeTruthy();
     expect(screen.queryByText('Rex')).toBeNull();
 
-    const dayButton = screen.getByRole('gridcell', { name: /09 de dezembro de 2026, 1 entrega/ });
+    const dayButton = screen.getByRole('button', { name: /09 de dezembro de 2026, 1 entrega/ });
     expect(dayButton.getAttribute('aria-pressed')).toBe('false');
     await user.click(dayButton);
 
-    expect(screen.getByRole('gridcell', { name: /09 de dezembro de 2026, 1 entrega/ }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: /09 de dezembro de 2026, 1 entrega/ }).getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByText('Entregas de 09/12/26')).toBeTruthy();
     expect(screen.getAllByText('Rex').length).toBeGreaterThanOrEqual(1);
     expect(screen.queryByText('Mimi')).toBeNull();

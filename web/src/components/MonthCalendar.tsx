@@ -122,10 +122,10 @@ export default function MonthCalendar({
         ))}
       </div>
 
-      <div className="month-calendar-grid" role="grid" aria-label={`Calendário de ${formatMonthYear(year, month)}`}>
+      <div className="month-calendar-grid" role="group" aria-label={`Calendário de ${formatMonthYear(year, month)}`}>
         {cells.map((cell, index) => {
           if (!cell) {
-            return <div key={`empty-${index}`} className="month-calendar-cell month-calendar-cell--empty" role="presentation" />;
+            return <div key={`empty-${index}`} className="month-calendar-cell month-calendar-cell--empty" aria-hidden="true" />;
           }
 
           const hasDeliveries = dateSet.has(cell.date);
@@ -133,9 +133,6 @@ export default function MonthCalendar({
           const isSelected = selectedDate === cell.date;
           const isToday = today === cell.date;
           const countLabel = count === 1 ? '1 entrega' : `${count} entregas`;
-          const ariaLabel = hasDeliveries
-            ? `${formatFullDatePtBr(cell.date)}, ${countLabel}`
-            : `${formatFullDatePtBr(cell.date)}, sem entregas`;
 
           const className = [
             'month-calendar-cell',
@@ -151,9 +148,7 @@ export default function MonthCalendar({
               <div
                 key={cell.date}
                 className={className}
-                aria-label={ariaLabel}
-                role="gridcell"
-                aria-disabled="true"
+                aria-hidden="true"
               >
                 <span className="month-calendar-day-number">{cell.day}</span>
               </div>
@@ -164,9 +159,8 @@ export default function MonthCalendar({
             <button
               key={cell.date}
               type="button"
-              role="gridcell"
               className={className}
-              aria-label={ariaLabel}
+              aria-label={`${formatFullDatePtBr(cell.date)}, ${countLabel}`}
               aria-pressed={isSelected}
               onClick={() => onSelectDate(cell.date)}
             >

@@ -962,7 +962,6 @@ textarea {
 
   --pending: #F1F0F7;
   --transit: #EA580C;
-  --transit-hover: #C2410C;
   --transit-bg: #FFF7ED;
   --transit-text: #C2410C;
   --transit-border: #FDBA74;
@@ -980,7 +979,6 @@ textarea {
   --error-text: #991B1B;
   --info-bg: #EFF6FF;
   --info-text: #1D4ED8;
-  --active-trip-bg: #F8FAFF;
   --service-bg: #FAF5FF;
   --collected-bg: #F0FDFA;
   --hover-subtle: #DFE9EC;
@@ -1010,7 +1008,6 @@ textarea {
   --shadow-card: 0 2px 10px rgba(0, 0, 0, 0.35);
   --pending: #334155;
   --transit: #FB923C;
-  --transit-hover: #FDBA74;
   --transit-bg: #431407;
   --transit-text: #FDBA74;
   --transit-border: #9A3412;
@@ -1027,7 +1024,6 @@ textarea {
   --error-text: #FECACA;
   --info-bg: #172554;
   --info-text: #93C5FD;
-  --active-trip-bg: #172554;
   --service-bg: #2E1065;
   --collected-bg: #134E4A;
   --hover-subtle: #27364A;
@@ -1223,7 +1219,7 @@ textarea[aria-invalid='true'] {
   color: var(--text-secondary);
 }
 
-.status-list {
+.status-panel .status-list {
   margin: 0;
   padding: 0;
   list-style: none;
@@ -2585,7 +2581,6 @@ textarea[aria-invalid='true'] {
 
 button.month-calendar-cell {
   cursor: pointer;
-  min-width: 44px;
   min-height: 56px;
 }
 
@@ -2674,9 +2669,13 @@ button.month-calendar-cell {
     padding: 12px;
   }
 
+  .month-calendar-grid {
+    gap: 4px;
+  }
+
   .month-calendar-cell,
   button.month-calendar-cell {
-    min-height: 52px;
+    min-height: 48px;
     padding: 4px;
   }
 

@@ -22,9 +22,9 @@ describe('MonthCalendar', () => {
     );
 
     expect(screen.getByRole('heading', { name: /dezembro de 2026/i })).toBeTruthy();
-    expect(screen.getByRole('gridcell', { name: /09 de dezembro de 2026, 2 entregas/ })).toBeTruthy();
-    expect(screen.getByRole('gridcell', { name: /10 de dezembro de 2026, 1 entrega/ })).toBeTruthy();
-    expect(screen.getByRole('gridcell', { name: /08 de dezembro de 2026, sem entregas/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /09 de dezembro de 2026, 2 entregas/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /10 de dezembro de 2026, 1 entrega/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /08 de dezembro de 2026, sem entregas/ })).toBeNull();
   });
 
   it('calls onSelectDate when a day with deliveries is clicked', async () => {
@@ -40,13 +40,12 @@ describe('MonthCalendar', () => {
       />,
     );
 
-    await user.click(screen.getByRole('gridcell', { name: /09 de dezembro de 2026, 1 entrega/ }));
+    await user.click(screen.getByRole('button', { name: /09 de dezembro de 2026, 1 entrega/ }));
     expect(onSelectDate).toHaveBeenCalledWith('2026-12-09');
   });
 
   it('does not make days without deliveries actionable', async () => {
     const onSelectDate = vi.fn();
-    const user = userEvent.setup();
     render(
       <MonthCalendar
         dates={['2026-12-09']}
@@ -57,9 +56,7 @@ describe('MonthCalendar', () => {
       />,
     );
 
-    const emptyDay = screen.getByRole('gridcell', { name: /08 de dezembro de 2026, sem entregas/ });
-    expect(emptyDay.tagName.toLowerCase()).toBe('div');
-    await user.click(emptyDay);
+    expect(screen.queryByRole('button', { name: /08 de dezembro de 2026/ })).toBeNull();
     expect(onSelectDate).not.toHaveBeenCalled();
   });
 
@@ -93,11 +90,11 @@ describe('MonthCalendar', () => {
       />,
     );
 
-    const selected = screen.getByRole('gridcell', { name: /09 de dezembro de 2026, 1 entrega/ });
+    const selected = screen.getByRole('button', { name: /09 de dezembro de 2026, 1 entrega/ });
     expect(selected.getAttribute('aria-pressed')).toBe('true');
     expect(selected.className).toContain('month-calendar-cell--selected');
 
-    const today = screen.getByRole('gridcell', { name: /12 de dezembro de 2026, 1 entrega/ });
+    const today = screen.getByRole('button', { name: /12 de dezembro de 2026, 1 entrega/ });
     expect(today.getAttribute('aria-pressed')).toBe('false');
     expect(today.className).toContain('month-calendar-cell--today');
   });
