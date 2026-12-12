@@ -1,5 +1,9 @@
 import type { AppState } from './types';
 
+export type ReceptionStatusTone = 'transit' | 'neutral';
+
+export type ReceptionStatusItem = { message: string; tone: ReceptionStatusTone };
+
 /**
  * Formats pet names for status messages:
  * 1 -> "Rex"; 2 -> "Rex e Mimi"; 3+ -> "Rex, Mimi e Bidu".
@@ -24,7 +28,7 @@ export function getReceptionOperationalStatus(record: AppState['items'][number])
   return 'Pendente';
 }
 
-export function getStatusMessages(state: AppState): string[] {
+export function getReceptionStatusItems(state: AppState): ReceptionStatusItem[] {
   const messages = state.items
     .filter((record) =>
       !(record.pickupStatus === 'coletado' && record.returnStatus === 'entregue'),
@@ -39,8 +43,12 @@ export function getStatusMessages(state: AppState): string[] {
   }
 
   if (messages.length === 0) {
-    return ['Nenhum status ativo no momento.'];
+    return [{ message: 'Nenhum status ativo no momento.', tone: 'neutral' }];
   }
 
-  return messages;
+  return messages.map((message) => ({ message, tone: 'transit' as const }));
+}
+
+export function getStatusMessages(state: AppState): string[] {
+  return getReceptionStatusItems(state).map((item) => item.message);
 }
