@@ -198,6 +198,12 @@ Global button: text `Retornando a loja`, `aria-pressed={returningToStore}`, and 
 - `web/index.html` referencia o manifest e `theme-color`.
 - Ícones devem existir como arquivos PNG reais de 192×192 e 512×512.
 
+## Mobile (app motorista)
+- The mobile driver app consumes the existing endpoints unchanged: `GET /api/records`, `PATCH /api/records/:id`, and `PATCH /api/state`. No mobile-specific endpoint, field, or transition is added.
+- The API base URL is configured through `EXPO_PUBLIC_API_URL` and must end with `/api` (same normalization rule as the frontend).
+- The app refetches `GET /api/records` every **2000 ms**, matching the polling rules above, with background refetch disabled until realtime lands.
+- Client errors are parsed from the existing single envelope into the `ApiError` shape (`code`, `message`, `fields`); the app does not change the envelope. Technical decisions are recorded in [MOBILE.md](/home/bertoldo/projects/personal/petroute/MOBILE.md).
+
 ## Upcoming Functional Contract
 
 ### US-01 — Driver Priority
