@@ -76,8 +76,9 @@ Navigation flow:
 
 The theme follows the system appearance (`userInterfaceStyle: "automatic"`).
 `useColorScheme()` drives the light/dark palettes in
-`src/theme/tokens.ts`; `_layout.tsx` is the single place prepared to receive
-future global providers. TanStack Query is **not** wired yet (card A4).
+`src/theme/tokens.ts`; `_layout.tsx` mounts the global `QueryClientProvider`
+(card A4) around the navigation tree. Data fetching lives in `src/api` and
+`src/hooks`, never in the layout.
 
 ### Deep link paths
 
@@ -138,15 +139,16 @@ mobile/
 ├── __tests__/               # Router integration tests
 ├── app.json                 # Expo app config (name, slug, scheme, plugins)
 ├── src/
-│   ├── api/                 # API client services (card A4)
+│   ├── api/                 # fetch client, ApiError, wire types, records services
 │   ├── components/          # reusable presentation components
 │   ├── config/              # environment resolution (env.ts + tests)
-│   ├── hooks/               # shared application hooks (useAppTheme)
+│   ├── hooks/               # records query options, useRecords/useRecord, useAppTheme
 │   ├── lib/                 # framework-agnostic helpers
-│   ├── query/               # TanStack Query setup (card A4)
+│   ├── query/               # TanStack Query client + defaults (mounted by _layout)
 │   └── theme/               # theme tokens (light/dark palettes)
 └── .env.example             # documented environment reference
 ```
 
-TanStack Query, notifications, location, maps and EAS configuration are added
-by later cards and are intentionally absent here.
+TanStack Query is wired in `app/_layout.tsx`; it polls `GET /api/records`
+every 2000 ms while the app is active. Notifications, location, maps and EAS
+configuration are added by later cards and are intentionally absent here.
