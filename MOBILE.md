@@ -444,6 +444,16 @@ buildWazeUrl(address) = 'https://waze.com/ul?q=' + encodeURIComponent(address.tr
 6. **Polling on mobile.** Confirm 2000 ms polling is acceptable for mobile data/battery until the realtime cards deliver the WebSocket gateway.
 7. **Payment default mismatch.** The Prisma model defaults `paymentStatus` to `indo_para_banho`, while registration requires an explicit `paymentStatus`. Not mobile-blocking, but worth confirming it cannot leak an unexpected default into the driver view.
 
+### PO decisions (2026-12-13)
+
+1. **Node.** Add `mobile/.nvmrc` with `22` in card A2. The root `.nvmrc` stays `20` — do not change it.
+2. **Expo Web CORS.** Native-only validation for this milestone; no server CORS change. Browser testing is optional and, if needed, configuration-only via `CORS_ORIGINS`.
+3. **Android cleartext.** Approved only for the development build profile, applied in A10; production must be HTTPS.
+4. **Auth.** Out of scope for this milestone; must be resolved before store distribution or public exposure — a release blocker, not a mobile-card task.
+5. **Contract vs. wire.** `CONTRATO.md` corrected to the wire shape; backend unchanged.
+6. **2000 ms polling.** Approved until the realtime cards land; revisit at B-series integration.
+7. **Payment default mismatch.** Verified unreachable via the API because registration validation requires an explicit value; no action.
+
 ## 12. Card Mapping (A1–A10)
 
 | Card | Scope | Trello | Depends on |

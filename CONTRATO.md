@@ -64,18 +64,15 @@ type PetRecord = {
   pickupTime: string;       // HH:mm
   observations?: string | null;
   paymentStatus: 'pago' | 'pendente' | 'indo_para_banho';
-  paid: boolean;
+  paid: boolean;            // derived/read-only: paymentStatus === 'pago'
   outstandingAmount: number | null;
-  estimatedDistanceKm: number | null;             // outbound, store → address
-  estimatedDurationMin: number | null;            // ida, minutos
   estimatedRoundTripDistanceKm: number | null;    // round trip, estimated outbound route × 2
   estimatedRoundTripDurationMin: number | null;   // ida + volta, duração estimada × 2
-  estimatedOriginAddress: string | null;          // complete store address
-  estimatedProvider: 'osrm-nominatim' | 'unavailable' | null;
-  completed: boolean;
+  completed: boolean;       // derived/read-only: pickupStatus === 'coletado' && returnStatus === 'entregue'
   createdAt: string;        // ISO 8601
   pickupStatus: PickupStatus;
   returnStatus: ReturnStatus;
+  serviceStatus: 'em_servico' | null;
 };
 
 type AppState = {
@@ -83,6 +80,7 @@ type AppState = {
   returningToStore: boolean;
 };
 ```
+The API derives `paid` and `completed` (read-only) and does not expose the outbound-only estimate fields (`estimatedDistanceKm`, `estimatedDurationMin`, `estimatedOriginAddress`, `estimatedProvider`).
 Registros antigos em disco (sem os campos de status) devem ser migrados na leitura para `pendente`/`pendente`.
 
 ## Persistence
