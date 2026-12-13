@@ -24,6 +24,11 @@ cd mobile
 npm install
 ```
 
+`react-dom` is pinned to `19.3.0` to match Expo SDK 58 / React `19.3.0`.
+Expo Router's web-only transitive packages declare it as a peer, so the native
+app needs the exact SDK-compatible version for a reproducible `npm ci`; it is
+not used by the native screens.
+
 ## Run
 
 ```sh
@@ -43,6 +48,54 @@ npm run mobile:ios      # expo start --ios
 npm run mobile:typecheck
 npm run mobile:test
 ```
+
+## Routes and navigation
+
+Routing is file-based through **Expo Router** (`"main": "expo-router/entry"` and
+the `expo-router` config plugin in `app.json`). The root layout is a single
+native `Stack`; there is no tab bar yet.
+
+| File                     | Title           | Purpose                                             |
+| ------------------------ | --------------- | --------------------------------------------------- |
+| `app/_layout.tsx`        | —               | Root `Stack`, `SafeAreaProvider`, light/dark theme, global-provider slot |
+| `app/index.tsx`          | `Pets do dia`   | Daily pets/stops list placeholder (empty state)     |
+| `app/record/[id].tsx`    | `Detalhe`       | Record detail placeholder that renders the `id` param |
+| `app/settings.tsx`       | `Configurações` | Permissions/settings placeholder                    |
+| `app/+not-found.tsx`     | `Não encontrado`| Unknown-route screen with a link back to home       |
+
+Navigation flow:
+
+- Home → detail via `router.push('/record/exemplo-1')`.
+- Home → settings via `router.push('/settings')`.
+- Detail and settings → back to home. The header back action works whenever
+  there is in-app history; the placeholder screens also expose an explicit
+  "Voltar para Pets do dia" action that falls back to `router.replace('/')`
+  when the screen was opened directly (for example by a deep link).
+- Any unknown path renders `app/+not-found.tsx`, which can `replace` back to
+  `/`.
+
+The theme follows the system appearance (`userInterfaceStyle: "automatic"`).
+`useColorScheme()` drives the light/dark palettes in
+`src/theme/tokens.ts`; `_layout.tsx` is the single place prepared to receive
+future global providers. TanStack Query is **not** wired yet (card A4).
+
+### Deep link paths
+
+The `app.json` `scheme` is `petroute`. Expo Router maps the scheme to the same
+file routes, so the path shape is:
+
+| URL                              | Resolves to                  |
+| -------------------------------- | ---------------------------- |
+| `petroute://`                    | `/` (`app/index.tsx`)        |
+| `petroute://record/<id>`         | `/record/:id` (`app/record/[id].tsx`) |
+| `petroute://settings`            | `/settings` (`app/settings.tsx`) |
+| `petroute://<qualquer-outra>`    | `+not-found`                 |
+
+`<id>` is passed through as the route param and rendered on the detail
+placeholder. Notification handling and push-token registration are out of
+scope for this card. Deep links were validated through the route configuration
+and Router tests; no physical device/emulator was available to tap the links in
+A3.
 
 ## API base URL
 
@@ -75,18 +128,25 @@ listen on the LAN interface. Never hardcode the URL in source.
 
 ```
 mobile/
-├── App.tsx              # minimal placeholder root component
-├── app.json             # Expo app config (name, slug, scheme, identifiers)
+├── app/                     # Expo Router file-based routes
+│   ├── _layout.tsx          # root Stack, SafeAreaProvider, theme
+│   ├── index.tsx            # home / daily list placeholder
+│   ├── record/
+│   │   └── [id].tsx         # record detail placeholder
+│   ├── settings.tsx         # settings/permissions placeholder
+│   └── +not-found.tsx       # unknown route
+├── __tests__/               # Router integration tests
+├── app.json                 # Expo app config (name, slug, scheme, plugins)
 ├── src/
-│   ├── api/             # API client services (card A4)
-│   ├── components/      # reusable presentation components (A5-A7)
-│   ├── config/          # environment resolution (env.ts + tests)
-│   ├── hooks/           # shared application hooks
-│   ├── lib/             # framework-agnostic helpers
-│   ├── query/           # TanStack Query setup (card A4)
-│   └── theme/           # theme tokens
-└── .env.example         # documented environment reference
+│   ├── api/                 # API client services (card A4)
+│   ├── components/          # reusable presentation components
+│   ├── config/              # environment resolution (env.ts + tests)
+│   ├── hooks/               # shared application hooks (useAppTheme)
+│   ├── lib/                 # framework-agnostic helpers
+│   ├── query/               # TanStack Query setup (card A4)
+│   └── theme/               # theme tokens (light/dark palettes)
+└── .env.example             # documented environment reference
 ```
 
-Expo Router, TanStack Query, notifications, location and EAS configuration are
-added by later cards and are intentionally absent here.
+TanStack Query, notifications, location, maps and EAS configuration are added
+by later cards and are intentionally absent here.
