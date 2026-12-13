@@ -1,0 +1,472 @@
+# Mobile Driver App — Discovery and Technical Decisions
+
+> This document is the source for the mobile driver app cards (A2–A4 and beyond). It is based on the current Nest/Prisma implementation and the current web driver screen (`web/`). Keep it synchronized with [CONTRATO.md](/home/bertoldo/projects/personal/petroute/CONTRATO.md) and [PLANO.md](/home/bertoldo/projects/personal/petroute/PLANO.md). This card (A1) is analysis and decisions only; it does not contain application code.
+
+The mobile app **consumes the existing API unchanged**. No new endpoint, field, or transition is introduced here. Anything missing is listed as a gap in [section 10](#10-gaps-for-later-cards-do-not-implement).
+
+## 1. Objective and Scope
+
+The driver currently uses the temporary web/PWA screen at `/motorista`. This milestone replaces that screen with a dedicated React Native + Expo app for a single driver.
+
+In scope:
+- Build a standalone Expo app under `mobile/` (React Native, TypeScript, Expo Router).
+- Reproduce the driver flow against the existing REST API: daily record list, pickup/return status actions, the `Retornando a loja` toggle, Waze deep link, active-trip priority, and completed-record separation.
+- Keep the same 2000 ms polling behavior as the web driver screen until realtime lands.
+- Define the project structure, version pinning, environment configuration, and security stance.
+
+Out of scope (owned by later cards or explicitly excluded):
+- Realtime WebSocket events, push notifications, background GPS, authentication/login.
+- Changing the backend contract.
+- Maps or live tracking. The current model has no coordinates.
+
+## 2. API Inventory (Driver Flow)
+
+All payloads below were verified against `server-nest/src/records/validation.ts`, `server-nest/src/records/records.service.ts`, `server-nest/src/records/records.controller.ts`, and `server-nest/src/common/errors.ts`.
+
+Base URL ends with `/api` (for example `http://localhost:3002/api`). The app calls the endpoints relative to that base.
+
+### 2.1 Wire shape returned by the API
+
+`GET /api/records` and every `PATCH` response serialize `PetRecord` through `RecordsService.serialize()`. The **actual HTTP payload** is:
+
+```ts
+type PickupStatus = 'pendente' | 'a_caminho' | 'coletado';
+type ReturnStatus = 'pendente' | 'a_caminho' | 'entregue';
+type PaymentStatus = 'pago' | 'pendente' | 'indo_para_banho';
+type ServiceStatus = 'em_servico';
+
+type PetRecord = {
+  id: string;
+  tutor: string;
+  address: string;
+  pets: string[];
+  pickupDate: string;        // AAAA-MM-DD
+  pickupTime: string;        // HH:mm
+  observations: string | null;
+  paymentStatus: PaymentStatus;
+  paid: boolean;             // derived: paymentStatus === 'pago'
+  outstandingAmount: number | null;
+  estimatedRoundTripDistanceKm: number | null;
+  estimatedRoundTripDurationMin: number | null;
+  pickupStatus: PickupStatus;
+  returnStatus: ReturnStatus;
+  serviceStatus: ServiceStatus | null;
+  createdAt: string;         // ISO 8601
+  completed: boolean;        // derived: pickupStatus === 'coletado' && returnStatus === 'entregue'
+};
+```
+
+Important, verified divergences from the canonical model in `CONTRATO.md`:
+- The response **does not include** `estimatedDistanceKm`, `estimatedDurationMin`, `estimatedOriginAddress`, or `estimatedProvider`. `serialize()` strips them; the service test asserts `not.toHaveProperty` for each. Only the two round-trip estimate fields are exposed.
+- `paid` and `completed` are **derived** on read and must not be persisted or edited by the app.
+- `serviceStatus` is present and may be `null`.
+
+The mobile TypeScript types (`mobile/src/api/types.ts`, created in A4) must mirror this wire shape, not the Prisma model.
+
+### 2.2 `GET /api/records`
+
+The only polling endpoint. No request body.
+
+`200`:
+```json
+{
+  "items": [
+    {
+      "id": "0b6c6f2e-6f1a-4a2e-9f3c-1d2e3f4a5b6c",
+      "tutor": "Maria",
+      "address": "Rua A, 123",
+      "pets": ["Rex", "Mimi"],
+      "pickupTime": "14:30",
+      "observations": "Cobrir ao sair",
+      "paymentStatus": "pendente",
+      "paid": false,
+      "outstandingAmount": 25,
+      "estimatedRoundTripDistanceKm": null,
+      "estimatedRoundTripDurationMin": null,
+      "pickupStatus": "a_caminho",
+      "returnStatus": "pendente",
+      "serviceStatus": null,
+      "pickupDate": "2026-12-03",
+      "createdAt": "2026-12-03T21:00:00.000Z",
+      "completed": false
+    },
+    {
+      "id": "1c7d5021-3b2c-4c8e-9b71-2a3b4c5d6e7f",
+      "tutor": "João",
+      "address": "Rua B, 45",
+      "pets": ["Bidu"],
+      "pickupTime": "09:00",
+      "observations": null,
+      "paymentStatus": "pago",
+      "paid": true,
+      "outstandingAmount": null,
+      "estimatedRoundTripDistanceKm": null,
+      "estimatedRoundTripDurationMin": null,
+      "pickupStatus": "coletado",
+      "returnStatus": "pendente",
+      "serviceStatus": "em_servico",
+      "pickupDate": "2026-12-03",
+      "createdAt": "2026-12-03T12:00:00.000Z",
+      "completed": false
+    }
+  ],
+  "returningToStore": false
+}
+```
+
+Response validation used by the web client (and to be reused by the app):
+- `items` must be an array and every entry must satisfy the wire shape above.
+- `returningToStore` must be a boolean.
+- `items` order is `createdAt` descending (server `orderBy: { createdAt: 'desc' }`).
+
+HTTP codes: `200` on success. There is no `404`/`422` for this endpoint; failures surface as the error envelope (section 2.5).
+
+### 2.3 `PATCH /api/records/:id`
+
+Applies a pickup and/or return status change. Exactly one or both fields may be sent. Unknown fields are ignored.
+
+Request (examples):
+```json
+{ "pickupStatus": "a_caminho" }
+```
+```json
+{ "returnStatus": "entregue" }
+```
+
+Validation (`validateStatus` in `validation.ts`):
+- Body must be a JSON object; otherwise `400 BAD_REQUEST` (`Corpo da requisição inválido.`).
+- `pickupStatus` ∈ `pendente | a_caminho | coletado`; otherwise field error `Status de retirada inválido.`
+- `returnStatus` ∈ `pendente | a_caminho | entregue`; otherwise field error `Status de devolução inválido.`
+- If neither field is present: `422 VALIDATION_ERROR`, message `Não foi possível atualizar o status.`, with `fields.pickupStatus` **and** `fields.returnStatus` set to `Informe ao menos um status.`
+
+Transition validation (`RecordsService.updateStatus`), forward-only:
+- Pickup: `pendente → a_caminho`, `a_caminho → coletado`. Anything else fails with `fields.pickupStatus = "Transição de status de retirada inválida."`.
+- Return: `pendente → a_caminho`, `a_caminho → entregue`. Anything else fails with `fields.returnStatus = "Transição de status de devolução inválida."`.
+- When `returnStatus` is set to `a_caminho` or `entregue`, the service also clears `serviceStatus` to `null`.
+
+`200`:
+```json
+{ "record": { "...": "PetRecord" } }
+```
+
+`404 NOT_FOUND`:
+```json
+{ "error": { "code": "NOT_FOUND", "message": "Cadastro não encontrado." } }
+```
+
+`422 VALIDATION_ERROR` example (invalid transition):
+```json
+{
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "Não foi possível atualizar o status.",
+    "fields": { "pickupStatus": "Transição de status de retirada inválida." }
+  }
+}
+```
+
+### 2.4 `PATCH /api/state`
+
+Toggles the global `returningToStore` flag.
+
+Request:
+```json
+{ "returningToStore": true }
+```
+
+Validation (`validateState`): body must be an object with a boolean `returningToStore`; otherwise `422 VALIDATION_ERROR`, message `Não foi possível atualizar o status.`, `fields.returningToStore = "Informe verdadeiro ou falso."`.
+
+`200`:
+```json
+{ "returningToStore": true }
+```
+
+Side effect (`RecordsService.setState`): when the value is `false`, every record with `pickupStatus === 'coletado' && returnStatus === 'pendente'` has `serviceStatus` set to `em_servico`. When the value is `true`, no records are changed.
+
+### 2.5 Error envelope and HTTP codes
+
+Single envelope for every error:
+```json
+{
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "Não foi possível atualizar o status.",
+    "fields": { "pickupStatus": "Transição de status de retirada inválida." }
+  }
+}
+```
+
+| HTTP | `code` | `message` | Notes |
+| --- | --- | --- | --- |
+| `400` | `BAD_REQUEST` | `Corpo da requisição inválido.` | Invalid JSON or non-object body. |
+| `422` | `VALIDATION_ERROR` | operation-specific | `fields` is always present. |
+| `404` | `NOT_FOUND` | `Cadastro não encontrado.` | Unknown record id. |
+| `500` | `INTERNAL_ERROR` | `Erro interno do servidor.` | Unexpected server failure. |
+
+The app must parse this envelope into the same `ApiError` shape used by web (`code`, `message`, `fields`) and surface `fields` per control. Do not branch on the HTTP status alone; branch on `error.code` and `error.fields` when available. Network failures (fetch rejection) have no envelope and map to a generic client error.
+
+## 3. Business Rules the App Must Preserve
+
+### 3.1 Allowed transitions
+
+Pickup (forward only): `pendente → a_caminho → coletado`.
+Return (forward only): `pendente → a_caminho → entregue`.
+
+The app only offers the next valid action. Backward movement, skipping a phase, and repeating the current status are rejected by the backend with `422`.
+
+### 3.2 Backend-only validation
+
+The app never decides authoritatively whether a transition is valid. It sends the intended patch and treats `422` as the source of truth, rendering `error.message` and `error.fields` inline. Optimistic UI is allowed but must roll back on error and reconcile when the next poll returns the server state.
+
+### 3.3 `returningToStore` toggle semantics
+
+- Control label is exactly `Retornando a loja`.
+- It is a toggle (`aria-pressed` on web) showing an `Ativo` badge when enabled.
+- On press, send the **inverted** current value to `PATCH /api/state`, with an optimistic update, then reconcile with the polled value.
+- The `false` value is meaningful: it is what triggers `serviceStatus = 'em_servico'` for collected-but-not-returning records (see 3.4).
+
+### 3.4 `serviceStatus: 'em_servico'` operational state
+
+`em_servico` is a reception **operational** state, not a new `PickupStatus` or `ReturnStatus`. It is a separate nullable field.
+
+- It becomes `em_servico` only for records that satisfy `pickupStatus === 'coletado' && returnStatus === 'pendente'` when the driver sets `returningToStore` to `false`.
+- Starting the return (`returnStatus = 'a_caminho'`) or concluding it (`returnStatus = 'entregue'`) clears it to `null`.
+- A pending record, or one still in pickup `a_caminho`, must never show `em_servico`.
+- The app must not independently persist or transform it; it is read from `GET /api/records` and refreshed within one polling interval.
+
+### 3.5 Active-trip priority ordering
+
+Within the selected pickup date, sort records where `pickupStatus === 'a_caminho'` or `returnStatus === 'a_caminho'` first:
+
+1. pickup `a_caminho` (priority 0)
+2. return `a_caminho` (priority 1)
+3. everything else (priority 2)
+
+The sort is stable and only applies inside the chosen date; it must not reorder date tabs or date ordering. The highlight (`Em rota` badge) and the transit tone appear whenever either status is `a_caminho`.
+
+### 3.6 Completed-record separation
+
+A record is completed when `pickupStatus === 'coletado' && returnStatus === 'entregue'` (the server also returns `completed: true`).
+
+- Completed records are separated from active ones (`Concluídas` tab on web), shown read-only, with no status controls.
+- Active records are all records not completed.
+
+### 3.7 pt-BR UI copy that must match the contract
+
+Copy is taken verbatim from `CONTRATO.md`. Do not translate or paraphrase.
+
+Pickup and return controls:
+
+| Phase | Current status | Control |
+| --- | --- | --- |
+| Retirada | `pendente` | button `Retirada: marcar a caminho` → `pickupStatus = a_caminho` |
+| Retirada | `a_caminho` | button `Retirada: marcar coletado` → `pickupStatus = coletado` |
+| Retirada | `coletado` | text `Retirada: coletado` |
+| Devolução | `pendente` | button `Devolução: marcar a caminho` → `returnStatus = a_caminho` |
+| Devolução | `a_caminho` | button `Devolução: marcar entregue` → `returnStatus = entregue` |
+| Devolução | `entregue` | text `Devolução: entregue` |
+
+Global control: `Retornando a loja`, badge `Ativo` when enabled.
+
+Operational status labels on cards (used by `getReceptionOperationalStatus` in `web/src/status.ts`, reused by the driver card):
+
+| Condition | Label |
+| --- | --- |
+| `pickupStatus === 'coletado' && returnStatus === 'entregue'` | `Concluído` |
+| `serviceStatus === 'em_servico' && pickupStatus === 'coletado' && returnStatus === 'pendente'` | `Em serviço` |
+| `returnStatus === 'a_caminho'` | `Devolução: a caminho` |
+| `pickupStatus === 'a_caminho'` | `Retirada: a caminho` |
+| `pickupStatus === 'coletado'` | `Coletado` |
+| otherwise | `Pendente` |
+
+Other exact strings in scope: `Em rota` (active-trip badge), `Atualizando status...` (in-flight button), `Não foi possível atualizar o status.` (action failure), `Abrir no Waze` (deep-link control).
+
+`formatPets` for messages: `['Rex']` → `Rex`; `['Rex','Mimi']` → `Rex e Mimi`; `['Rex','Mimi','Bidu']` → `Rex, Mimi e Bidu`.
+
+## 4. Data Refresh Strategy
+
+Parity with the web driver screen until the realtime card lands:
+
+- Fetch `GET /api/records` immediately on mount, then refetch every **2000 ms**.
+- With TanStack Query (added in A4): `refetchInterval: 2000` and `refetchIntervalInBackground: false`. Background refetch is disabled so the app stops polling when it is not the active app.
+- Preserve the last successful data during transient failures. A failure **after** the first success is silent (keep last data on screen). A failure **on the first load** shows the error/empty state with a retry action.
+- Do not switch to a loading state on every tick.
+- App lifecycle (background/foreground resume, timer reset, refetch on focus) is **out of scope for A1** and is handled in card A9. Until then, A4 only wires the 2000 ms interval with background refetch disabled.
+
+## 5. Project Structure Decision
+
+`mobile/` is a **standalone npm project**:
+- Its own `package.json`, its own lockfile (`mobile/package-lock.json`), and its own `node_modules`.
+- It is **NOT** added to the root `workspaces` array.
+
+Justification:
+- Expo SDK 58 pins React 19.3.0 and React Native 0.88.2, while `web` uses React 18.3.1. npm workspaces hoist shared dependencies to the root `node_modules`; one root React version cannot satisfy both.
+- Metro resolves `node_modules` upward from the app, so a hoisted React 18 / duplicate React copy risks Metro resolution conflicts, "multiple React" runtime errors, and confusing native-module resolution.
+- Adding `mobile` to `workspaces` would change the resolution of existing packages and risks breaking the current `npm install` and `npm run build` for `server-nest` and `web`.
+
+Root convenience scripts (additive, do not change existing scripts):
+```json
+{
+  "scripts": {
+    "mobile": "npm --prefix mobile run start",
+    "mobile:android": "npm --prefix mobile run android",
+    "mobile:ios": "npm --prefix mobile run ios",
+    "mobile:typecheck": "npm --prefix mobile run typecheck",
+    "mobile:test": "npm --prefix mobile run test"
+  }
+}
+```
+Installing mobile dependencies is explicit (`cd mobile && npm install`) because the project has its own lockfile and is outside the root workspace graph. Document this in `mobile/README.md` in A2.
+
+Known tech debt:
+- `mobile/src/api/types.ts` mirrors `web/src/types.ts` (and the wire `PetRecord`). This duplication is accepted for A1–A7 to keep the two projects independent.
+- Future option: extract a shared `packages/contracts` package (types + the `ApiError` envelope parser). This requires TypeScript project references and Metro monorepo configuration, so it is deferred until the mobile API surface stabilizes.
+
+## 6. Expo / React Native Version Decision
+
+Verified against the npm registry on 2026-12-13 (not from memory):
+
+```
+$ npm view expo version
+58.1.3
+
+$ npm view expo dist-tags
+{
+  ...,
+  "sdk-57": "57.0.34",
+  "sdk-58": "58.1.3",
+  "next": "59.0.1",
+  "latest": "58.1.3"
+}
+
+$ npm view expo-template-blank-typescript@58.0.39 dependencies
+{
+  "expo": "~58.1.3",
+  "react": "19.3.0",
+  "react-native": "0.88.2",
+  "expo-status-bar": "~58.0.6"
+}
+
+$ npm view expo@58.1.3 engines
+{ "node": "^22.13.0 || ^24.3.0 || ^26.0.0 || >=27.0.0" }
+```
+
+Decision — pin to the latest stable Expo SDK 58:
+
+| Package | Version |
+| --- | --- |
+| `expo` | `~58.1.3` (SDK 58) |
+| `react-native` | `0.88.2` |
+| `react` | `19.3.0` |
+| `react-dom` | `19.3.0` (only if Expo Web is enabled) |
+| `react-native-web` | `~0.21.4` (only if Expo Web is enabled) |
+
+Reasoning:
+- `latest` dist-tag is SDK 58; SDK 59 is only `next`/canary, so it is not stable.
+- The exact RN/React versions come from the official SDK 58 template, which pins versions proven compatible with SDK 58 native modules.
+- Native modules must be installed with `npx expo install` so versions stay aligned with the SDK; run `npx expo install --check` before upgrades.
+
+Node requirement and conflict: SDK 58 requires Node `^22.13.0 || ^24.3.0 || ^26.0.0 || >=27.0.0`. The environment used to verify ran Node `v22.23.2` (satisfies the requirement), but the repository `.nvmrc` is `20`. Plan: add `mobile/.nvmrc` with `22` (A2) and ask the PO whether to align the root `.nvmrc` (see section 11).
+
+## 7. Environment Configuration
+
+- Single variable: `EXPO_PUBLIC_API_URL`. It **must end with `/api`**. Normalize like the web client does: strip trailing slashes and append `/api` if missing.
+- `mobile/.env` is gitignored by the existing root rule (`.env` with no leading slash matches `.env` at any depth). Commit `mobile/.env.example` with the keys and platform guidance.
+- Expo inlines only `EXPO_PUBLIC_*` variables into the bundle at build time. They are **not secrets**; never put tokens or credentials there.
+
+Platform defaults (verified against Expo/React Native networking behavior):
+
+| Target | `EXPO_PUBLIC_API_URL` |
+| --- | --- |
+| Android emulator | `http://10.0.2.2:3002/api` |
+| iOS simulator / web | `http://localhost:3002/api` |
+| Physical device | `http://<LAN-IP>:3002/api` (must be set manually) |
+
+Notes:
+- `10.0.2.2` is the Android emulator alias for the host machine's loopback. `localhost` does not reach the host from the emulator.
+- A physical device must use the developer machine's LAN IP (same Wi-Fi) and the API must listen on `0.0.0.0`/the LAN interface.
+- The driver app talks directly to Nest on `:3002` (no Vite proxy). Never hardcode the URL in source; read it from `EXPO_PUBLIC_API_URL` with a platform-based fallback.
+
+### 7.1 Android cleartext HTTP (known risk)
+
+Android 9+ blocks cleartext `http://` traffic by default.
+- **Expo Go** ships a manifest that allows cleartext, so `http://<host>:3002/api` works during early development.
+- A **custom dev build / standalone build** blocks cleartext unless configured. Production must use HTTPS.
+
+Proposed mitigation (apply when builds are configured, card A10): enable cleartext only for the development profile via `expo-build-properties` (`android.usesCleartextTraffic: true`) or a scoped Android network-security config; keep it off for production. Recorded here as a risk, not implemented in A1.
+
+### 7.2 CORS note
+
+- Native React Native requests send no browser `Origin`. Nest's `corsOriginCallback` allows requests with no `Origin`, so native calls work without CORS configuration.
+- **Expo Web** runs on a dev port (default `8081`) and sends `Origin: http://localhost:8081`, which is not in the default allow-list (`localhost:5173` / `127.0.0.1:5173`). To test in a browser, add that origin via `CORS_ORIGINS`/`CORS_ORIGIN` on the server (configuration only, no contract change). Native targets are unaffected.
+
+## 8. Authentication Stance
+
+- No login in this milestone. Single driver, same trust model as the current web driver screen.
+- Security limits of the current API, which the app inherits:
+  - The API is unauthenticated: anyone who can reach the base URL can read all records and mutate statuses/state.
+  - CORS is not authentication; it only constrains browsers and is ignored by native clients.
+  - No rate limiting, no per-driver identity, and no audit of who changed a status.
+- Before any public exposure (internet-facing), these must change: authentication (bearer token or device credential), authorization scoped to the driver, HTTPS-only transport, rate limiting, and an audit trail. This is a future, cross-cutting security story and must not be improvised in the mobile cards.
+
+## 9. Waze Deep-Link Strategy
+
+The web contract builds `https://waze.com/ul?q=<encoded address>`. The app reuses the exact URL:
+
+```ts
+buildWazeUrl(address) = 'https://waze.com/ul?q=' + encodeURIComponent(address.trim())
+```
+
+- Open with `Linking.openURL(url)` after `Linking.canOpenURL(url)`.
+- Platform fallbacks:
+  - Android: the `https://waze.com/ul` link opens the Waze app when installed and falls back to the browser otherwise. A `waze://?q=<address>` scheme can be tried first if stronger app targeting is needed.
+  - iOS: the `https` link opens Waze when installed, otherwise the browser/App Store.
+- There are **no GPS coordinates** in the current model, so the link is address-only (no `ll=`/`navigate` coordinates).
+- Store fallback behavior (App Store / Play Store prompts when Waze is missing) is decided in card A8, not here.
+- Button copy: `Abrir no Waze`.
+
+## 10. Gaps for Later Cards (do not implement here)
+
+- **Push token / device registration endpoint**: does not exist. Notification cards will need a backend endpoint to register and manage Expo push tokens before the app can receive pushes.
+- **WebSocket gateway / event contract**: does not exist. Realtime cards own the Nest gateway and event schema; until then the app polls at 2000 ms.
+- **Background location / GPS**: not implemented and not modeled. There are no coordinates, no route, and no location permissions yet. A9 only prepares lifecycle/connectivity, not tracking.
+- **No service worker equivalent**: native apps have no PWA service worker, so the offline shell caching from `web/public/sw.js` does not translate. Offline behavior is limited to the last fetched state held in memory/query cache.
+- **No auth/session endpoint**: consistent with section 8; required before public exposure.
+- **"Pet ready for return" signal**: only the manual `Retornando a loja` toggle exists; there is no per-pet "ready for return" endpoint/event yet.
+
+## 11. Risks and Open Questions for the PO
+
+1. **Node version conflict.** Expo SDK 58 requires Node `^22.13.0+`, but the repository `.nvmrc` is `20`. Add `mobile/.nvmrc` = `22`, and decide whether to bump the root `.nvmrc` (Nest 11 and Vite 6 both run on Node 22).
+2. **Expo Web CORS.** To run the app in a browser, `http://localhost:8081` must be added to the server's allowed origins via `CORS_ORIGINS`. Confirm whether browser testing is required or native-only is acceptable.
+3. **Android cleartext HTTP in dev builds.** Approve enabling cleartext for the development build profile only (A10). Production must be HTTPS.
+4. **Unauthenticated API exposure.** Confirm the timeline and scope for adding authentication before the API becomes internet-facing.
+5. **Contract vs. wire divergence.** `CONTRATO.md`'s canonical model lists `estimatedDistanceKm`, `estimatedDurationMin`, `estimatedOriginAddress`, and `estimatedProvider`, but the API strips them. Should `CONTRATO.md` be corrected, or should the backend return them? The app will use the actual wire shape either way.
+6. **Polling on mobile.** Confirm 2000 ms polling is acceptable for mobile data/battery until the realtime cards deliver the WebSocket gateway.
+7. **Payment default mismatch.** The Prisma model defaults `paymentStatus` to `indo_para_banho`, while registration requires an explicit `paymentStatus`. Not mobile-blocking, but worth confirming it cannot leak an unexpected default into the driver view.
+
+### PO decisions (2026-12-13)
+
+1. **Node.** Add `mobile/.nvmrc` with `22` in card A2. The root `.nvmrc` stays `20` — do not change it.
+2. **Expo Web CORS.** Native-only validation for this milestone; no server CORS change. Browser testing is optional and, if needed, configuration-only via `CORS_ORIGINS`.
+3. **Android cleartext.** Approved only for the development build profile, applied in A10; production must be HTTPS.
+4. **Auth.** Out of scope for this milestone; must be resolved before store distribution or public exposure — a release blocker, not a mobile-card task.
+5. **Contract vs. wire.** `CONTRATO.md` corrected to the wire shape; backend unchanged.
+6. **2000 ms polling.** Approved until the realtime cards land; revisit at B-series integration.
+7. **Payment default mismatch.** Verified unreachable via the API because registration validation requires an explicit value; no action.
+
+## 12. Card Mapping (A1–A10)
+
+| Card | Scope | Trello | Depends on |
+| --- | --- | --- | --- |
+| A1 | Discovery: API contracts, driver requirements, technical decisions (this document) | https://trello.com/c/T3z3cJ3G | — |
+| A2 | Initialize React Native + Expo (TypeScript) project in `mobile/` | https://trello.com/c/CECZsl4s | A1 |
+| A3 | Configure Expo Router and base navigation | https://trello.com/c/87bik28K | A2 |
+| A4 | API client + TanStack Query integration (2000 ms polling, `ApiError`) | https://trello.com/c/4aI7lCVL | A1, A2 |
+| A5 | Daily pet/stop list with operational states | https://trello.com/c/zXpnqbnm | A3, A4 |
+| A6 | Pet/stop detail screen and operational info | https://trello.com/c/sE2Pkk8U | A3, A4 |
+| A7 | Preserve pickup/return flow and `Retornando a loja` toggle | https://trello.com/c/H2PtMo3l | A4, A5, A6 |
+| A8 | Waze deep links (Android/iOS) | https://trello.com/c/sw2XaVhR | A5, A6 |
+| A9 | Lifecycle, connectivity, and background-GPS preparation | https://trello.com/c/78DBgwES | A4 |
+| A10 | Expo Development Builds, EAS, and Android/iOS profiles | https://trello.com/c/vK1BQ8XL | A2, A9 |
+
+A1 unblocks A2–A6 directly, as stated on its card. Realtime (B-series), notifications, and the "pet ready for return" workstreams are separate lanes and are not part of A1–A10.

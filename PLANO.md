@@ -24,6 +24,7 @@ Implement the operational reception → pickup → return flow, including status
 
 ## Current Architecture
 - Monorepo npm with workspaces `server-nest` and `web`.
+- `mobile/` is a standalone Expo (React Native + TypeScript) project for the driver app: its own `package.json`, lockfile, and `node_modules`, intentionally outside the root `workspaces` (Expo needs React 19 while `web` uses React 18). See [MOBILE.md](/home/bertoldo/projects/personal/petroute/MOBILE.md).
 - Nest 11 backend on local port `3002` (or `PORT`/`NEST_PORT`).
 - React 18 + Vite frontend on port `5173` during development.
 - PostgreSQL accessed through Prisma 7.
@@ -93,5 +94,6 @@ Authentication, record deletion, per-pet status, SSE/WebSocket, push notificatio
 
 ## Notes
 - Driver web screen is temporary; the driver will become a dedicated mobile app in the future.
+- The driver app is being built as a standalone Expo project under `mobile/`, outside the npm workspaces, to avoid React 18 (web) vs React 19 (Expo) resolution conflicts; decisions are tracked in [MOBILE.md](/home/bertoldo/projects/personal/petroute/MOBILE.md).
 - Future login/roles will replace manual reception/driver selection.
 - When implementing a Trello card, keep `CONTRATO.md` and this file aligned with delivered behavior only.
