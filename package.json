@@ -10,7 +10,12 @@
     "dev": "concurrently -n api,web -c blue,green \"npm run dev -w server-nest\" \"npm run dev -w web\"",
     "build": "npm run build -w server-nest && npm run build -w web",
     "typecheck": "npm run typecheck -w server-nest && npm run typecheck -w web",
-    "start:api": "npm run start -w server-nest"
+    "start:api": "npm run start -w server-nest",
+    "mobile": "npm --prefix mobile run start",
+    "mobile:android": "npm --prefix mobile run android",
+    "mobile:ios": "npm --prefix mobile run ios",
+    "mobile:typecheck": "npm --prefix mobile run typecheck",
+    "mobile:test": "npm --prefix mobile run test"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"
