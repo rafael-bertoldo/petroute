@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import NetInfo from '@react-native-community/netinfo';
 import {
   act,
   cleanup,
@@ -10,6 +11,15 @@ import {
 
 import HomeScreen from '../app/index';
 import type { AppState, PetRecord } from '../src/api/types';
+
+type ControllableNetInfo = {
+  __setState: (state: {
+    isConnected?: boolean | null;
+    isInternetReachable?: boolean | null;
+  }) => void;
+};
+
+const netInfoMock = NetInfo as unknown as ControllableNetInfo;
 
 const mockPush = jest.fn();
 
@@ -341,6 +351,42 @@ describe('daily list screen', () => {
     expect(mockPush).toHaveBeenCalledWith(
       '/record/id%20com%20espa%C3%A7o%2F1',
     );
+  });
+
+  it('shows a non-blocking offline banner over cached data and hides it online', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(makeState([makeRecord()])));
+
+    await renderHome();
+
+    expect(await screen.findByText('Rex · Mimi')).toBeOnTheScreen();
+    expect(screen.queryByTestId('offline-banner')).toBeNull();
+
+    await act(async () => {
+      netInfoMock.__setState({
+        isConnected: false,
+        isInternetReachable: false,
+      });
+    });
+
+    expect(screen.getByTestId('offline-banner')).toBeOnTheScreen();
+    expect(
+      screen.getByText('Sem conexão. Tentando reconectar...'),
+    ).toBeOnTheScreen();
+    // Cached data stays readable while offline; no full-screen error.
+    expect(screen.getByText('Rex · Mimi')).toBeOnTheScreen();
+    expect(
+      screen.queryByText('Não foi possível carregar os cadastros.'),
+    ).toBeNull();
+
+    await act(async () => {
+      netInfoMock.__setState({
+        isConnected: true,
+        isInternetReachable: true,
+      });
+    });
+
+    expect(screen.queryByTestId('offline-banner')).toBeNull();
+    expect(screen.getByText('Rex · Mimi')).toBeOnTheScreen();
   });
 });
 

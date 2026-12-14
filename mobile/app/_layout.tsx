@@ -9,9 +9,19 @@ import {
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { useAppLifecycle } from '../src/hooks/useAppLifecycle';
 import { useAppTheme } from '../src/hooks/useAppTheme';
 import { queryClient } from '../src/query/queryClient';
 import type { AppTheme } from '../src/theme/tokens';
+
+/**
+ * Must live inside `QueryClientProvider`: it wires online/focus managers and
+ * refetches the records query when the app returns to the foreground.
+ */
+function AppLifecycle() {
+  useAppLifecycle();
+  return null;
+}
 
 function buildNavigationTheme(base: Theme, appTheme: AppTheme): Theme {
   return {
@@ -35,6 +45,7 @@ export default function RootLayout() {
 
   return (
     <QueryClientProvider client={queryClient}>
+      <AppLifecycle />
       <SafeAreaProvider>
         <ThemeProvider value={navigationTheme}>
           <StatusBar style={isDark ? 'light' : 'dark'} />

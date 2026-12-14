@@ -429,7 +429,7 @@ buildWazeUrl(address) = 'https://waze.com/ul?q=' + encodeURIComponent(address.tr
 
 - **Push token / device registration endpoint**: does not exist. Notification cards will need a backend endpoint to register and manage Expo push tokens before the app can receive pushes.
 - **WebSocket gateway / event contract**: does not exist. Realtime cards own the Nest gateway and event schema; until then the app polls at 2000 ms.
-- **Background location / GPS**: not implemented and not modeled. There are no coordinates, no route, and no location permissions yet. A9 only prepares lifecycle/connectivity, not tracking.
+- **Background location / GPS**: not implemented and not modeled. There are no coordinates, no route, and no location permissions yet. A9 only prepares lifecycle/connectivity, not tracking (see section 18).
 - **No service worker equivalent**: native apps have no PWA service worker, so the offline shell caching from `web/public/sw.js` does not translate. Offline behavior is limited to the last fetched state held in memory/query cache.
 - **No auth/session endpoint**: consistent with section 8; required before public exposure.
 - **"Pet ready for return" signal**: only the manual `Retornando a loja` toggle exists; there is no per-pet "ready for return" endpoint/event yet.
@@ -475,7 +475,7 @@ A1 unblocks A2–A6 directly, as stated on its card. Realtime (B-series), notifi
 
 Implemented under `mobile/src/api/`, `mobile/src/query/` and `mobile/src/hooks/`. It consumes the contract from sections 2–4 unchanged; no endpoint or field was added.
 
-- **Query client** (`src/query/queryClient.ts`): a single `QueryClient` mounted by `app/_layout.tsx` through `QueryClientProvider`. Defaults are `retry: 2`, `refetchOnReconnect: true`, `refetchOnWindowFocus: false` and `staleTime: 1000`. Background refetch is intentionally **per query** (`refetchInterval`/`refetchIntervalInBackground`): only the driver list opts into polling and it must stop when the app is inactive; future realtime queries can tune it without changing global defaults.
+- **Query client** (`src/query/queryClient.ts`): a single `QueryClient` mounted by `app/_layout.tsx` through `QueryClientProvider`. Defaults are `retry: 2`, `refetchOnReconnect: true`, `refetchOnWindowFocus: false` and `staleTime: 1000`. Background refetch is intentionally **per query** (`refetchInterval`/`refetchIntervalInBackground`): only the driver list opts into polling and it must stop when the app is inactive; future realtime queries can tune it without changing global defaults. Card A9 binds `onlineManager` to NetInfo and `focusManager` to `AppState`, and adds one explicit foreground refetch (section 18).
 - **HTTP client** (`src/api/client.ts`): a `request(path, options)` helper over `fetch` that prefixes `API_BASE_URL`, serializes/parses JSON, sets `Content-Type: application/json` when there is a body, and enforces a **10 000 ms** per-request timeout via `AbortController`. Fetch rejections, aborts and timeouts become `ApiError` with `isNetworkError: true`. `fetchImpl`/`signal` are overridable for tests. No auth header yet; `buildHeaders` is the single extension point.
 - **`ApiError`** (`src/api/errors.ts`): `code`, `message`, `fields` (typed per-field messages) and `isNetworkError`. Non-OK responses are parsed from the `{ error: { code, message, fields } }` envelope exactly like `web/src/api.ts`; malformed/missing envelopes fall back to `INTERNAL_ERROR` + the operation message. Branch on `code`/`fields`, never on the raw HTTP status alone.
 - **Services** (`src/api/records.ts`): `getState(signal?)`, `updateRecordStatus(id, patch)` and `setReturningToStore(value)`. `GET /records` validates every item through `isPetRecord` and requires a boolean `returningToStore`; `PATCH /records/:id` sends only the provided status fields and encodes the id; `PATCH /state` requires a boolean response. Create/details/delete are reception-only and not implemented, and the same pt-BR fallback messages as web are used (`Não foi possível carregar os cadastros.`, `Não foi possível atualizar o status.`).
@@ -729,3 +729,86 @@ The record model has no coordinates, so both URLs are address-only (`q=`), with 
 ### 17.5 Validation scope
 
 Unit tests (`src/lib/waze.test.ts`: URL building/trim/encoding, deep-link success, web fallback, sync throw fallback, total failure, blank address) and detail-screen tests (`__tests__/recordDetailScreen.test.tsx`: action renders with the address, deep link is opened, web URL is used when the deep link rejects, inline error on total failure, action hidden for empty/whitespace addresses) run in Node/Jest with an injected opener. Actual opening of Waze on an Android or iOS device/simulator is **not verified in this environment**; it requires a development build or a device with Waze installed.
+
+## 18. Lifecycle, connectivity and GPS preparation (card A9)
+
+Card A9 handles app lifecycle and connectivity only. It adds **one runtime dependency** (`@react-native-community/netinfo`) and **no** location capability: no `expo-location`, no `expo-task-manager`, no permission prompt, no background task and no coordinates. The existing 2000 ms poll remains the only data-refresh loop.
+
+### 18.1 Connectivity and `onlineManager`
+
+React Native has no browser `online`/`offline` events, so TanStack Query cannot know when to resume paused/failed refetches on its own. `@react-native-community/netinfo` is the Expo-supported way to observe device connectivity; it is installed through `npx expo install` so the version stays aligned with Expo SDK 58 (currently `12.0.1`). It is the only runtime dependency added by this card and it does not change the API contract.
+
+`mobile/src/query/onlineManager.ts` is the single binding point:
+
+| Export | Purpose |
+| --- | --- |
+| `isOnline(state)` | Pure rule: online only when `isConnected === true && isInternetReachable !== false`. `isInternetReachable: null` (unknown) is treated as online to avoid a false banner at startup. |
+| `setupOnlineManager(netInfo?, manager?)` | Subscribes `netInfo.addEventListener` and calls `onlineManager.setOnline(isOnline(state))`; returns the unsubscribe function. Dependencies are injectable for tests. |
+
+`useAppLifecycle` (`mobile/src/hooks/useAppLifecycle.ts`) calls `setupOnlineManager()` once from the root layout (`app/_layout.tsx`, inside `QueryClientProvider`). With `onlineManager` correct, the existing `refetchOnReconnect: true` default now works: queries paused or failed while offline refetch automatically when connectivity returns, without adding a second timer.
+
+The offline **banner** is a separate, UI-only mirror (`mobile/src/hooks/useIsOnline.ts` + `mobile/src/components/OfflineBanner.tsx`):
+
+- Copy: `Sem conexão. Tentando reconectar...`.
+- It renders inline at the top of the daily list and the record detail, is `accessibilityRole="alert"` + `accessibilityLiveRegion="polite"`, and disappears when connectivity returns.
+- It never blocks cached data: the list/detail keep rendering the last query cache and remain interactive. It is **not** a full-screen error, and an offline background refetch does not replace cached data.
+- A first load with no cache offline still uses the existing first-load error/retry state; the banner appears above it in the same screen.
+
+### 18.2 AppState, `focusManager` and foreground refetch
+
+`mobile/src/query/focusManager.ts` owns two small, injectable functions:
+
+| Export | Behavior |
+| --- | --- |
+| `setupFocusManager(appState?, manager?)` | Mirrors `AppState` into TanStack Query `focusManager`: initial `currentState === 'active'` and every `change` event set focused (`active`) or unfocused. |
+| `setupForegroundRefetch(queryClient, appState?)` | On a `background`/`inactive` → `active` transition only, calls `queryClient.invalidateQueries({ queryKey: recordsQueryKey, refetchType: 'active' })`. |
+
+`useAppLifecycle` mounts both once in the root layout and unsubscribes on teardown. Notes:
+
+- The global default stays `refetchOnWindowFocus: false` (section 13). The foreground refresh is therefore explicit and happens exactly once per resume, instead of relying on the focus flag.
+- `refetchType: 'active'` refetches only the mounted list/detail query; an inactive query simply stays stale and refetches on its next mount.
+- The foreground refresh respects the existing query options (`staleTime`, `retry`, 2000 ms `refetchInterval`). It does **not** create a second polling loop or change the interval.
+- The existing `refetchIntervalInBackground: false` is unchanged: the poll still stops while the app is not active, and the foreground listener provides the immediate catch-up on resume.
+
+### 18.3 Resume state: intentionally in-memory only
+
+Card A9 deliberately does **not** add AsyncStorage, MMKV, a persisted Query cache or any offline write queue. Data survives background/foreground and short connectivity loss through the in-memory TanStack Query cache in the current process; after a cold start the app fetches again. This keeps scope and risk small:
+
+- no cache versioning/migration and no hydration race;
+- no stale persisted records shown as if they were current;
+- no new storage permission or dependency.
+
+If a future card needs offline reads after a cold start or queued mutations, it must introduce persistence explicitly (cache buster, hydration state, staleness policy) and update this document.
+
+### 18.4 Future GPS / background tracking integration point
+
+No tracking is active now. When a future card adds it, the intended shape is:
+
+1. A dedicated `mobile/src/services/location.ts` (device capability boundary) that owns `expo-location` calls, permission checks and position formatting. Screens and hooks never call `expo-location` directly.
+2. A background task registered with `expo-task-manager` at module scope (a task definition must be importable before the app component tree mounts), named consistently (for example `petroute-location-task`). The task receives locations and forwards them to the backend/queue; it must not import React components or navigation.
+3. `useAppLifecycle` is the natural place to start/stop foreground watchers and to decide whether the background task should be registered/enabled, because it already owns `AppState` and connectivity. A future `useLocationTracking` hook would call the service and be mounted by the screens that need it.
+4. The connectivity state from `onlineManager`/`useIsOnline` can gate uploads: buffer locally while offline, upload on reconnect. That buffering does **not** exist in A9.
+
+### 18.5 Future native configuration (NOT enabled now)
+
+Nothing below is configured in `app.json` in A9. They are documented so the future card has an explicit checklist. `app.json` currently has no location plugin, no permission entry and no background mode; the app does not request location permission at runtime.
+
+| Platform | Future requirement | Why |
+| --- | --- | --- |
+| Android | `ACCESS_FINE_LOCATION` | Precise foreground tracking. |
+| Android | `ACCESS_COARSE_LOCATION` | Approximate location; required alongside fine location on modern Android. |
+| Android | `ACCESS_BACKGROUND_LOCATION` (optional) | Only if tracking must continue while the app is backgrounded/closed. Google Play requires a separate declaration and review; do not add until the product actually needs it. Also plan the Android 12+ background-location rationale flow. |
+| Android | `expo-location` config plugin + `expo-task-manager` | Permission declarations and background task registration in the native manifest. |
+| iOS | `NSLocationWhenInUseUsageDescription` | Foreground location while the driver uses the app. |
+| iOS | `NSLocationAlwaysAndWhenInUseUsageDescription` (optional) | Only if background tracking is ever required. |
+| iOS | `UIBackgroundModes: ["location"]` (optional) | Only alongside always-on location; triggers App Store review scrutiny. |
+
+Background location remains **NOT enabled**. Development builds/EAS configuration (A10) must not add these permissions until a card explicitly implements tracking and the PO approves the store-review implications.
+
+### 18.6 Tests and validation
+
+- `src/query/onlineManager.test.ts`: connectivity rule (`connected + reachable`, unknown reachability, explicit failure, disconnected) and listener → `setOnline` wiring.
+- `src/query/focusManager.test.ts`: initial focus, `active`/`inactive`/`background` transitions, foreground-only refetch (no duplicate refetch while already active), repeated resumes, and cleanup.
+- `src/hooks/useIsOnline.test.tsx`: hook reacts to NetInfo state changes.
+- `__tests__/dailyListScreen.test.tsx` and `__tests__/recordDetailScreen.test.tsx`: offline banner appears while cached data stays visible and disappears when online.
+- No GPS/background-task behavior is tested because none is implemented in this card.
