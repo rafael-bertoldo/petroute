@@ -12,7 +12,9 @@ import { STATUS_ERROR_MESSAGE } from '../../src/api/records';
 import type { PetRecord, RecordStatusPatch } from '../../src/api/types';
 import { ActionButton } from '../../src/components/ActionButton';
 import { NavButton } from '../../src/components/NavButton';
+import { OfflineBanner } from '../../src/components/OfflineBanner';
 import { useAppTheme } from '../../src/hooks/useAppTheme';
+import { useIsOnline } from '../../src/hooks/useIsOnline';
 import { useRecord } from '../../src/hooks/useRecord';
 import { useRecordStatusMutation } from '../../src/hooks/useRecordStatusMutation';
 import { useRecords } from '../../src/hooks/useRecords';
@@ -48,6 +50,7 @@ import {
 export default function RecordDetailScreen() {
   const theme = useAppTheme();
   const router = useRouter();
+  const online = useIsOnline();
   const params = useLocalSearchParams<{ id?: string | string[] }>();
   const rawId = Array.isArray(params.id) ? params.id[0] : params.id;
   const recordId = typeof rawId === 'string' ? rawId : '';
@@ -101,6 +104,7 @@ export default function RecordDetailScreen() {
   return (
     <View style={[styles.screen, { backgroundColor: theme.colors.background }]}>
       <Stack.Screen options={{ title }} />
+      <OfflineBanner visible={!online} />
       {content}
     </View>
   );

@@ -11,9 +11,11 @@ import {
 } from 'react-native';
 
 import { NavButton } from '../src/components/NavButton';
+import { OfflineBanner } from '../src/components/OfflineBanner';
 import { RecordCard } from '../src/components/RecordCard';
 import { ReturningToggle } from '../src/components/ReturningToggle';
 import { useAppTheme } from '../src/hooks/useAppTheme';
+import { useIsOnline } from '../src/hooks/useIsOnline';
 import { useRecords } from '../src/hooks/useRecords';
 import { useReturningToStoreMutation } from '../src/hooks/useReturningToStoreMutation';
 import {
@@ -60,21 +62,30 @@ function useReconciledRecordDate(dates: string[]) {
 
 function StateScreen({
   theme,
+  offline,
   children,
 }: {
   theme: AppTheme;
+  offline: boolean;
   children: ReactNode;
 }) {
   return (
     <View style={[styles.screen, { backgroundColor: theme.colors.background }]}>
+      <OfflineBanner visible={offline} />
       <View style={styles.stateContent}>{children}</View>
     </View>
   );
 }
 
-function LoadingScreen({ theme }: { theme: AppTheme }) {
+function LoadingScreen({
+  theme,
+  offline,
+}: {
+  theme: AppTheme;
+  offline: boolean;
+}) {
   return (
-    <StateScreen theme={theme}>
+    <StateScreen theme={theme} offline={offline}>
       <ActivityIndicator
         testID="records-loading"
         size="large"
@@ -93,6 +104,7 @@ function LoadingScreen({ theme }: { theme: AppTheme }) {
 export default function HomeScreen() {
   const theme = useAppTheme();
   const router = useRouter();
+  const online = useIsOnline();
   const { data, isPending, isError, refetch } = useRecords();
   const returningMutation = useReturningToStoreMutation();
   const [segment, setSegment] = useState<Segment>('active');
@@ -140,14 +152,14 @@ export default function HomeScreen() {
   }, [refetch]);
 
   if (isPending) {
-    return <LoadingScreen theme={theme} />;
+    return <LoadingScreen theme={theme} offline={!online} />;
   }
 
   // A first-load failure has no data to show. Failures after the first success
   // keep the last list on screen and are deliberately silent (MOBILE.md §4).
   if (isError && data === undefined) {
     return (
-      <StateScreen theme={theme}>
+      <StateScreen theme={theme} offline={!online}>
         <View
           style={[
             styles.errorPanel,
@@ -175,12 +187,12 @@ export default function HomeScreen() {
   }
 
   if (data === undefined) {
-    return <LoadingScreen theme={theme} />;
+    return <LoadingScreen theme={theme} offline={!online} />;
   }
 
   if (items.length === 0) {
     return (
-      <StateScreen theme={theme}>
+      <StateScreen theme={theme} offline={!online}>
         <Text
           accessibilityLiveRegion="polite"
           style={[styles.stateText, { color: theme.colors.textMuted }]}
@@ -206,6 +218,7 @@ export default function HomeScreen() {
 
   return (
     <View style={[styles.screen, { backgroundColor: theme.colors.background }]}>
+      <OfflineBanner visible={!online} />
       <ReturningToggle
         returningToStore={returningToStore}
         pending={returningMutation.isPending}

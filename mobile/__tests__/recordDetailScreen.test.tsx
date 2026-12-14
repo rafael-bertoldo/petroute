@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import NetInfo from '@react-native-community/netinfo';
 import {
   act,
   cleanup,
@@ -11,6 +12,15 @@ import { Linking } from 'react-native';
 
 import RecordDetailScreen from '../app/record/[id]';
 import type { AppState, PetRecord } from '../src/api/types';
+
+type ControllableNetInfo = {
+  __setState: (state: {
+    isConnected?: boolean | null;
+    isInternetReachable?: boolean | null;
+  }) => void;
+};
+
+const netInfoMock = NetInfo as unknown as ControllableNetInfo;
 
 const mockBack = jest.fn();
 const mockReplace = jest.fn();
@@ -713,5 +723,40 @@ describe('Waze action', () => {
 
     expect(screen.queryByTestId('waze-action')).toBeNull();
     expect(screen.queryByText('Abrir no Waze')).toBeNull();
+  });
+
+  it('shows the offline banner over cached detail and hides it online', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(makeState([makeRecord()])));
+
+    await renderDetail('rec-1');
+    expect(await screen.findByTestId('record-detail')).toBeOnTheScreen();
+    expect(screen.queryByTestId('offline-banner')).toBeNull();
+
+    await act(async () => {
+      netInfoMock.__setState({
+        isConnected: false,
+        isInternetReachable: false,
+      });
+    });
+
+    expect(screen.getByTestId('offline-banner')).toBeOnTheScreen();
+    expect(
+      screen.getByText('Sem conexão. Tentando reconectar...'),
+    ).toBeOnTheScreen();
+    // Cached record stays readable; no full-screen error is introduced.
+    expect(screen.getByText('Maria')).toBeOnTheScreen();
+    expect(
+      screen.queryByText('Não foi possível carregar o cadastro.'),
+    ).toBeNull();
+
+    await act(async () => {
+      netInfoMock.__setState({
+        isConnected: true,
+        isInternetReachable: true,
+      });
+    });
+
+    expect(screen.queryByTestId('offline-banner')).toBeNull();
+    expect(screen.getByTestId('record-detail')).toBeOnTheScreen();
   });
 });
