@@ -540,3 +540,74 @@ Screen state copy:
 - **Card A7**: pickup/return status actions, optimistic updates, rollback and the `Retornando a loja` toggle. The list only reads the polled state.
 - **Card A8**: the Waze deep link (`Abrir no Waze`).
 - Detail rendering remains on the A6 placeholder route; A5 only navigates to it.
+
+## 15. Record detail (card A6)
+
+Card A6 replaces the placeholder `mobile/app/record/[id].tsx` with a read-only detail screen. It adds no endpoint, query option, mutation or dependency.
+
+### 15.1 Data source
+
+- The screen uses `useRecord(id)` from A4. There is still **no** `GET /api/records/:id`; the record is looked up in the cached `GET /api/records` list, so the detail stays on the same 2000 ms poll.
+- `useRecords()` is called in the same component only to expose that query's `refetch` for the first-load retry. Both hooks share `recordsQueryKey`, so there is a single request and cache.
+- A background refetch failure keeps the cached record on screen: the screen does not add an `isError` check before the record (A4 only reports `error` when there is no data at all).
+
+### 15.2 Structure
+
+`app/record/[id].tsx` is one vertical `ScrollView` with, in order:
+
+1. Status block: `Em rota` badge when `isActiveTrip`, `Status: <label>` from the §3.7 table, and `Retirada coletada · Devolução entregue` when `isCompletedRecord`.
+2. `Pets` as chips (one chip per name); `formatPetNames` supplies the accessibility sentence (`Pets: Rex e Mimi`).
+3. `Tutor`.
+4. `Endereço` with the full, selectable text and no truncation.
+5. `Coleta` with the `Data da coleta` and `Horário da coleta` rows.
+6. `Observações`.
+7. `Pagamento`, plus `Valor pendente` when the status is `pendente` and `outstandingAmount != null`.
+8. Secondary action `Voltar para Pets do dia`.
+
+The stack header title is the pet names joined with ` · ` when the record is found, and `Detalhe` otherwise. The screen sets it locally through `<Stack.Screen options={{ title }} />`; `app/_layout.tsx` titles for other routes are unchanged.
+
+Fields and fallbacks:
+
+| Field | Source | Fallback |
+| --- | --- | --- |
+| Data da coleta | `formatPickupDate(pickupDate)` | `Não informada` |
+| Horário da coleta | `pickupTime` | `Não informado` |
+| Observações | `observations` | `Nenhuma observação` |
+| Endereço / Tutor | `address` / `tutor` | `Não informado` |
+| Pagamento | `paymentStatus`, falling back to `paid` | `Pendente` |
+| Valor pendente | `formatBrl(outstandingAmount)` | hidden when `null` |
+
+### 15.3 States and copy
+
+| State | Condition | Copy |
+| --- | --- | --- |
+| Loading | `useRecord` is loading and the list has no cache yet | `Carregando cadastro...` + `ActivityIndicator` |
+| Error | first-load failure with no cached data | `Não foi possível carregar o cadastro.` + `Tentar novamente` (`refetch`) |
+| Not found | list loaded without the id, or missing/empty `id` param | `Registro não encontrado.` + `Ele pode ter sido removido pela recepção.` + `Voltar para Pets do dia` |
+| Found | the id is present in the cached list | the detail content |
+
+An empty or missing `id` is treated as not-found immediately, even while the list is still loading. The back action calls `router.back()` when `router.canGoBack()`, otherwise `router.replace('/')`, so deep links opened directly still return to `Pets do dia`.
+
+### 15.4 Payment labels and money formatting
+
+`src/lib/payment.ts` owns both rules:
+
+- `resolvePaymentStatus` uses the explicit `paymentStatus` and falls back to `paid ? 'pago' : 'pendente'`, matching the web card.
+- `getPaymentLabel` maps to `Pago` / `Pendente` / `Indo para banho`.
+- `formatBrl(amount)` is a pure formatter implemented **without** `Intl`/`toLocaleString`. Hermes, Android and iOS do not ship the same ICU data, so the output must not depend on the platform: thousands use `.`, decimals use `,`, there are always two decimals, and the result is prefixed with `R$ ` (`R$ 1.234,56`, `R$ 0,00`, `R$ 12,50`).
+
+Unit tests live in `src/lib/payment.test.ts`.
+
+### 15.5 Accessibility
+
+- Section titles use `accessibilityRole="header"`.
+- Labels and values are always rendered as text; color only reinforces the status tone.
+- The retry and back actions are `NavButton`s with a 48 px minimum touch target and pressed opacity feedback.
+- No text is smaller than 13 px.
+
+### 15.6 Intentionally deferred
+
+- **Card A7**: pickup/return status actions and the `Retornando a loja` toggle. The detail screen has no action buttons and no mutations.
+- **Card A8**: the Waze deep link (`Abrir no Waze`).
+- **Reception-only editing**: the driver detail is read-only; address, pets, observations and payment can only be changed by reception on the web.
+
