@@ -1,6 +1,9 @@
 import { act, fireEvent } from '@testing-library/react-native';
 import { renderRouter, screen } from 'expo-router/testing-library';
 
+import type { AppState, PetRecord } from '../src/api/types';
+import { queryClient } from '../src/query/queryClient';
+
 /**
  * Expo Router 58 applies navigation asynchronously. Flush the pending updates
  * inside act() before asserting on the next screen so screen transitions and
@@ -12,30 +15,77 @@ async function pressButton(button: Parameters<typeof fireEvent.press>[0]) {
   });
 }
 
+function makeRecord(): PetRecord {
+  return {
+    id: 'rec-1',
+    tutor: 'Maria',
+    address: 'Rua A, 123',
+    pets: ['Rex', 'Mimi'],
+    pickupDate: '2026-12-03',
+    pickupTime: '14:30',
+    observations: null,
+    paymentStatus: 'pago',
+    paid: true,
+    outstandingAmount: null,
+    estimatedRoundTripDistanceKm: null,
+    estimatedRoundTripDurationMin: null,
+    pickupStatus: 'pendente',
+    returnStatus: 'pendente',
+    serviceStatus: null,
+    createdAt: '2026-12-03T21:00:00.000Z',
+    completed: false,
+  };
+}
+
+function jsonResponse(payload: AppState): Response {
+  return {
+    ok: true,
+    status: 200,
+    json: async () => payload,
+  } as unknown as Response;
+}
+
+const originalFetch = global.fetch;
+const fetchMock = jest.fn();
+
+beforeEach(() => {
+  fetchMock.mockReset();
+  fetchMock.mockResolvedValue(jsonResponse({ items: [], returningToStore: false }));
+  global.fetch = fetchMock as unknown as typeof fetch;
+});
+
+afterEach(() => {
+  queryClient.clear();
+  global.fetch = originalFetch;
+  jest.clearAllMocks();
+});
+
 describe('base navigation', () => {
-  it('renders the home placeholder at the root route', async () => {
+  it('renders the daily list at the root route', async () => {
     await renderRouter('./app', { initialUrl: '/' });
 
     expect(screen).toHavePathname('/');
-    expect(screen.getByText(/Em construção\. A lista de pets/)).toBeOnTheScreen();
     expect(
-      screen.getByRole('button', { name: 'Abrir detalhe de exemplo' }),
+      await screen.findByText(
+        'Nenhum cadastro ainda. Volte à recepção para cadastrar.',
+      ),
     ).toBeOnTheScreen();
   });
 
-  it('navigates from home to the record detail with the route param', async () => {
+  it('navigates from a daily-list card to the record detail', async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse({ items: [makeRecord()], returningToStore: false }),
+    );
     await renderRouter('./app', { initialUrl: '/' });
 
-    await pressButton(screen.getByRole('button', { name: 'Abrir detalhe de exemplo' }));
+    await pressButton(await screen.findByTestId('record-card-rec-1'));
 
-    expect(await screen.findByTestId('record-id')).toHaveTextContent('exemplo-1');
-    expect(screen).toHavePathname('/record/exemplo-1');
+    expect(await screen.findByTestId('record-id')).toHaveTextContent('rec-1');
+    expect(screen).toHavePathname('/record/rec-1');
   });
 
-  it('navigates from home to settings', async () => {
-    await renderRouter('./app', { initialUrl: '/' });
-
-    await pressButton(screen.getByRole('button', { name: 'Abrir configurações' }));
+  it('renders the settings route', async () => {
+    await renderRouter('./app', { initialUrl: '/settings' });
 
     expect(
       await screen.findByText(/Permissões de localização, notificações/),
@@ -44,14 +94,17 @@ describe('base navigation', () => {
   });
 
   it('returns home from the detail screen using the back action', async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse({ items: [makeRecord()], returningToStore: false }),
+    );
     await renderRouter('./app', { initialUrl: '/' });
 
-    await pressButton(screen.getByRole('button', { name: 'Abrir detalhe de exemplo' }));
+    await pressButton(await screen.findByTestId('record-card-rec-1'));
     expect(await screen.findByTestId('record-id')).toBeOnTheScreen();
 
     await pressButton(screen.getByRole('button', { name: 'Voltar para Pets do dia' }));
 
-    expect(await screen.findByText(/Em construção\. A lista de pets/)).toBeOnTheScreen();
+    expect(await screen.findByText('Rex · Mimi')).toBeOnTheScreen();
     expect(screen).toHavePathname('/');
   });
 

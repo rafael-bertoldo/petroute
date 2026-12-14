@@ -482,3 +482,61 @@ Implemented under `mobile/src/api/`, `mobile/src/query/` and `mobile/src/hooks/`
 - **Read hooks** (`src/hooks/`): `recordsQuery.ts` exports `recordsQueryKey = ['records']` and `recordsQueryOptions` (`queryFn: getState`, `refetchInterval: 2000`, `refetchIntervalInBackground: false`, `retry: 2`, `placeholderData: keepPreviousData` so polling never flashes a loading state). `useRecords.ts` is the thin `useQuery` wrapper.
 - **Detail** (`useRecord.ts`): derived from the cached list with a `select`-style lookup and exposes `loading | error | not-found | found`. There is **no** `GET /api/records/:id` endpoint, so the detail screen does not fetch per record and stays on the same poll. For future screens (A5/A6): when `isError` is true but cached `data` exists, it is a background refetch failure and the last successful data must be rendered — the error state is only for a first-load failure with no data.
 - **Mutations are intentionally absent**: `updateRecordStatus`/`setReturningToStore` remain plain services. Card A7 owns mutation hooks, optimistic updates, rollback and error UX.
+
+## 14. Daily list (card A5)
+
+Card A5 replaces the placeholder `mobile/app/index.tsx` with the driver daily list. It consumes `useRecords()` unchanged (`GET /api/records`, 2000 ms polling, `keepPreviousData`) and adds no endpoint, query option, mutation or dependency.
+
+### 14.1 Structure
+
+- `app/index.tsx` is the screen: data states, segment switch, date selector, list rendering and pull-to-refresh.
+- `src/components/RecordCard.tsx` is the read-only card (presentation plus navigation callback).
+- `src/lib/` holds the framework-agnostic rules, each with unit tests:
+  - `petNames.ts` — `formatPetNames`;
+  - `status.ts` — `isCompletedRecord`, `getOperationalStatus` (label + tone);
+  - `driverPriority.ts` — `isActiveTrip`, `sortActiveTripRecords`;
+  - `date.ts` — `getRecordDates`, `reconcileRecordDate`, `formatPickupDate`.
+
+A root `FlatList` renders the visible records (never a `FlatList` inside a vertical `ScrollView`). The date selector is a horizontal `ScrollView` in the list header; the two segments stay fixed above it.
+
+### 14.2 Segments and dates
+
+- Two top segments with counts: `Em andamento` (every record not completed) and `Concluídas` (`pickupStatus === 'coletado' && returnStatus === 'entregue'`, read-only). The default is `Em andamento`.
+- Each segment keeps its own selected pickup date and its own horizontal date row, listing that segment's dates with per-date counts.
+- Date rules mirror `web/src/date.ts` exactly: only `YYYY-MM-DD` values become date chips, they are sorted **ascending**, the default selection is the **earliest** date, and the current selection is preserved while it still exists (otherwise reconciled to the earliest). Labels use `dd/mm/aa`.
+- Active records inside the selected date use `sortActiveTripRecords`: pickup `a_caminho` (priority 0), then return `a_caminho` (priority 1), then the rest. The sort is stable, does not mutate the source list, and never reorders dates or tabs. Concluded records keep server order.
+- Segment counts are totals for the segment; date counts are totals for that date inside the segment.
+
+### 14.3 Card content and copy
+
+Each card shows the pet names joined with ` · `, `Tutor: <nome>`, the address limited to two lines, `Data da coleta` / `Horário da coleta` (falling back to `Não informada` / `Não informado`), the `Em rota` badge when either status is `a_caminho`, and `Status: <label>` using the exact §3.7 label table (`Concluído`, `Em serviço`, `Devolução: a caminho`, `Retirada: a caminho`, `Coletado`, `Pendente`). Cards have no action buttons. Tapping a card navigates to `router.push('/record/' + encodeURIComponent(record.id))`.
+
+Screen state copy:
+
+| State | Copy |
+| --- | --- |
+| First load | `Carregando cadastros...` + `ActivityIndicator` |
+| First-load failure, no cached data | `Não foi possível carregar os cadastros.` + `Tentar novamente` |
+| No records at all | `Nenhum cadastro ainda. Volte à recepção para cadastrar.` |
+| Empty date, active segment | `Nenhum cadastro ativo nesta data.` |
+| Empty date, concluded segment | `Nenhum cadastro concluído nesta data.` |
+
+### 14.4 Refresh and failure behavior
+
+- The list renders from the polled cache; a background refetch never swaps the list for the loading state.
+- A failure **after** the first success keeps the last data on screen and does not show the error state (MOBILE.md §4 and §13).
+- A failure on the **first** load, with no cached data, shows the error copy and the retry action (`refetch`).
+- Pull-to-refresh uses the `FlatList` `refreshing`/`onRefresh` props with local state. It calls `refetch` and keeps the list visible; polling refetches do not toggle the spinner.
+
+### 14.5 Accessibility
+
+- Every interactive control respects the 48 px minimum touch target (`minTouchTarget`).
+- Segments use `accessibilityRole="tab"` with `accessibilityState.selected` and a label containing the count; date chips are buttons with selected state and a `dd/mm/aa` + count label.
+- Cards are `accessibilityRole="button"` with an `accessibilityLabel` combining the formatted pet names, tutor, `Em rota` when applicable and the operational status.
+- Status is always written as text (`Status: ...`); tone color only reinforces it, and the palette comes from `useAppTheme()` (light and dark values added to `theme/tokens.ts`). Pressed feedback is an opacity change. No text is smaller than 13 px.
+
+### 14.6 Intentionally deferred
+
+- **Card A7**: pickup/return status actions, optimistic updates, rollback and the `Retornando a loja` toggle. The list only reads the polled state.
+- **Card A8**: the Waze deep link (`Abrir no Waze`).
+- Detail rendering remains on the A6 placeholder route; A5 only navigates to it.
