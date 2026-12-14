@@ -1,3 +1,4 @@
+import { QueryClientProvider } from '@tanstack/react-query';
 import {
   DarkTheme,
   DefaultTheme,
@@ -9,6 +10,7 @@ import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { useAppTheme } from '../src/hooks/useAppTheme';
+import { queryClient } from '../src/query/queryClient';
 import type { AppTheme } from '../src/theme/tokens';
 
 function buildNavigationTheme(base: Theme, appTheme: AppTheme): Theme {
@@ -32,27 +34,25 @@ export default function RootLayout() {
   const navigationTheme = buildNavigationTheme(isDark ? DarkTheme : DefaultTheme, appTheme);
 
   return (
-    <SafeAreaProvider>
-      {/*
-       * Single mount point for future global providers (for example the
-       * TanStack Query client added in card A4). Do not add data fetching here.
-       */}
-      <ThemeProvider value={navigationTheme}>
-        <StatusBar style={isDark ? 'light' : 'dark'} />
-        <Stack
-          screenOptions={{
-            headerStyle: { backgroundColor: appTheme.colors.surface },
-            headerTintColor: appTheme.colors.primary,
-            headerTitleStyle: { fontSize: 18, fontWeight: '600' },
-            headerShadowVisible: false,
-            contentStyle: { backgroundColor: appTheme.colors.background },
-          }}
-        >
-          <Stack.Screen name="index" options={{ title: 'Pets do dia' }} />
-          <Stack.Screen name="record/[id]" options={{ title: 'Detalhe' }} />
-          <Stack.Screen name="settings" options={{ title: 'Configurações' }} />
-        </Stack>
-      </ThemeProvider>
-    </SafeAreaProvider>
+    <QueryClientProvider client={queryClient}>
+      <SafeAreaProvider>
+        <ThemeProvider value={navigationTheme}>
+          <StatusBar style={isDark ? 'light' : 'dark'} />
+          <Stack
+            screenOptions={{
+              headerStyle: { backgroundColor: appTheme.colors.surface },
+              headerTintColor: appTheme.colors.primary,
+              headerTitleStyle: { fontSize: 18, fontWeight: '600' },
+              headerShadowVisible: false,
+              contentStyle: { backgroundColor: appTheme.colors.background },
+            }}
+          >
+            <Stack.Screen name="index" options={{ title: 'Pets do dia' }} />
+            <Stack.Screen name="record/[id]" options={{ title: 'Detalhe' }} />
+            <Stack.Screen name="settings" options={{ title: 'Configurações' }} />
+          </Stack>
+        </ThemeProvider>
+      </SafeAreaProvider>
+    </QueryClientProvider>
   );
 }
