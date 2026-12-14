@@ -3,6 +3,8 @@ import { getState } from '../api';
 import type { AppState } from '../types';
 
 const POLL_INTERVAL_MS = 2000;
+/** A request pending this long is treated as stuck and replaced on the next tick. */
+const REQUEST_TIMEOUT_MS = 10000;
 
 type UseAppStateResult = {
   state: AppState | null;
@@ -35,6 +37,7 @@ export function useAppState({ enabled = true }: UseAppStateOptions = {}): UseApp
   const hasLoadedRef = useRef(false);
   const requestSequenceRef = useRef(0);
   const activeControllerRef = useRef<AbortController | null>(null);
+  const activeStartedAtRef = useRef(0);
 
   const load = useCallback(async (): Promise<void> => {
     activeControllerRef.current?.abort();
@@ -42,6 +45,7 @@ export function useAppState({ enabled = true }: UseAppStateOptions = {}): UseApp
     const sequence = ++requestSequenceRef.current;
     const controller = new AbortController();
     activeControllerRef.current = controller;
+    activeStartedAtRef.current = Date.now();
 
     try {
       const next = await getState(controller.signal);
@@ -78,6 +82,9 @@ export function useAppState({ enabled = true }: UseAppStateOptions = {}): UseApp
     void load();
 
     const intervalId = window.setInterval(() => {
+      // Let a slow response finish instead of aborting it on every tick.
+      const pendingFor = Date.now() - activeStartedAtRef.current;
+      if (activeControllerRef.current !== null && pendingFor < REQUEST_TIMEOUT_MS) return;
       void load();
     }, POLL_INTERVAL_MS);
 
