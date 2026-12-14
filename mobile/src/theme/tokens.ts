@@ -2,8 +2,9 @@
  * Color and layout tokens for the driver app.
  *
  * The palette is derived from the existing PetRoute brand (`#1b4965`) and is
- * intentionally small: only the values the placeholder screens need today.
- * Later cards (A5/A6) can extend this file without changing its shape.
+ * intentionally small: only the values the current screens need. Status tones
+ * were added for the daily list (A5); later cards (A6+) can extend this file
+ * without changing its shape.
  */
 
 export type ThemeMode = 'light' | 'dark';
@@ -22,6 +23,18 @@ export type ThemeColors = {
   border: string;
   accent: string;
   onAccent: string;
+  /** Positive/complete operational state text. */
+  success: string;
+  /** Subtle background behind a success badge. */
+  successSurface: string;
+  /** In-transit operational state text (also the active-trip border). */
+  info: string;
+  /** Subtle background behind an in-transit badge. */
+  infoSurface: string;
+  /** Error-state text. */
+  danger: string;
+  /** Subtle background behind an error block. */
+  dangerSurface: string;
 };
 
 export type AppTheme = {
@@ -50,6 +63,12 @@ export const lightTheme: AppTheme = {
     border: '#d3dde5',
     accent: '#2f6f53',
     onAccent: '#ffffff',
+    success: '#1f6b4c',
+    successSurface: '#e2f1e9',
+    info: '#1d5f86',
+    infoSurface: '#e1eff7',
+    danger: '#a12c2c',
+    dangerSurface: '#f8e4e4',
   },
 };
 
@@ -66,6 +85,12 @@ export const darkTheme: AppTheme = {
     border: '#2b4555',
     accent: '#7fce9f',
     onAccent: '#0e1a23',
+    success: '#8fdab0',
+    successSurface: '#17362a',
+    info: '#8fc7e6',
+    infoSurface: '#15303f',
+    danger: '#f0a3a3',
+    dangerSurface: '#3a1e1e',
   },
 };
 
