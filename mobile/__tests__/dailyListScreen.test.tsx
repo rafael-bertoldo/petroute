@@ -1,5 +1,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react-native';
 
 import HomeScreen from '../app/index';
 import type { AppState, PetRecord } from '../src/api/types';
@@ -43,6 +50,24 @@ function jsonResponse(payload: unknown): Response {
     status: 200,
     json: async () => payload,
   } as unknown as Response;
+}
+
+function errorResponse(status: number, body: unknown): Response {
+  return {
+    ok: false,
+    status,
+    json: async () => body,
+  } as unknown as Response;
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
 }
 
 const originalFetch = global.fetch;
@@ -316,5 +341,154 @@ describe('daily list screen', () => {
     expect(mockPush).toHaveBeenCalledWith(
       '/record/id%20com%20espa%C3%A7o%2F1',
     );
+  });
+});
+
+describe('returning to store toggle', () => {
+  it('renders the Ativo badge and checked state when the server flag is true', async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse({ items: [makeRecord()], returningToStore: true }),
+    );
+
+    await renderHome();
+
+    expect(await screen.findByTestId('record-card-rec-1')).toBeOnTheScreen();
+    const toggle = screen.getByTestId('returning-toggle');
+    expect(toggle.props.accessibilityState).toMatchObject({
+      checked: true,
+      busy: false,
+      disabled: false,
+    });
+    expect(screen.getByText('Ativo')).toBeOnTheScreen();
+  });
+
+  it('flips optimistically, disables while pending and settles on the server value', async () => {
+    const gate = deferred<Response>();
+    let state: AppState = makeState([makeRecord()]);
+    fetchMock.mockImplementation((_url: string, init?: RequestInit) => {
+      if (init?.method === 'PATCH') {
+        return gate.promise;
+      }
+      return Promise.resolve(jsonResponse(state));
+    });
+
+    await renderHome();
+    await screen.findByTestId('record-card-rec-1');
+
+    expect(
+      screen.getByTestId('returning-toggle').props.accessibilityState,
+    ).toMatchObject({ checked: false });
+
+    await fireEvent.press(screen.getByTestId('returning-toggle'));
+    await waitFor(() => {
+      expect(screen.getByText('Atualizando...')).toBeOnTheScreen();
+    });
+
+    const pendingToggle = screen.getByTestId('returning-toggle');
+    expect(pendingToggle.props.accessibilityState).toMatchObject({
+      checked: true,
+      busy: true,
+      disabled: true,
+    });
+    expect(screen.queryByText('Ativo')).toBeNull();
+
+    const patchCall = fetchMock.mock.calls.find(
+      ([, init]) => (init as RequestInit | undefined)?.method === 'PATCH',
+    );
+    expect(patchCall).toBeDefined();
+    expect(JSON.parse(patchCall![1].body as string)).toEqual({
+      returningToStore: true,
+    });
+
+    state = { items: state.items, returningToStore: true };
+    gate.resolve(jsonResponse({ returningToStore: true }));
+    await waitFor(() => {
+      expect(screen.queryByText('Atualizando...')).toBeNull();
+    });
+
+    const settledToggle = screen.getByTestId('returning-toggle');
+    expect(settledToggle.props.accessibilityState).toMatchObject({
+      checked: true,
+      busy: false,
+      disabled: false,
+    });
+    expect(screen.getByText('Ativo')).toBeOnTheScreen();
+    expect(screen.queryByText('Atualizando...')).toBeNull();
+  });
+
+  it('rolls back and shows the error copy when the server rejects the toggle', async () => {
+    fetchMock.mockImplementation((_url: string, init?: RequestInit) => {
+      if (init?.method === 'PATCH') {
+        return Promise.resolve(
+          errorResponse(500, {
+            error: {
+              code: 'INTERNAL_ERROR',
+              message: 'Erro interno do servidor.',
+            },
+          }),
+        );
+      }
+      return Promise.resolve(jsonResponse(makeState([makeRecord()])));
+    });
+
+    await renderHome();
+    await screen.findByTestId('record-card-rec-1');
+
+    await fireEvent.press(screen.getByTestId('returning-toggle'));
+    await waitFor(() => {
+      expect(
+        screen.getByText(
+          'Não foi possível atualizar o status de retorno à loja.',
+        ),
+      ).toBeOnTheScreen();
+    });
+
+    expect(
+      screen.getByTestId('returning-toggle').props.accessibilityState,
+    ).toMatchObject({ checked: false, busy: false, disabled: false });
+    expect(screen.queryByText('Ativo')).toBeNull();
+  });
+
+  it('sends a single PATCH while the 2000 ms poll keeps running', async () => {
+    jest.useFakeTimers();
+    let patchCount = 0;
+    let state: AppState = makeState([makeRecord()]);
+
+    fetchMock.mockImplementation((_url: string, init?: RequestInit) => {
+      if (init?.method === 'PATCH') {
+        patchCount += 1;
+        state = { items: state.items, returningToStore: true };
+        return Promise.resolve(jsonResponse({ returningToStore: true }));
+      }
+      return Promise.resolve(jsonResponse(state));
+    });
+
+    const view = await renderHome();
+
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(0);
+    });
+    expect(screen.getByTestId('record-card-rec-1')).toBeOnTheScreen();
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('returning-toggle'));
+      await jest.advanceTimersByTimeAsync(0);
+    });
+
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(6_000);
+    });
+
+    expect(patchCount).toBe(1);
+    expect(
+      fetchMock.mock.calls.filter(
+        ([, init]) => (init as RequestInit | undefined)?.method !== 'PATCH',
+      ).length,
+    ).toBeGreaterThan(1);
+    expect(screen.getByText('Ativo')).toBeOnTheScreen();
+
+    await act(async () => {
+      await view.unmount();
+    });
   });
 });
