@@ -128,6 +128,85 @@ describe('useRecord', () => {
     await stop(rendered, client);
   });
 
+  it('keeps the last record when a background refetch fails', async () => {
+    jest.useFakeTimers();
+    const client = makeClient();
+    const record = makeRecord();
+    const state = makeState([record]);
+    const originalFetch = global.fetch;
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => state,
+      })
+      .mockRejectedValue(new TypeError('Network request failed'));
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    try {
+      const rendered = await renderHook(() => useRecord('rec-1'), {
+        wrapper: createWrapper(client),
+      });
+
+      // First list load succeeds.
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(0);
+      });
+
+      expect(rendered.result.current.status).toBe('found');
+      expect(rendered.result.current.record).toEqual(record);
+
+      // A later poll fails (and exhausts its retries). Data must be preserved
+      // and the failure must stay silent.
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(10_000);
+      });
+
+      expect(fetchMock.mock.calls.length).toBeGreaterThan(1);
+      expect(rendered.result.current.status).toBe('found');
+      expect(rendered.result.current.record).toEqual(record);
+      expect(rendered.result.current.error).toBeNull();
+
+      await stop(rendered, client);
+    } finally {
+      global.fetch = originalFetch;
+      jest.useRealTimers();
+    }
+  });
+
+  it('still surfaces an error when the very first load fails', async () => {
+    jest.useFakeTimers();
+    const client = makeClient(0);
+    const originalFetch = global.fetch;
+    global.fetch = jest.fn(() =>
+      Promise.reject(new TypeError('Network request failed')),
+    ) as unknown as typeof fetch;
+
+    try {
+      const rendered = await renderHook(() => useRecord('rec-1'), {
+        wrapper: createWrapper(client),
+      });
+
+      // No cached data yet: the first failure is a real error, not silence.
+      expect(rendered.result.current.status).toBe('loading');
+
+      // Exhaust the two retries scheduled by `recordsQueryOptions`.
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(10_000);
+      });
+
+      expect(rendered.result.current.status).toBe('error');
+      expect(rendered.result.current.record).toBeUndefined();
+      expect(rendered.result.current.error).not.toBeNull();
+
+      await stop(rendered, client);
+    } finally {
+      global.fetch = originalFetch;
+      jest.useRealTimers();
+    }
+  });
+
   it('reports an error when the list query fails', async () => {
     jest.useFakeTimers();
     const client = makeClient(0);

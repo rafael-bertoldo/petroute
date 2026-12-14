@@ -31,6 +31,14 @@ export function selectRecord(
 export function useRecord(id: string): RecordLookup {
   const query = useRecords();
 
+  // Cached data wins over the query status: on a failed background refetch
+  // TanStack Query keeps `data` but sets `isError`. That failure must stay
+  // silent (MOBILE.md §4) and the detail screen keeps the last known record.
+  const record = selectRecord(query.data, id);
+  if (record) {
+    return { status: 'found', record, error: null };
+  }
+
   if (query.isPending) {
     return { status: 'loading', record: undefined, error: null };
   }
@@ -39,10 +47,5 @@ export function useRecord(id: string): RecordLookup {
     return { status: 'error', record: undefined, error: query.error };
   }
 
-  const record = selectRecord(query.data, id);
-  if (!record) {
-    return { status: 'not-found', record: undefined, error: null };
-  }
-
-  return { status: 'found', record, error: null };
+  return { status: 'not-found', record: undefined, error: null };
 }
