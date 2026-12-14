@@ -15,7 +15,7 @@ async function pressButton(button: Parameters<typeof fireEvent.press>[0]) {
   });
 }
 
-function makeRecord(): PetRecord {
+function makeRecord(overrides: Partial<PetRecord> = {}): PetRecord {
   return {
     id: 'rec-1',
     tutor: 'Maria',
@@ -34,6 +34,7 @@ function makeRecord(): PetRecord {
     serviceStatus: null,
     createdAt: '2026-12-03T21:00:00.000Z',
     completed: false,
+    ...overrides,
   };
 }
 
@@ -80,7 +81,8 @@ describe('base navigation', () => {
 
     await pressButton(await screen.findByTestId('record-card-rec-1'));
 
-    expect(await screen.findByTestId('record-id')).toHaveTextContent('rec-1');
+    expect(await screen.findByTestId('record-detail')).toBeOnTheScreen();
+    expect(screen.getByText('Maria')).toBeOnTheScreen();
     expect(screen).toHavePathname('/record/rec-1');
   });
 
@@ -100,11 +102,11 @@ describe('base navigation', () => {
     await renderRouter('./app', { initialUrl: '/' });
 
     await pressButton(await screen.findByTestId('record-card-rec-1'));
-    expect(await screen.findByTestId('record-id')).toBeOnTheScreen();
+    expect(await screen.findByTestId('record-detail')).toBeOnTheScreen();
 
     await pressButton(screen.getByRole('button', { name: 'Voltar para Pets do dia' }));
 
-    expect(await screen.findByText('Rex · Mimi')).toBeOnTheScreen();
+    expect(await screen.findByTestId('record-card-rec-1')).toBeOnTheScreen();
     expect(screen).toHavePathname('/');
   });
 
@@ -115,9 +117,17 @@ describe('base navigation', () => {
   });
 
   it('resolves the /record/:id deep-link path directly', async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse({
+        items: [makeRecord({ id: 'deep-link-42' })],
+        returningToStore: false,
+      }),
+    );
+
     await renderRouter('./app', { initialUrl: '/record/deep-link-42' });
 
-    expect(await screen.findByTestId('record-id')).toHaveTextContent('deep-link-42');
+    expect(await screen.findByTestId('record-detail')).toBeOnTheScreen();
+    expect(screen.getByText('Maria')).toBeOnTheScreen();
     expect(screen).toHavePathname('/record/deep-link-42');
   });
 });
