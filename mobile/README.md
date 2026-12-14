@@ -152,3 +152,90 @@ mobile/
 TanStack Query is wired in `app/_layout.tsx`; it polls `GET /api/records`
 every 2000 ms while the app is active. Notifications, location, maps and EAS
 configuration are added by later cards and are intentionally absent here.
+
+## EAS / development builds (card A10)
+
+This project uses **EAS Build** profiles for Android/iOS development builds.
+No `eas build` is run in CI for this card and no credentials are committed.
+
+### Prerequisites
+
+- An Expo account and access to the project owner/org.
+- EAS CLI via `npx` (no global install required): `npx eas-cli --version`.
+- Log in: `npx eas-cli login`.
+- Link/create the EAS project once (run by a maintainer with access; do **not**
+  guess the project id): `cd mobile && npx eas-cli init` (or
+  `npx eas-cli build:configure`). This writes the real `extra.eas.projectId`
+  / updates config as needed; commit that change only when it is intentional.
+- Android: Android Studio/emulator for local dev, or install the generated
+  internal-distribution APK on a physical device.
+- iOS: macOS + Xcode for simulator builds; an Apple Developer account and
+  Apple credentials/provisioning are required for device builds. EAS can
+  manage credentials interactively (`npx eas-cli credentials`) but no
+  certificates/profiles/keys are stored in git.
+
+### Profiles (`eas.json`)
+
+| Profile | Purpose | Distribution | `EXPO_PUBLIC_API_URL` (public, replace before real build) |
+| --- | --- | --- | --- |
+| `development` | Dev client (hot reload against a dev server) | internal, Android APK | `http://localhost:3002/api` (local-only placeholder; physical device/LAN needs your machine IP, e.g. `http://192.168.x.x:3002/api`) |
+| `preview` | Internal QA/review build | internal, Android APK | `https://REPLACE_WITH_PREVIEW_API/api` |
+| `production` | Store-ready release artifact (no submission in this card) | store/default | `https://REPLACE_WITH_PROD_API/api` (`autoIncrement: true`) |
+
+All values are **public** URLs only. Never put tokens, passwords, private keys,
+or service credentials in `EXPO_PUBLIC_*`, `eas.json`, or `.env` committed to
+git. Real per-environment URLs should be set before building (edit the profile
+value locally for a one-off build, or use EAS environment variables/secrets for
+the project).
+
+### Commands
+
+```sh
+cd mobile
+npx eas-cli login
+npx eas-cli build --profile development --platform android
+npx eas-cli build --profile development --platform ios
+npx eas-cli build --profile preview --platform android
+npx eas-cli build --profile preview --platform ios
+```
+
+Convenience npm scripts (same commands):
+
+```sh
+npm run build:dev:android
+npm run build:dev:ios
+npm run build:preview:android
+npm run build:preview:ios
+```
+
+### Install / run a development build
+
+- Android: download the internal APK from the EAS build page and install it on
+  a device/emulator. Start Metro with `npm start` and connect the dev client to
+  the same network/dev server.
+- iOS device: requires Apple Developer credentials and registered devices for
+  internal distribution. Use `--profile development` and follow EAS credential
+  prompts.
+- iOS simulator: development/preview profiles here target real devices
+  (`simulator: false`). For a simulator build, create a local/dev-only profile
+  or run with a simulator-capable EAS profile (e.g. set `ios.simulator: true`)
+  when you actually need it; do not commit Apple credentials.
+
+### Environment notes
+
+- `EXPO_PUBLIC_API_URL` must end with `/api` (the app normalizes it, but keep
+  the value explicit).
+- Android emulator uses `http://10.0.2.2:3002/api` for a host-local API.
+- A physical device must use your machine's LAN IP and the API must listen on
+  the LAN interface.
+- **Cleartext HTTP limitation:** production/preview should use HTTPS. A custom
+  dev/standalone Android build blocks cleartext HTTP by default; local HTTP
+  (`http://...`) on a device may require a dev-build network config
+  (e.g. `expo-build-properties` `usesCleartextTraffic` for development only).
+  This is intentionally **not** enabled globally in production. Prefer HTTPS for
+  preview/production and use emulator/LAN dev-server workflows for local HTTP.
+
+### Store submission
+
+Out of scope for this card. No `eas submit`, no store metadata, no credentials
+checked in.

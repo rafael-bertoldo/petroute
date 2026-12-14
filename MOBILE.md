@@ -812,3 +812,62 @@ Background location remains **NOT enabled**. Development builds/EAS configuratio
 - `src/hooks/useIsOnline.test.tsx`: hook reacts to NetInfo state changes.
 - `__tests__/dailyListScreen.test.tsx` and `__tests__/recordDetailScreen.test.tsx`: offline banner appears while cached data stays visible and disappears when online.
 - No GPS/background-task behavior is tested because none is implemented in this card.
+
+## 19. EAS and development builds (card A10)
+
+Card A10 adds EAS Build configuration only. It does **not** run `eas build`,
+does not submit to stores, does not add runtime app features, and does not
+commit credentials.
+
+### Files / config
+
+- `mobile/eas.json`: `development`, `preview`, `production` profiles.
+- `mobile/app.json`: kept as-is (no `app.config.ts` conversion). Existing
+  `scheme`, Android package and iOS bundle identifier are preserved.
+- `mobile/package.json`: convenience scripts that invoke `npx eas-cli ...`
+  (no global install assumed).
+- `mobile/.gitignore`: ignores local credential/key artifacts (`*.keystore`,
+  `credentials.json`, plus existing `*.jks`/`*.p8`/`*.p12`/`*.key`/`*.mobileprovision`).
+
+No real EAS `projectId` is invented. After a maintainer runs
+`npx eas-cli init`/`build:configure`, the generated project linkage can be
+committed intentionally.
+
+### Profile table
+
+| Profile | `developmentClient` | Distribution | Android | iOS | `autoIncrement` | `EXPO_PUBLIC_API_URL` |
+| --- | --- | --- | --- | --- | --- | --- |
+| `development` | `true` | `internal` | `buildType: apk` | `simulator: false` (device/internal; simulator requires a separate simulator-capable profile when needed) | no | `http://localhost:3002/api` (local placeholder; physical devices need LAN IP / reachable API) |
+| `preview` | no | `internal` | `buildType: apk` | default device build | no | `https://REPLACE_WITH_PREVIEW_API/api` (replace before build) |
+| `production` | no | default (store-capable) | default | default | `true` | `https://REPLACE_WITH_PROD_API/api` (replace before build) |
+
+`EXPO_PUBLIC_*` values are embedded in the bundle and are public by nature.
+They must contain only public base URLs (ending with `/api`) — never secrets.
+
+### Environment / secret rules
+
+- Do not commit `.env` files with real environment values (`mobile/.env*` is
+  ignored except the committed example pattern as applicable).
+- Do not commit keystores, Apple certificates/profiles, `.p8` keys,
+  `credentials.json`, or EAS tokens.
+- For real preview/production builds, set the API URL via EAS environment
+  variables/secrets or an explicit pre-build replacement; keep placeholders out
+  of production artifacts.
+- `EXPO_PUBLIC_API_URL` must end with `/api` (see §7 / `mobile/src/config/env.ts`).
+
+### Cleartext HTTP limitation (dev only)
+
+Android blocks cleartext HTTP in standalone builds by default. The development
+profile uses a local HTTP placeholder for convenience, but a physical-device dev
+build that talks to `http://<LAN-IP>:3002/api` may require explicit dev-only
+cleartext configuration (for example `expo-build-properties`
+`android.usesCleartextTraffic=true` in a development-only config). This is
+**not** enabled by A10 because enabling it globally would weaken production.
+Preview/production must use HTTPS.
+
+### Validation performed (no real EAS build)
+
+Validated locally: JSON parse for `eas.json`/`app.json`, `npm run typecheck`,
+`npm test -- --ci`, `npx expo-doctor`, `npx expo export --platform android`,
+plus root `npm run typecheck` and `npm run test -w web`. `eas build` was not
+run (requires Expo account/credentials/network).
