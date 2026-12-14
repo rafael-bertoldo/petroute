@@ -1,5 +1,5 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   ScrollView,
@@ -8,10 +8,13 @@ import {
   View,
 } from 'react-native';
 
-import type { PetRecord } from '../../src/api/types';
+import { STATUS_ERROR_MESSAGE } from '../../src/api/records';
+import type { PetRecord, RecordStatusPatch } from '../../src/api/types';
+import { ActionButton } from '../../src/components/ActionButton';
 import { NavButton } from '../../src/components/NavButton';
 import { useAppTheme } from '../../src/hooks/useAppTheme';
 import { useRecord } from '../../src/hooks/useRecord';
+import { useRecordStatusMutation } from '../../src/hooks/useRecordStatusMutation';
 import { useRecords } from '../../src/hooks/useRecords';
 import { formatPickupDate } from '../../src/lib/date';
 import { isActiveTrip } from '../../src/lib/driverPriority';
@@ -30,13 +33,16 @@ import {
 } from '../../src/theme/tokens';
 
 /**
- * Read-only record detail (card A6).
+ * Record detail (cards A6/A7).
  *
  * There is no `GET /api/records/:id` endpoint, so the screen derives the
  * record from the cached list through `useRecord`. `useRecords` is only used
  * here to expose the same query's `refetch` for the first-load retry.
- * Status actions and the `Retornando a loja` toggle belong to card A7, and the
- * Waze link belongs to card A8.
+ *
+ * Card A7 adds the pickup/return transition controls in the detail screen
+ * only: list cards stay read-only to avoid accidental taps while driving.
+ * Mutations are optimistic, roll back on `ApiError`, and reconcile with the
+ * 2 s poll. The Waze link belongs to card A8.
  */
 export default function RecordDetailScreen() {
   const theme = useAppTheme();
@@ -193,6 +199,73 @@ function StateScreen({
   );
 }
 
+type StatusControl = 'pickup' | 'return';
+
+function StatusControlRow({
+  theme,
+  control,
+  label,
+  doneLabel,
+  status,
+  pendingControl,
+  fieldError,
+  onAction,
+}: {
+  theme: AppTheme;
+  control: StatusControl;
+  label: string;
+  doneLabel: string;
+  status: PetRecord['pickupStatus'] | PetRecord['returnStatus'];
+  pendingControl: StatusControl | null;
+  fieldError: string | undefined;
+  onAction: (control: StatusControl, patch: RecordStatusPatch) => void;
+}) {
+  const isDone = status === 'coletado' || status === 'entregue';
+
+  return (
+    <View style={styles.statusAction}>
+      {pendingControl === control ? (
+        <ActionButton
+          testID={`${control}-status-action`}
+          label="Atualizando status..."
+          disabled
+          busy
+          onPress={() => undefined}
+        />
+      ) : isDone ? (
+        <Text
+          testID={`${control}-status-done`}
+          style={[styles.statusDone, { color: theme.colors.textMuted }]}
+        >
+          {doneLabel}
+        </Text>
+      ) : (
+        <ActionButton
+          testID={`${control}-status-action`}
+          label={label}
+          disabled={pendingControl !== null}
+          onPress={() =>
+            onAction(
+              control,
+              control === 'pickup'
+                ? { pickupStatus: status === 'pendente' ? 'a_caminho' : 'coletado' }
+                : { returnStatus: status === 'pendente' ? 'a_caminho' : 'entregue' },
+            )
+          }
+        />
+      )}
+      {fieldError ? (
+        <Text
+          accessibilityLiveRegion="polite"
+          style={[styles.statusFieldError, { color: theme.colors.danger }]}
+        >
+          {fieldError}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
 function DetailContent({
   record,
   theme,
@@ -202,6 +275,11 @@ function DetailContent({
   theme: AppTheme;
   onBack: () => void;
 }) {
+  const statusMutation = useRecordStatusMutation();
+  const [pendingControl, setPendingControl] = useState<StatusControl | null>(
+    null,
+  );
+
   const operationalStatus = getOperationalStatus(record);
   const activeTrip = isActiveTrip(record);
   const completed = isCompletedRecord(record);
@@ -212,6 +290,33 @@ function DetailContent({
       : operationalStatus.tone === 'info'
         ? theme.colors.info
         : theme.colors.textMuted;
+
+  const statusError = statusMutation.isError ? statusMutation.error : null;
+  // The generic copy is always shown; the server message is added only when it
+  // carries different information (for example `Cadastro não encontrado.`).
+  const specificStatusError =
+    statusError && statusError.message !== STATUS_ERROR_MESSAGE
+      ? statusError.message
+      : null;
+
+  async function runStatusAction(
+    control: StatusControl,
+    patch: RecordStatusPatch,
+  ) {
+    if (pendingControl !== null) {
+      return;
+    }
+
+    setPendingControl(control);
+    try {
+      await statusMutation.mutateAsync({ id: record.id, patch });
+    } catch {
+      // The rollback is done by the hook; `statusMutation.error` renders the
+      // `ApiError` (message + per-field validation) below.
+    } finally {
+      setPendingControl(null);
+    }
+  }
 
   const pickupDate = record.pickupDate.trim()
     ? formatPickupDate(record.pickupDate)
@@ -263,6 +368,71 @@ function DetailContent({
           </Text>
         )}
       </View>
+
+      {!completed && (
+        <View testID="status-actions" style={styles.actionsBlock}>
+          <StatusControlRow
+            theme={theme}
+            control="pickup"
+            label={
+              record.pickupStatus === 'pendente'
+                ? 'Retirada: marcar a caminho'
+                : 'Retirada: marcar coletado'
+            }
+            doneLabel="Retirada: coletado"
+            status={record.pickupStatus}
+            pendingControl={pendingControl}
+            fieldError={statusError?.fields.pickupStatus}
+            onAction={(control, patch) => {
+              void runStatusAction(control, patch);
+            }}
+          />
+          <StatusControlRow
+            theme={theme}
+            control="return"
+            label={
+              record.returnStatus === 'pendente'
+                ? 'Devolução: marcar a caminho'
+                : 'Devolução: marcar entregue'
+            }
+            doneLabel="Devolução: entregue"
+            status={record.returnStatus}
+            pendingControl={pendingControl}
+            fieldError={statusError?.fields.returnStatus}
+            onAction={(control, patch) => {
+              void runStatusAction(control, patch);
+            }}
+          />
+          {statusError && (
+            <View
+              accessibilityLiveRegion="polite"
+              style={[
+                styles.statusErrorPanel,
+                {
+                  backgroundColor: theme.colors.dangerSurface,
+                  borderColor: theme.colors.danger,
+                },
+              ]}
+            >
+              <Text
+                style={[styles.statusErrorText, { color: theme.colors.danger }]}
+              >
+                {STATUS_ERROR_MESSAGE}
+              </Text>
+              {specificStatusError && (
+                <Text
+                  style={[
+                    styles.statusErrorText,
+                    { color: theme.colors.danger },
+                  ]}
+                >
+                  {specificStatusError}
+                </Text>
+              )}
+            </View>
+          )}
+        </View>
+      )}
 
       <Section theme={theme} title="Pets">
         {record.pets.length > 0 ? (
@@ -428,6 +598,32 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   completedNote: {
+    fontSize: 15,
+    lineHeight: 22,
+  },
+  actionsBlock: {
+    gap: spacing.md,
+  },
+  statusAction: {
+    gap: spacing.xs,
+  },
+  statusDone: {
+    fontSize: 16,
+    lineHeight: 23,
+    fontWeight: '600',
+  },
+  statusFieldError: {
+    fontSize: 15,
+    lineHeight: 22,
+    fontWeight: '600',
+  },
+  statusErrorPanel: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: radii.md,
+    padding: spacing.md,
+    gap: spacing.xs,
+  },
+  statusErrorText: {
     fontSize: 15,
     lineHeight: 22,
   },

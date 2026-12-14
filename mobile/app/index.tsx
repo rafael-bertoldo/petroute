@@ -12,8 +12,10 @@ import {
 
 import { NavButton } from '../src/components/NavButton';
 import { RecordCard } from '../src/components/RecordCard';
+import { ReturningToggle } from '../src/components/ReturningToggle';
 import { useAppTheme } from '../src/hooks/useAppTheme';
 import { useRecords } from '../src/hooks/useRecords';
+import { useReturningToStoreMutation } from '../src/hooks/useReturningToStoreMutation';
 import {
   formatPickupDate,
   getRecordDates,
@@ -92,8 +94,22 @@ export default function HomeScreen() {
   const theme = useAppTheme();
   const router = useRouter();
   const { data, isPending, isError, refetch } = useRecords();
+  const returningMutation = useReturningToStoreMutation();
   const [segment, setSegment] = useState<Segment>('active');
   const [refreshing, setRefreshing] = useState(false);
+
+  const returningToStore = data?.returningToStore ?? false;
+
+  function handleReturningToggle() {
+    if (returningMutation.isPending) {
+      return;
+    }
+
+    // Always send the inverted current value (MOBILE.md §3.3). The optimistic
+    // flip and the rollback live in the hook; the error copy is rendered by
+    // `ReturningToggle`.
+    void returningMutation.mutateAsync(!returningToStore).catch(() => undefined);
+  }
 
   const items = data?.items ?? [];
   const activeItems = items.filter((record) => !isCompletedRecord(record));
@@ -190,6 +206,13 @@ export default function HomeScreen() {
 
   return (
     <View style={[styles.screen, { backgroundColor: theme.colors.background }]}>
+      <ReturningToggle
+        returningToStore={returningToStore}
+        pending={returningMutation.isPending}
+        error={returningMutation.isError}
+        onPress={handleReturningToggle}
+      />
+
       <View
         accessibilityRole="tablist"
         accessibilityLabel="Cadastros do motorista"

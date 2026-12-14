@@ -481,7 +481,7 @@ Implemented under `mobile/src/api/`, `mobile/src/query/` and `mobile/src/hooks/`
 - **Services** (`src/api/records.ts`): `getState(signal?)`, `updateRecordStatus(id, patch)` and `setReturningToStore(value)`. `GET /records` validates every item through `isPetRecord` and requires a boolean `returningToStore`; `PATCH /records/:id` sends only the provided status fields and encodes the id; `PATCH /state` requires a boolean response. Create/details/delete are reception-only and not implemented, and the same pt-BR fallback messages as web are used (`Não foi possível carregar os cadastros.`, `Não foi possível atualizar o status.`).
 - **Read hooks** (`src/hooks/`): `recordsQuery.ts` exports `recordsQueryKey = ['records']` and `recordsQueryOptions` (`queryFn: getState`, `refetchInterval: 2000`, `refetchIntervalInBackground: false`, `retry: 2`, `placeholderData: keepPreviousData` so polling never flashes a loading state). `useRecords.ts` is the thin `useQuery` wrapper.
 - **Detail** (`useRecord.ts`): derived from the cached list with a `select`-style lookup and exposes `loading | error | not-found | found`. There is **no** `GET /api/records/:id` endpoint, so the detail screen does not fetch per record and stays on the same poll. For future screens (A5/A6): when `isError` is true but cached `data` exists, it is a background refetch failure and the last successful data must be rendered — the error state is only for a first-load failure with no data.
-- **Mutations are intentionally absent**: `updateRecordStatus`/`setReturningToStore` remain plain services. Card A7 owns mutation hooks, optimistic updates, rollback and error UX.
+- **Mutations live in card A7** (`useRecordStatusMutation`, `useReturningToStoreMutation`) and build on these services. They own optimistic updates, rollback and error UX; see section 16.
 
 ## 14. Daily list (card A5)
 
@@ -537,7 +537,7 @@ Screen state copy:
 
 ### 14.6 Intentionally deferred
 
-- **Card A7**: pickup/return status actions, optimistic updates, rollback and the `Retornando a loja` toggle. The list only reads the polled state.
+- **Card A7** added the `Retornando a loja` toggle to the list header (section 16); the cards themselves stay read-only: status transitions are only in the detail screen to avoid accidental taps while driving.
 - **Card A8**: the Waze deep link (`Abrir no Waze`).
 - Detail rendering remains on the A6 placeholder route; A5 only navigates to it.
 
@@ -607,7 +607,91 @@ Unit tests live in `src/lib/payment.test.ts`.
 
 ### 15.6 Intentionally deferred
 
-- **Card A7**: pickup/return status actions and the `Retornando a loja` toggle. The detail screen has no action buttons and no mutations.
+- **Card A7** adds the pickup/return transition controls below the status block (section 16). The rest of the detail remains read-only.
 - **Card A8**: the Waze deep link (`Abrir no Waze`).
 - **Reception-only editing**: the driver detail is read-only; address, pets, observations and payment can only be changed by reception on the web.
+
+## 16. Mutations and returning toggle (card A7)
+
+Card A7 adds the pickup/return transitions to the detail screen and the global `Retornando a loja` toggle to the daily-list header. It introduces no endpoint, field, transition, query option or dependency: it uses the existing `PATCH /api/records/:id` (§2.3), `PATCH /api/state` (§2.4) and the error envelope (§2.5).
+
+### 16.1 Hooks
+
+`mobile/src/hooks/` (pure data layer — no component or navigation imports):
+
+| Hook | Variables | Response | Service |
+| --- | --- | --- | --- |
+| `useRecordStatusMutation()` | `{ id: string; patch: RecordStatusPatch }` | `PetRecord` | `updateRecordStatus` |
+| `useReturningToStoreMutation()` | `boolean` | `boolean` | `setReturningToStore` |
+
+Both are `useMutation` + `useQueryClient` over the shared `recordsQueryKey` (`['records']`, `AppState = { items, returningToStore }`). `applyRecordStatusPatch(record, patch)` is exported as a pure helper so the optimistic rule can be tested without React.
+
+### 16.2 Optimistic update and rollback
+
+For both hooks:
+
+1. `onMutate` awaits `queryClient.cancelQueries({ queryKey: recordsQueryKey })` so a poll response cannot overwrite the optimistic value mid-flight.
+2. It snapshots the whole cached `AppState`. **No optimistic write happens when the list is not cached yet** — there is no UI showing a stale value to patch.
+3. It applies the optimistic change and returns `{ snapshot }` as the mutation context.
+4. `onSuccess` writes the authoritative server response into the cache:
+   - status: `PATCH /records/:id` returns `{ record }`, so the matching item is **replaced** (not appended) and every other item keeps its identity;
+   - toggle: `PATCH /state` returns a boolean `returningToStore`, which is stored as-is (the server value wins over the requested value).
+5. `onError` restores the snapshot, so a rejected write never leaves the cache corrupted. The `ApiError` stays on the mutation (`error.code`, `error.message`, `error.fields`) for the screen to render.
+6. `onSettled` invalidates `recordsQueryKey`. With an active screen the 2 s poll refetches immediately, reconciling anything the optimistic write cannot know about.
+
+Status optimistic rule (mirrors §2.3/§3.4):
+
+- `pickupStatus`/`returnStatus` are applied to the matching item;
+- setting `returnStatus` to `a_caminho` or `entregue` also clears `serviceStatus` to `null`;
+- `completed` is a derived read-only field and is recomputed for cache coherence;
+- `em_servico` is **never** computed locally — only `PATCH /api/state { returningToStore: false }` can set it (see 16.3).
+
+Toggle optimistic rule: only `state.returningToStore` flips. The `em_servico` side effect of `false` is backend-owned and **not simulated**, because the server may not accept the write and because the effect applies to a specific subset of records.
+
+### 16.3 `em_servico` reconciliation via the poll
+
+`PATCH /api/state` with `false` makes the backend set `serviceStatus = 'em_servico'` for every record with `pickupStatus === 'coletado' && returnStatus === 'pendente'`. The app does not reproduce that rule. After the mutation settles, the invalidation triggers the next `GET /api/records` (within one 2000 ms polling interval) and the cards/detail show the server state. Starting or finishing a return clears `serviceStatus` server-side; the status mutation mirrors only that clearing in its optimistic write.
+
+### 16.4 Writes are never retried
+
+Both hooks set `retry: 0`. A write is a user action with visible feedback: retrying it automatically could apply a transition twice or hide a `422` from the driver. The global `retry: 2` in `src/query/queryClient.ts` continues to apply only to reads, and the 2000 ms `refetchInterval` is unchanged.
+
+### 16.5 Control placement decision
+
+- The pickup/return controls exist **only in the detail screen** (`app/record/[id].tsx`), below the status block. The list cards stay read-only: the driver uses the list while moving and taps a card to open the detail, which keeps accidental status changes (and the destructive-looking forward-only transitions) away from the scrolling list.
+- The global `Retornando a loja` toggle lives in the daily-list header area, above the segments, because it is a screen-level state, not a per-record action.
+- Completed records (`pickupStatus === 'coletado' && returnStatus === 'entregue'`) render no controls; the existing completed note stays.
+- `src/components/ActionButton.tsx` is the shared control: 48 px minimum target, `disabled` (also exposed through `accessibilityState.disabled`), `busy` (`accessibilityState.busy`), optional trailing badge, and an overridable `accessibilityRole` so the toggle can be a `switch`.
+
+### 16.6 Exact copy
+
+Status controls (§3.7, verbatim):
+
+| Phase | Current status | Control |
+| --- | --- | --- |
+| Retirada | `pendente` | button `Retirada: marcar a caminho` → `{ pickupStatus: 'a_caminho' }` |
+| Retirada | `a_caminho` | button `Retirada: marcar coletado` → `{ pickupStatus: 'coletado' }` |
+| Retirada | `coletado` | text `Retirada: coletado` |
+| Devolução | `pendente` | button `Devolução: marcar a caminho` → `{ returnStatus: 'a_caminho' }` |
+| Devolução | `a_caminho` | button `Devolução: marcar entregue` → `{ returnStatus: 'entregue' }` |
+| Devolução | `entregue` | text `Devolução: entregue` |
+
+Other strings:
+
+| Situation | Copy |
+| --- | --- |
+| Any control while a mutation is in flight | `Atualizando status...` on the pressed control; all controls disabled |
+| Status mutation failure (always shown) | `Não foi possível atualizar o status.` |
+| Status mutation failure with a different server message (for example `404`) | the generic copy **plus** `ApiError.message` (for example `Cadastro não encontrado.`) |
+| `ApiError.fields.pickupStatus` / `returnStatus` | rendered inline under the affected control, one message per control |
+| Toggle label | `Retornando a loja` |
+| Toggle enabled badge | `Ativo` |
+| Toggle pending badge | `Atualizando...` |
+| Toggle failure | `Não foi possível atualizar o status de retorno à loja.` |
+
+### 16.7 Accessibility and tests
+
+- The toggle is `accessibilityRole="switch"` with `accessibilityState={{ checked, busy, disabled }}`; pressing it sends the inverted current value.
+- Status buttons expose `accessibilityState={{ disabled, busy }}` and every control keeps the 48 px minimum target.
+- Tests: `src/hooks/useRecordStatusMutation.test.tsx`, `src/hooks/useReturningToStoreMutation.test.tsx` (optimistic-before-resolution, exact snapshot rollback on `422`, authoritative success write, `retry: 0`), plus the status-action cases in `__tests__/recordDetailScreen.test.tsx` and the toggle cases in `__tests__/dailyListScreen.test.tsx` (optimistic flip, rollback copy, `Ativo` badge, one PATCH while the poll keeps running).
 

@@ -5,6 +5,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
 } from '@testing-library/react-native';
 
 import RecordDetailScreen from '../app/record/[id]';
@@ -64,12 +65,30 @@ function makeState(items: PetRecord[]): AppState {
   return { items, returningToStore: false };
 }
 
-function jsonResponse(payload: AppState): Response {
+function jsonResponse(payload: unknown): Response {
   return {
     ok: true,
     status: 200,
     json: async () => payload,
   } as unknown as Response;
+}
+
+function errorResponse(status: number, body: unknown): Response {
+  return {
+    ok: false,
+    status,
+    json: async () => body,
+  } as unknown as Response;
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
 }
 
 const originalFetch = global.fetch;
@@ -183,8 +202,14 @@ describe('record detail screen', () => {
       screen.getByRole('button', { name: 'Voltar para Pets do dia' }),
     ).toBeOnTheScreen();
 
-    // Card A7 owns actions and card A8 owns Waze: neither exists yet.
-    expect(screen.queryByText(/marcar/i)).toBeNull();
+    // Card A7 adds the status transitions in the detail; the global toggle
+    // lives on the daily list and card A8 owns Waze.
+    expect(
+      screen.getByRole('button', { name: 'Retirada: marcar coletado' }),
+    ).toBeOnTheScreen();
+    expect(
+      screen.getByRole('button', { name: 'Devolução: marcar a caminho' }),
+    ).toBeOnTheScreen();
     expect(screen.queryByText('Retornando a loja')).toBeNull();
     expect(screen.queryByText('Abrir no Waze')).toBeNull();
   });
@@ -217,6 +242,9 @@ describe('record detail screen', () => {
     expect(screen.getByText('Pago')).toBeOnTheScreen();
     expect(screen.queryByText('Valor pendente')).toBeNull();
     expect(screen.getByText('Nenhuma observação')).toBeOnTheScreen();
+    // Completed records are read-only: no transition controls at all.
+    expect(screen.queryByTestId('status-actions')).toBeNull();
+    expect(screen.queryByText(/marcar/i)).toBeNull();
   });
 
   it('shows the not-found state when the id is absent from the list', async () => {
@@ -340,5 +368,253 @@ describe('record detail screen', () => {
 
     expect(mockReplace).toHaveBeenCalledWith('/');
     expect(mockBack).not.toHaveBeenCalled();
+  });
+});
+
+describe('record status actions', () => {
+  it.each([
+    {
+      label: 'pickup pendente',
+      overrides: { pickupStatus: 'pendente' } as Partial<PetRecord>,
+      button: 'Retirada: marcar a caminho',
+      hidden: ['Retirada: marcar coletado', 'Retirada: coletado'],
+    },
+    {
+      label: 'pickup a caminho',
+      overrides: { pickupStatus: 'a_caminho' } as Partial<PetRecord>,
+      button: 'Retirada: marcar coletado',
+      hidden: ['Retirada: marcar a caminho', 'Retirada: coletado'],
+    },
+  ])('shows only the next pickup control for $label', async ({ overrides, button, hidden }) => {
+    fetchMock.mockResolvedValue(
+      jsonResponse(makeState([makeRecord(overrides)])),
+    );
+
+    await renderDetail('rec-1');
+    expect(await screen.findByTestId('record-detail')).toBeOnTheScreen();
+
+    expect(screen.getByRole('button', { name: button })).toBeOnTheScreen();
+    for (const text of hidden) {
+      expect(screen.queryByText(text)).toBeNull();
+    }
+  });
+
+  it('shows the pickup done text and no pickup button when collected', async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse(
+        makeState([makeRecord({ pickupStatus: 'coletado' })]),
+      ),
+    );
+
+    await renderDetail('rec-1');
+    expect(await screen.findByTestId('record-detail')).toBeOnTheScreen();
+
+    expect(await screen.findByText('Retirada: coletado')).toBeOnTheScreen();
+    expect(screen.queryByText('Retirada: marcar a caminho')).toBeNull();
+    expect(screen.queryByText('Retirada: marcar coletado')).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'Devolução: marcar a caminho' }),
+    ).toBeOnTheScreen();
+  });
+
+  it.each([
+    {
+      label: 'return pendente',
+      overrides: { pickupStatus: 'coletado' } as Partial<PetRecord>,
+      button: 'Devolução: marcar a caminho',
+      hidden: ['Devolução: marcar entregue', 'Devolução: entregue'],
+    },
+    {
+      label: 'return a caminho',
+      overrides: { returnStatus: 'a_caminho' } as Partial<PetRecord>,
+      button: 'Devolução: marcar entregue',
+      hidden: ['Devolução: marcar a caminho', 'Devolução: entregue'],
+    },
+  ])('shows only the next return control for $label', async ({ overrides, button, hidden }) => {
+    fetchMock.mockResolvedValue(
+      jsonResponse(makeState([makeRecord(overrides)])),
+    );
+
+    await renderDetail('rec-1');
+    expect(await screen.findByTestId('record-detail')).toBeOnTheScreen();
+
+    expect(screen.getByRole('button', { name: button })).toBeOnTheScreen();
+    for (const text of hidden) {
+      expect(screen.queryByText(text)).toBeNull();
+    }
+  });
+
+  it('shows the return done text and no return button when delivered', async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse(
+        makeState([
+          makeRecord({ pickupStatus: 'a_caminho', returnStatus: 'entregue' }),
+        ]),
+      ),
+    );
+
+    await renderDetail('rec-1');
+    expect(await screen.findByTestId('record-detail')).toBeOnTheScreen();
+
+    expect(await screen.findByText('Devolução: entregue')).toBeOnTheScreen();
+    expect(screen.queryByText('Devolução: marcar a caminho')).toBeNull();
+    expect(screen.queryByText('Devolução: marcar entregue')).toBeNull();
+  });
+
+  it('shows the in-flight label, disables every control and keeps the optimistic status', async () => {
+    const gate = deferred<Response>();
+    let listState = makeState([makeRecord({ pickupStatus: 'pendente' })]);
+    fetchMock.mockImplementation((_url: string, init?: RequestInit) => {
+      if (init?.method === 'PATCH') {
+        return gate.promise;
+      }
+      return Promise.resolve(jsonResponse(listState));
+    });
+
+    await renderDetail('rec-1');
+    await screen.findByTestId('record-detail');
+
+    await fireEvent.press(
+      screen.getByRole('button', { name: 'Retirada: marcar a caminho' }),
+    );
+    await waitFor(() => {
+      expect(screen.getByText('Atualizando status...')).toBeOnTheScreen();
+    });
+
+    expect(screen.getByText('Status: Retirada: a caminho')).toBeOnTheScreen();
+
+    const pickupButton = screen.getByTestId('pickup-status-action');
+    const returnButton = screen.getByRole('button', {
+      name: 'Devolução: marcar a caminho',
+    });
+    expect(pickupButton.props.accessibilityState).toMatchObject({
+      disabled: true,
+      busy: true,
+    });
+    expect(returnButton.props.accessibilityState).toMatchObject({
+      disabled: true,
+    });
+
+    listState = makeState([makeRecord({ pickupStatus: 'a_caminho' })]);
+    gate.resolve(jsonResponse({ record: makeRecord({ pickupStatus: 'a_caminho' }) }));
+    await waitFor(() => {
+      expect(screen.queryByText('Atualizando status...')).toBeNull();
+    });
+
+    expect(
+      screen.getByRole('button', { name: 'Retirada: marcar coletado' }),
+    ).toBeOnTheScreen();
+    expect(screen.getByText('Status: Retirada: a caminho')).toBeOnTheScreen();
+  });
+
+  it('rolls back on 422, shows the generic and field messages and keeps the previous status', async () => {
+    fetchMock.mockImplementation((_url: string, init?: RequestInit) => {
+      if (init?.method === 'PATCH') {
+        return Promise.resolve(
+          errorResponse(422, {
+            error: {
+              code: 'VALIDATION_ERROR',
+              message: 'Não foi possível atualizar o status.',
+              fields: {
+                pickupStatus: 'Transição de status de retirada inválida.',
+              },
+            },
+          }),
+        );
+      }
+      return Promise.resolve(
+        jsonResponse(makeState([makeRecord({ pickupStatus: 'pendente' })])),
+      );
+    });
+
+    await renderDetail('rec-1');
+    await screen.findByTestId('record-detail');
+
+    await fireEvent.press(
+      screen.getByRole('button', { name: 'Retirada: marcar a caminho' }),
+    );
+    await waitFor(() => {
+      expect(
+        screen.getByText('Não foi possível atualizar o status.'),
+      ).toBeOnTheScreen();
+    });
+
+    expect(
+      screen.getByText('Transição de status de retirada inválida.'),
+    ).toBeOnTheScreen();
+    expect(screen.getByText('Status: Pendente')).toBeOnTheScreen();
+    expect(
+      screen.getByRole('button', { name: 'Retirada: marcar a caminho' }),
+    ).toBeOnTheScreen();
+    expect(screen.queryByText('Status: Retirada: a caminho')).toBeNull();
+  });
+
+  it('shows a 404 message without swallowing it', async () => {
+    fetchMock.mockImplementation((_url: string, init?: RequestInit) => {
+      if (init?.method === 'PATCH') {
+        return Promise.resolve(
+          errorResponse(404, {
+            error: { code: 'NOT_FOUND', message: 'Cadastro não encontrado.' },
+          }),
+        );
+      }
+      return Promise.resolve(
+        jsonResponse(makeState([makeRecord({ pickupStatus: 'pendente' })])),
+      );
+    });
+
+    await renderDetail('rec-1');
+    await screen.findByTestId('record-detail');
+
+    await fireEvent.press(
+      screen.getByRole('button', { name: 'Retirada: marcar a caminho' }),
+    );
+    await waitFor(() => {
+      expect(
+        screen.getByText('Não foi possível atualizar o status.'),
+      ).toBeOnTheScreen();
+    });
+
+    expect(screen.getByText('Cadastro não encontrado.')).toBeOnTheScreen();
+    expect(screen.getByText('Status: Pendente')).toBeOnTheScreen();
+  });
+
+  it('applies the server response and updates the control after success', async () => {
+    let patched = false;
+    fetchMock.mockImplementation((_url: string, init?: RequestInit) => {
+      if (init?.method === 'PATCH') {
+        patched = true;
+        return Promise.resolve(
+          jsonResponse({ record: makeRecord({ pickupStatus: 'a_caminho' }) }),
+        );
+      }
+      return Promise.resolve(
+        jsonResponse(
+          makeState([
+            makeRecord({ pickupStatus: patched ? 'a_caminho' : 'pendente' }),
+          ]),
+        ),
+      );
+    });
+
+    await renderDetail('rec-1');
+    await screen.findByTestId('record-detail');
+
+    await fireEvent.press(
+      screen.getByRole('button', { name: 'Retirada: marcar a caminho' }),
+    );
+    await waitFor(() => {
+      expect(
+        screen.getByText('Status: Retirada: a caminho'),
+      ).toBeOnTheScreen();
+    });
+
+    expect(
+      screen.getByRole('button', { name: 'Retirada: marcar coletado' }),
+    ).toBeOnTheScreen();
+    expect(screen.queryByText('Atualizando status...')).toBeNull();
+    expect(
+      screen.queryByText('Não foi possível atualizar o status.'),
+    ).toBeNull();
   });
 });
