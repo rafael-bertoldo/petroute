@@ -695,3 +695,37 @@ Other strings:
 - Status buttons expose `accessibilityState={{ disabled, busy }}` and every control keeps the 48 px minimum target.
 - Tests: `src/hooks/useRecordStatusMutation.test.tsx`, `src/hooks/useReturningToStoreMutation.test.tsx` (optimistic-before-resolution, exact snapshot rollback on `422`, authoritative success write, `retry: 0`), plus the status-action cases in `__tests__/recordDetailScreen.test.tsx` and the toggle cases in `__tests__/dailyListScreen.test.tsx` (optimistic flip, rollback copy, `Ativo` badge, one PATCH while the poll keeps running).
 
+
+## 17. Waze deep link (card A8)
+
+Card A8 adds the `Abrir no Waze` action to the record detail screen (`mobile/app/record/[id].tsx`). It adds no endpoint, query, permission or dependency, and the daily list stays read-only (`RecordCard` has no action).
+
+### 17.1 Where the action lives
+
+- The action is inside the `Endereço` section, directly below the full address, as a secondary `ActionButton` (`variant="secondary"`, 48 px minimum target, `accessibilityRole="button"`, pressed opacity feedback). It is visually secondary to the pickup/return controls but stays next to the data it uses.
+- It renders only when `record.address.trim()` is non-empty. Empty/whitespace addresses show the existing `Não informado` fallback and no action.
+- The accessible label matches the web intent: `Abrir endereço no Waze: <trimmed address>`; the visible copy is exactly `Abrir no Waze` (§3.7).
+- Completed records keep the action (it is navigation, not a status transition); they still render no pickup/return controls.
+
+### 17.2 URLs and fallback
+
+`mobile/src/lib/waze.ts` is a small, framework-agnostic module (it only imports `Linking` for the default opener) with unit tests in `waze.test.ts`:
+
+| Helper | Output |
+| --- | --- |
+| `buildWazeWebUrl(address)` | `https://waze.com/ul?q=<encodeURIComponent(address.trim())>` — exact parity with `web/src/waze.ts` |
+| `buildWazeDeepLink(address)` | `waze://?q=<encodeURIComponent(address.trim())>&navigate=yes` — targets the installed app and starts navigation |
+
+`openWaze(address, openUrl = Linking.openURL)` tries the deep link first. If it rejects (Waze not installed, scheme unavailable, OS refuses the intent), it tries the web URL, which opens the Waze app when installed and the browser otherwise. It returns `{ ok: true, route: 'deep-link' | 'web', url }` or `{ ok: false, error }`; it never throws at the screen. On total failure the detail screen shows the non-blocking inline message `Não foi possível abrir o Waze.` under the address and remains usable. A blank address short-circuits to `ok: false` without calling the opener.
+
+### 17.3 Why `canOpenURL` is not used
+
+`Linking.canOpenURL` is deliberately avoided. On Android 11+ (API 30) package visibility hides other apps unless the manifest declares a `<queries>` entry for the scheme; without it `canOpenURL('waze://...')` can return `false` even when Waze is installed, which would wrongly disable the action. The supported RN/Expo approach is to call `openURL` and catch the rejection. This also keeps `app.json`/the native manifest unchanged for this card.
+
+### 17.4 No GPS and no location permission
+
+The record model has no coordinates, so both URLs are address-only (`q=`), with no `ll=` or lat/lng. There is no `expo-location`, no background location, no map and no new Android/iOS permission: Waze geocodes and routes the address itself.
+
+### 17.5 Validation scope
+
+Unit tests (`src/lib/waze.test.ts`: URL building/trim/encoding, deep-link success, web fallback, sync throw fallback, total failure, blank address) and detail-screen tests (`__tests__/recordDetailScreen.test.tsx`: action renders with the address, deep link is opened, web URL is used when the deep link rejects, inline error on total failure, action hidden for empty/whitespace addresses) run in Node/Jest with an injected opener. Actual opening of Waze on an Android or iOS device/simulator is **not verified in this environment**; it requires a development build or a device with Waze installed.

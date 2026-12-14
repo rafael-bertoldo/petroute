@@ -7,6 +7,7 @@ import {
   screen,
   waitFor,
 } from '@testing-library/react-native';
+import { Linking } from 'react-native';
 
 import RecordDetailScreen from '../app/record/[id]';
 import type { AppState, PetRecord } from '../src/api/types';
@@ -94,6 +95,9 @@ function deferred<T>() {
 const originalFetch = global.fetch;
 const fetchMock = jest.fn();
 const clients: QueryClient[] = [];
+const openURLMock = Linking.openURL as jest.MockedFunction<
+  typeof Linking.openURL
+>;
 
 async function renderDetail(id?: string | string[]) {
   mockParams = { id };
@@ -119,6 +123,8 @@ beforeEach(() => {
   mockCanGoBack.mockReset();
   mockCanGoBack.mockReturnValue(true);
   mockParams = { id: 'rec-1' };
+  openURLMock.mockReset();
+  openURLMock.mockResolvedValue(undefined);
   global.fetch = fetchMock as unknown as typeof fetch;
 });
 
@@ -211,7 +217,11 @@ describe('record detail screen', () => {
       screen.getByRole('button', { name: 'Devolução: marcar a caminho' }),
     ).toBeOnTheScreen();
     expect(screen.queryByText('Retornando a loja')).toBeNull();
-    expect(screen.queryByText('Abrir no Waze')).toBeNull();
+    expect(
+      screen.getByRole('button', {
+        name: 'Abrir endereço no Waze: Rua A, 123',
+      }),
+    ).toBeOnTheScreen();
   });
 
   it('shows the completed note and no Em rota badge for a completed record', async () => {
@@ -616,5 +626,92 @@ describe('record status actions', () => {
     expect(
       screen.queryByText('Não foi possível atualizar o status.'),
     ).toBeNull();
+  });
+});
+
+describe('Waze action', () => {
+  it('shows the address action and opens the Waze app deep link', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(makeState([makeRecord()])));
+
+    await renderDetail('rec-1');
+
+    const wazeButton = await screen.findByRole('button', {
+      name: 'Abrir endereço no Waze: Rua A, 123',
+    });
+    expect(screen.getByText('Abrir no Waze')).toBeOnTheScreen();
+
+    await fireEvent.press(wazeButton);
+
+    await waitFor(() => {
+      expect(openURLMock).toHaveBeenCalledTimes(1);
+    });
+    expect(openURLMock).toHaveBeenCalledWith(
+      'waze://?q=Rua%20A%2C%20123&navigate=yes',
+    );
+    expect(
+      screen.queryByText('Não foi possível abrir o Waze.'),
+    ).toBeNull();
+  });
+
+  it('falls back to the web URL when the deep link is rejected', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(makeState([makeRecord()])));
+    openURLMock.mockImplementation((url) =>
+      url.startsWith('waze://')
+        ? Promise.reject(new Error('No Activity found to handle Intent'))
+        : Promise.resolve(),
+    );
+
+    await renderDetail('rec-1');
+
+    await fireEvent.press(
+      await screen.findByRole('button', {
+        name: 'Abrir endereço no Waze: Rua A, 123',
+      }),
+    );
+
+    await waitFor(() => {
+      expect(openURLMock).toHaveBeenCalledTimes(2);
+    });
+    expect(openURLMock.mock.calls.map(([url]) => url)).toEqual([
+      'waze://?q=Rua%20A%2C%20123&navigate=yes',
+      'https://waze.com/ul?q=Rua%20A%2C%20123',
+    ]);
+    expect(
+      screen.queryByText('Não foi possível abrir o Waze.'),
+    ).toBeNull();
+  });
+
+  it('shows the inline error and keeps the screen when both URLs fail', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(makeState([makeRecord()])));
+    openURLMock.mockRejectedValue(new Error('failed'));
+
+    await renderDetail('rec-1');
+
+    await fireEvent.press(
+      await screen.findByRole('button', {
+        name: 'Abrir endereço no Waze: Rua A, 123',
+      }),
+    );
+
+    expect(
+      await screen.findByText('Não foi possível abrir o Waze.'),
+    ).toBeOnTheScreen();
+    expect(screen.getByTestId('record-detail')).toBeOnTheScreen();
+    expect(openURLMock).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['empty', ''],
+    ['whitespace', '   '],
+  ])('hides the action when the address is %s', async (_label, address) => {
+    fetchMock.mockResolvedValue(
+      jsonResponse(makeState([makeRecord({ address })])),
+    );
+
+    await renderDetail('rec-1');
+    expect(await screen.findByTestId('record-detail')).toBeOnTheScreen();
+
+    expect(screen.queryByTestId('waze-action')).toBeNull();
+    expect(screen.queryByText('Abrir no Waze')).toBeNull();
   });
 });
