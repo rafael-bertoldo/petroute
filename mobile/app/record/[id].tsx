@@ -25,6 +25,7 @@ import {
   resolvePaymentStatus,
 } from '../../src/lib/payment';
 import { getOperationalStatus, isCompletedRecord } from '../../src/lib/status';
+import { openWaze, WAZE_ERROR_MESSAGE } from '../../src/lib/waze';
 import {
   minTouchTarget,
   radii,
@@ -279,6 +280,7 @@ function DetailContent({
   const [pendingControl, setPendingControl] = useState<StatusControl | null>(
     null,
   );
+  const [wazeFailed, setWazeFailed] = useState(false);
 
   const operationalStatus = getOperationalStatus(record);
   const activeTrip = isActiveTrip(record);
@@ -317,6 +319,18 @@ function DetailContent({
       setPendingControl(null);
     }
   }
+
+  async function runOpenWaze() {
+    setWazeFailed(false);
+    // `openWaze` never throws: it returns a result so a missing Waze app (or
+    // both URLs failing) stays a non-blocking inline message.
+    const result = await openWaze(record.address);
+    if (!result.ok) {
+      setWazeFailed(true);
+    }
+  }
+
+  const hasAddress = record.address.trim().length > 0;
 
   const pickupDate = record.pickupDate.trim()
     ? formatPickupDate(record.pickupDate)
@@ -472,6 +486,26 @@ function DetailContent({
         <Text selectable style={[styles.value, { color: theme.colors.text }]}>
           {record.address || 'Não informado'}
         </Text>
+        {hasAddress && (
+          <ActionButton
+            testID="waze-action"
+            variant="secondary"
+            label="Abrir no Waze"
+            accessibilityLabel={`Abrir endereço no Waze: ${record.address.trim()}`}
+            onPress={() => {
+              void runOpenWaze();
+            }}
+            style={styles.wazeButton}
+          />
+        )}
+        {wazeFailed && (
+          <Text
+            accessibilityLiveRegion="polite"
+            style={[styles.wazeError, { color: theme.colors.danger }]}
+          >
+            {WAZE_ERROR_MESSAGE}
+          </Text>
+        )}
       </Section>
 
       <Section theme={theme} title="Data da coleta">
@@ -669,6 +703,14 @@ const styles = StyleSheet.create({
   backButton: {
     marginTop: spacing.sm,
     minHeight: minTouchTarget,
+  },
+  wazeButton: {
+    marginTop: spacing.xs,
+  },
+  wazeError: {
+    fontSize: 15,
+    lineHeight: 22,
+    fontWeight: '600',
   },
   stateContent: {
     flexGrow: 1,
