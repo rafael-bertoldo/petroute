@@ -46,6 +46,12 @@
         "projectId": "4ecd5279-6590-4b50-ad62-264c4d01b56f"
       }
     },
-    "owner": "bertz_dev"
+    "owner": "bertz_dev",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/4ecd5279-6590-4b50-ad62-264c4d01b56f"
+    }
   }
 }

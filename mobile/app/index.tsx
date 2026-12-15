@@ -1,10 +1,9 @@
 import { useRouter } from 'expo-router';
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   FlatList,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -18,11 +17,7 @@ import { useAppTheme } from '../src/hooks/useAppTheme';
 import { useIsOnline } from '../src/hooks/useIsOnline';
 import { useRecords } from '../src/hooks/useRecords';
 import { useReturningToStoreMutation } from '../src/hooks/useReturningToStoreMutation';
-import {
-  formatPickupDate,
-  getRecordDates,
-  reconcileRecordDate,
-} from '../src/lib/date';
+import { getTodayIsoDate } from '../src/lib/date';
 import { sortActiveTripRecords } from '../src/lib/driverPriority';
 import { isCompletedRecord } from '../src/lib/status';
 import {
@@ -38,27 +33,6 @@ const SEGMENT_LABELS: Record<Segment, string> = {
   active: 'Em andamento',
   concluded: 'Concluídas',
 };
-
-/**
- * Mirrors the web date tabs: keep the current selection while it exists,
- * otherwise reconcile to the earliest available date.
- */
-function useReconciledRecordDate(dates: string[]) {
-  const [current, setCurrent] = useState<string | null>(null);
-  const datesKey = dates.join('\u0001');
-
-  useEffect(() => {
-    setCurrent((value) => reconcileRecordDate(value, dates));
-    // `datesKey` is the stable identity of the date list; using the array
-    // itself would reconcile on every poll even when the dates did not change.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [datesKey]);
-
-  const selected =
-    current && dates.includes(current) ? current : (dates[0] ?? null);
-
-  return [selected, setCurrent] as const;
-}
 
 function StateScreen({
   theme,
@@ -124,23 +98,16 @@ export default function HomeScreen() {
   }
 
   const items = data?.items ?? [];
-  const activeItems = items.filter((record) => !isCompletedRecord(record));
-  const concludedItems = items.filter(isCompletedRecord);
+  const today = getTodayIsoDate();
+  const todayItems = items.filter((record) => record.pickupDate === today);
+  const activeItems = todayItems.filter((record) => !isCompletedRecord(record));
+  const concludedItems = todayItems.filter(isCompletedRecord);
 
-  const activeDates = getRecordDates(activeItems);
-  const concludedDates = getRecordDates(concludedItems);
-  const [activeDate, setActiveDate] = useReconciledRecordDate(activeDates);
-  const [concludedDate, setConcludedDate] = useReconciledRecordDate(concludedDates);
-
-  const dates = segment === 'active' ? activeDates : concludedDates;
-  const selectedDate = segment === 'active' ? activeDate : concludedDate;
   const segmentRecords = segment === 'active' ? activeItems : concludedItems;
   const visibleRecords =
     segment === 'active'
-      ? sortActiveTripRecords(
-          segmentRecords.filter((record) => record.pickupDate === selectedDate),
-        )
-      : segmentRecords.filter((record) => record.pickupDate === selectedDate);
+      ? sortActiveTripRecords(segmentRecords)
+      : segmentRecords;
 
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -190,31 +157,23 @@ export default function HomeScreen() {
     return <LoadingScreen theme={theme} offline={!online} />;
   }
 
-  if (items.length === 0) {
+  if (todayItems.length === 0) {
     return (
       <StateScreen theme={theme} offline={!online}>
         <Text
           accessibilityLiveRegion="polite"
           style={[styles.stateText, { color: theme.colors.textMuted }]}
         >
-          Nenhum cadastro ainda. Volte à recepção para cadastrar.
+          Não há pets agendados hoje
         </Text>
       </StateScreen>
     );
   }
 
-  const selectedCounts = new Map<string, number>();
-  for (const record of segmentRecords) {
-    selectedCounts.set(
-      record.pickupDate,
-      (selectedCounts.get(record.pickupDate) ?? 0) + 1,
-    );
-  }
-
   const emptyMessage =
     segment === 'active'
-      ? 'Nenhum cadastro ativo nesta data.'
-      : 'Nenhum cadastro concluído nesta data.';
+      ? 'Nenhum cadastro ativo para hoje.'
+      : 'Nenhum cadastro concluído para hoje.';
 
   return (
     <View style={[styles.screen, { backgroundColor: theme.colors.background }]}>
@@ -317,75 +276,9 @@ export default function HomeScreen() {
           />
         )}
         ListHeaderComponent={
-          dates.length > 0 ? (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              accessibilityRole="tablist"
-              accessibilityLabel="Datas com cadastros"
-              style={styles.dateScroll}
-              contentContainerStyle={styles.dateList}
-            >
-              {dates.map((date) => {
-                const selected = date === selectedDate;
-                const count = selectedCounts.get(date) ?? 0;
-
-                return (
-                  <Pressable
-                    key={date}
-                    testID={`date-chip-${date}`}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected }}
-                    accessibilityLabel={`${formatPickupDate(date)}, ${count} cadastro${
-                      count === 1 ? '' : 's'
-                    }`}
-                    onPress={() =>
-                      segment === 'active'
-                        ? setActiveDate(date)
-                        : setConcludedDate(date)
-                    }
-                    style={({ pressed }) => [
-                      styles.dateChip,
-                      {
-                        backgroundColor: selected
-                          ? theme.colors.primary
-                          : theme.colors.surface,
-                        borderColor: selected
-                          ? theme.colors.primary
-                          : theme.colors.border,
-                        opacity: pressed ? 0.85 : 1,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.dateLabel,
-                        {
-                          color: selected
-                            ? theme.colors.onPrimary
-                            : theme.colors.text,
-                        },
-                      ]}
-                    >
-                      {formatPickupDate(date)}
-                    </Text>
-                    <Text
-                      style={[
-                        styles.dateCount,
-                        {
-                          color: selected
-                            ? theme.colors.onPrimary
-                            : theme.colors.textMuted,
-                        },
-                      ]}
-                    >
-                      {count}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-          ) : undefined
+          <View style={styles.todayHeader}>
+            <Text style={[styles.todayTitle, { color: theme.colors.text }]}>Pets de hoje</Text>
+          </View>
         }
         ListEmptyComponent={
           <Text style={[styles.emptyText, { color: theme.colors.textMuted }]}>
@@ -468,30 +361,11 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     paddingBottom: spacing.xl,
   },
-  dateScroll: {
+  todayHeader: {
     marginBottom: spacing.md,
   },
-  dateList: {
-    gap: spacing.sm,
-  },
-  dateChip: {
-    minHeight: minTouchTarget,
-    minWidth: 84,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.sm,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    borderRadius: radii.md,
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  dateLabel: {
-    fontSize: 15,
-    fontWeight: '600',
-  },
-  dateCount: {
-    fontSize: 13,
+  todayTitle: {
+    fontSize: 18,
     fontWeight: '700',
   },
   emptyText: {
