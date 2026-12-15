@@ -16,7 +16,8 @@
       "env": {
         "EXPO_PUBLIC_API_URL": "http://192.168.1.4:3002/api",
         "EXPO_PUBLIC_REALTIME_URL": "http://192.168.1.4:3002"
-      }
+      },
+      "channel": "development"
     },
     "preview": {
       "distribution": "internal",
@@ -26,7 +27,8 @@
       "env": {
         "EXPO_PUBLIC_API_URL": "https://REPLACE_WITH_PREVIEW_API/api",
         "EXPO_PUBLIC_REALTIME_URL": "https://REPLACE_WITH_PREVIEW_API"
-      }
+      },
+      "channel": "preview"
     },
     "production": {
       "autoIncrement": true,
@@ -36,7 +38,8 @@
       "env": {
         "EXPO_PUBLIC_API_URL": "https://petroute-production.up.railway.app/api",
         "EXPO_PUBLIC_REALTIME_URL": "https://petroute-production.up.railway.app"
-      }
+      },
+      "channel": "production"
     }
   }
 }
