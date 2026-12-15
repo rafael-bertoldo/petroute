@@ -57,3 +57,17 @@ model AppState {
 
   @@map("app_state")
 }
+
+model PushDevice {
+  id         String   @id @default(uuid())
+  token      String   @unique
+  platform   String
+  client     String
+  deviceId   String
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  lastSeenAt DateTime @default(now())
+
+  @@index([client])
+  @@map("push_devices")
+}
