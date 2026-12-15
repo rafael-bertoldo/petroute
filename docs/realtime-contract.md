@@ -203,6 +203,7 @@ No secrets stored.
 - Notification content (pt-BR):
   - `pet.created`: title `Novo pet na agenda`, body `Tutor: <tutor> — Pets: <lista>`.
   - `pet.return.ready`: title `Pet pronto para retorno`, body `Tutor: <tutor> — Pets: <lista>`.
+- Pushes use high delivery priority and the matching Android channel (`pet-created` or `pet-return-ready`) configured by the mobile app.
 - Failures are logged and do not fail the originating REST request.
 - Deduplication: client dedupes by `eventId`; server may keep send best-effort (no strict dedupe store in MVP).
 

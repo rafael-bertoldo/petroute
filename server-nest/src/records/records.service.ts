@@ -64,6 +64,7 @@ export class RecordsService {
     void this.push.sendToDrivers({
       title: 'Novo pet na agenda',
       body: `Tutor: ${record.tutor} — Pets: ${(record.pets ?? []).join(', ')}`,
+      channelId: 'pet-created',
       data: { event: 'pet.created', eventId: envelope.eventId, recordId: record.id },
     }).catch((error) => this.logger.error(`Push dispatch failed (pet.created): ${(error as Error).message}`));
   }
@@ -89,6 +90,7 @@ export class RecordsService {
     void this.push.sendToDrivers({
       title: 'Pet pronto para retorno',
       body: `Tutor: ${serialized.tutor} — Pets: ${(serialized.pets ?? []).join(', ')}`,
+      channelId: 'pet-return-ready',
       data: { event: 'pet.return.ready', eventId: envelope.eventId, recordId: serialized.id },
     }).catch((error) => this.logger.error(`Push dispatch failed (pet.return.ready): ${(error as Error).message}`));
     return { ok: true as const, eventId: envelope.eventId };
