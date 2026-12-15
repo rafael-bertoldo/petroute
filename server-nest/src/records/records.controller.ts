@@ -48,6 +48,13 @@ export class RecordsController {
     await this.records.delete(id);
   }
 
+  @Post('records/:id/notify-return-ready')
+  @HttpCode(HttpStatus.OK)
+  async notifyReturnReady(@Req() req: Request) {
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    return this.records.notifyReturnReady(id);
+  }
+
   @Patch('state')
   async patchState(@Req() req: Request) {
     const value = validateState(req.body);

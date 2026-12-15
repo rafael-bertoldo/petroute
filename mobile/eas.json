@@ -13,7 +13,8 @@
         "simulator": false
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "http://localhost:3002/api"
+        "EXPO_PUBLIC_API_URL": "http://192.168.1.4:3002/api",
+        "EXPO_PUBLIC_REALTIME_URL": "http://192.168.1.4:3002"
       }
     },
     "preview": {
@@ -22,13 +23,15 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://REPLACE_WITH_PREVIEW_API/api"
+        "EXPO_PUBLIC_API_URL": "https://REPLACE_WITH_PREVIEW_API/api",
+        "EXPO_PUBLIC_REALTIME_URL": "https://REPLACE_WITH_PREVIEW_API"
       }
     },
     "production": {
       "autoIncrement": true,
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://REPLACE_WITH_PROD_API/api"
+        "EXPO_PUBLIC_API_URL": "https://petroute-production.up.railway.app/api",
+        "EXPO_PUBLIC_REALTIME_URL": "https://petroute-production.up.railway.app"
       }
     }
   }

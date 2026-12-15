@@ -236,5 +236,18 @@ Global button: text `Retornando a loja`, `aria-pressed={returningToStore}`, and 
 - The approved specification source is [`US-03-UX-SPEC.md`](/home/bertoldo/projects/personal/petroute/US-03-UX-SPEC.md). It may be used by a future frontend US without changing this contract.
 - The future frontend scope is limited to CSS/component presentation of existing screens and states: no new route, endpoint, payload, persistence, status transition, polling rule, or dependency.
 
+## Realtime / Push (fundação MVP — implementação em andamento)
+
+Contrato detalhado: [`docs/realtime-contract.md`](/home/bertoldo/projects/personal/petroute/docs/realtime-contract.md).
+
+- Transporte: Socket.IO no mesmo servidor/porta da API Nest (`/socket.io`), namespace `/`.
+- Auth de conexão (sem login): handshake `auth/query` `{ client: 'driver' | 'reception', token? }`. Se `REALTIME_CLIENT_TOKEN` estiver definido, `token` é obrigatório.
+- Rooms: `role:driver`, `role:reception`.
+- Envelope padrão (server -> client): `{ event, eventId, occurredAt, version, payload }` (`eventId` UUID para dedupe; `version: 1`).
+- Semântica: entrega at-least-once possível; cliente deve deduplicar por `eventId`; ordem entre tipos não garantida; REST (`GET /api/records`) permanece fonte da verdade/fallback.
+- Eventos MVP: `pet.created` (após `POST /api/records`, para `role:driver` e `role:reception`) e `pet.return.ready` (após `POST /api/records/:id/notify-return-ready`, para `role:driver` e `role:reception`, sem alterar status). Endpoint notify-return-ready: `200 { "ok": true, "eventId": "..." }`; `404/422` envelope padrão.
+- Eventos futuros (somente contrato, sem implementação): `driver.location.updated`, `driver.tracking.started`, `driver.tracking.stopped`.
+- Push foundation (best-effort): `POST/DELETE /api/push/register` registra token Expo (`ExponentPushToken...`) para `client=driver`; envio via Expo Push API em `pet.created`/`pet.return.ready`; falha de push não quebra REST.
+
 ## Out of Scope
-Authentication, editing/deletion, per-pet status, SSE/WebSocket, push notifications, complete offline support, coordinates, filters, and pagination.
+Authentication/login completo, edição/exclusão por perfil, status por pet individual, GPS/location streaming em tempo real (apenas contrato reservado), push para cliente final, garantia de entrega com app fechado além do push best-effort suportado pelo SO/provedor, offline completo, filtros e paginação.

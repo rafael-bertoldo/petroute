@@ -26,6 +26,14 @@ export function getRecordDates(
   return Array.from(dates).sort((left, right) => left.localeCompare(right));
 }
 
+/** Local calendar date in ISO `AAAA-MM-DD` format. */
+export function getTodayIsoDate(date: Date = new Date()): string {
+  const year = String(date.getFullYear());
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
 /**
  * Keeps the current selection while it is still available, otherwise falls
  * back to the preferred date (when provided) or to the earliest date.

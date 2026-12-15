@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ApiError, updateRecordDetails, type RecordDetailsPatch, type RecordFieldErrors, type RecordStatusPatch } from '../api';
+import { ApiError, notifyReturnReady, updateRecordDetails, type RecordDetailsPatch, type RecordFieldErrors, type RecordStatusPatch } from '../api';
 import type { PaymentStatus, PetRecord, PickupStatus, ReturnStatus } from '../types';
 import { formatPickupDate } from '../date';
 import { buildWazeUrl } from '../waze';
@@ -35,6 +35,9 @@ export default function PetRecordCard({
   const [pending, setPending] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [error, setError] = useState(false);
+  const [notifying, setNotifying] = useState(false);
+  const [notifyMessage, setNotifyMessage] = useState<string | null>(null);
+  const [notifyError, setNotifyError] = useState<string | null>(null);
   const [statusOverride, setStatusOverride] = useState<StatusSnapshot | null>(null);
   const [editingFields, setEditingFields] = useState({
     address: false,
@@ -242,6 +245,21 @@ export default function PetRecordCard({
     }
   }
 
+  async function handleNotifyReturnReady(): Promise<void> {
+    if (notifying) return;
+    setNotifying(true);
+    setNotifyError(null);
+    setNotifyMessage(null);
+    try {
+      await notifyReturnReady(record.id);
+      setNotifyMessage('Motorista notificado.');
+    } catch (caught) {
+      setNotifyError(caught instanceof ApiError ? caught.message : 'Não foi possível notificar o motorista.');
+    } finally {
+      setNotifying(false);
+    }
+  }
+
   function renderPickupControl() {
     if (pickupStatus === 'pendente') {
       return (
@@ -312,6 +330,17 @@ export default function PetRecordCard({
         <div className="record-card-statuses">
           {isActiveTrip && <span className="active-trip-badge">Em rota</span>}
           <span className={`operational-status operational-status-${operationalStatusTone}`}>Status: {operationalStatus}</span>
+          {editable && !readOnly && !isConcluded && (pickupStatus === 'coletado' || hasValidInServiceStatus) && returnStatus !== 'a_caminho' && returnStatus !== 'entregue' && (
+            <button
+              type="button"
+              className="status-button status-button-secondary"
+              onClick={() => void handleNotifyReturnReady()}
+              disabled={notifying || savingDetails}
+              aria-busy={notifying}
+            >
+              {notifying ? 'Notificando...' : 'Avisar motorista: pronto para retorno'}
+            </button>
+          )}
         </div>
       </div>
 
@@ -469,6 +498,8 @@ export default function PetRecordCard({
         </div>
       )}
 
+      {notifyMessage && <p className="form-success" role="status">{notifyMessage}</p>}
+      {notifyError && <p className="status-error" role="alert">{notifyError}</p>}
       {error && (
         <p className="status-error" role="alert">
           Não foi possível atualizar o status.

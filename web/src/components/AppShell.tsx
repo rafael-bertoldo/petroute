@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useLocation } from 'react-router-dom';
 import { useAppStateContext } from '../hooks/AppStateProvider';
 import type { Theme } from '../theme';
 import PetRegistrationModal from './PetRegistrationModal';
 import PrimaryNavigation from './PrimaryNavigation';
+import RealtimeStatusBadge from './RealtimeStatusBadge';
 import ThemeToggle from './ThemeToggle';
+
+const OPERATIONAL_ROUTES = new Set(['/pets-do-dia', '/agenda', '/motorista', '/mapa']);
 
 type AppShellProps = {
   theme: Theme;
@@ -13,6 +17,8 @@ type AppShellProps = {
 
 export default function AppShell({ theme, onToggleTheme, children }: AppShellProps) {
   const { refresh } = useAppStateContext();
+  const { pathname } = useLocation();
+  const showRealtimeStatus = OPERATIONAL_ROUTES.has(pathname);
   const [registrationOpen, setRegistrationOpen] = useState(false);
   const [announcement, setAnnouncement] = useState<string | null>(null);
 
@@ -49,6 +55,7 @@ export default function AppShell({ theme, onToggleTheme, children }: AppShellPro
               <span aria-hidden="true">+</span>
               <span>Cadastrar</span>
             </button>
+            {showRealtimeStatus && <RealtimeStatusBadge />}
             <ThemeToggle theme={theme} onToggle={onToggleTheme} />
           </div>
         </aside>
