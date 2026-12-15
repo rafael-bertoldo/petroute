@@ -1,6 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getState } from '../api';
 import type { AppState } from '../types';
+import {
+  connectRealtime,
+  disconnectRealtime,
+  getRealtimeStatus,
+  isDuplicateEvent,
+  subscribeRealtime,
+  subscribeRealtimeConnect,
+  subscribeRealtimeStatus,
+  type RealtimeStatus,
+} from '../realtime';
 
 const POLL_INTERVAL_MS = 2000;
 /** A request pending this long is treated as stuck and replaced on the next tick. */
@@ -12,6 +22,7 @@ type UseAppStateResult = {
   error: boolean;
   refresh: () => void;
   removeRecord: (id: string) => void;
+  realtimeStatus: RealtimeStatus;
 };
 
 type UseAppStateOptions = {
@@ -32,6 +43,7 @@ export function useAppState({ enabled = true }: UseAppStateOptions = {}): UseApp
   const [state, setState] = useState<AppState | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const [realtimeStatus, setRealtimeStatus] = useState<RealtimeStatus>(() => getRealtimeStatus());
 
   const mountedRef = useRef(true);
   const hasLoadedRef = useRef(false);
@@ -75,11 +87,29 @@ export function useAppState({ enabled = true }: UseAppStateOptions = {}): UseApp
     if (!enabled) {
       activeControllerRef.current?.abort();
       activeControllerRef.current = null;
+      disconnectRealtime();
+      setRealtimeStatus('disconnected');
       return;
     }
 
     mountedRef.current = true;
     void load();
+    connectRealtime();
+
+    const onRealtimeEvent = (envelope: { eventId?: string }) => {
+      if (isDuplicateEvent(envelope.eventId)) return;
+      void load();
+    };
+    const onReconnect = () => {
+      // Resync after (re)connect to cover events missed while disconnected.
+      void load();
+    };
+    const unsubCreated = subscribeRealtime('pet.created', onRealtimeEvent);
+    const unsubReady = subscribeRealtime('pet.return.ready', onRealtimeEvent);
+    const unsubConnect = subscribeRealtimeConnect(onReconnect);
+    const unsubStatus = subscribeRealtimeStatus((next) => {
+      if (mountedRef.current) setRealtimeStatus(next);
+    });
 
     const intervalId = window.setInterval(() => {
       // Let a slow response finish instead of aborting it on every tick.
@@ -94,6 +124,11 @@ export function useAppState({ enabled = true }: UseAppStateOptions = {}): UseApp
       activeControllerRef.current?.abort();
       activeControllerRef.current = null;
       window.clearInterval(intervalId);
+      unsubCreated();
+      unsubReady();
+      unsubConnect();
+      unsubStatus();
+      disconnectRealtime();
     };
   }, [enabled, load]);
 
@@ -107,5 +142,5 @@ export function useAppState({ enabled = true }: UseAppStateOptions = {}): UseApp
       : current);
   }, []);
 
-  return { state, loading, error, refresh, removeRecord };
+  return { state, loading, error, refresh, removeRecord, realtimeStatus };
 }

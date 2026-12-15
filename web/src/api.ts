@@ -303,6 +303,21 @@ export async function deleteRecord(id: string): Promise<void> {
   }
 }
 
+export async function notifyReturnReady(id: string): Promise<void> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}/records/${encodeURIComponent(id)}/notify-return-ready`, {
+      method: 'POST',
+    });
+  } catch {
+    throw new ApiError('INTERNAL_ERROR', 'Não foi possível notificar o motorista.');
+  }
+
+  if (!response.ok) {
+    throw await readApiError(response, 'Não foi possível notificar o motorista.');
+  }
+}
+
 export async function setReturningToStore(value: boolean): Promise<boolean> {
   let response: Response;
   try {

@@ -1,15 +1,24 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { notFound, ValidationException } from '../common/errors';
 import type { FieldErrors } from '../common/errors';
 import { CreateInput, DetailsPatch, StatusPatch } from './validation';
 import { PickupEstimatorService } from './pickup-estimator.service';
+import { RealtimeService } from '../realtime/realtime.service';
+import { PushService } from '../push/push.service';
+import { isPickupDateToday } from './notification-date';
 
 @Injectable()
 export class RecordsService {
+  private readonly logger = new Logger(RecordsService.name);
+  // Injectable field (not constructor param) so Nest DI metadata is unaffected.
+  private now: () => Date = () => new Date();
+
   constructor(
     private readonly prisma: PrismaService,
+    private readonly realtime: RealtimeService,
+    private readonly push: PushService,
     private readonly estimator: PickupEstimatorService = new PickupEstimatorService(),
   ) {}
 
@@ -31,7 +40,58 @@ export class RecordsService {
     const record = await this.prisma.petRecord.create({
       data: { id: randomUUID(), ...input, pickupStatus: 'pendente', returnStatus: 'pendente' },
     });
-    return this.serialize(record);
+    const serialized = this.serialize(record);
+    this.publishPetCreated(serialized);
+    return serialized;
+  }
+
+  private publishPetCreated(record: any) {
+    const payload = {
+      recordId: record.id,
+      tutor: record.tutor,
+      pets: record.pets,
+      pickupDate: record.pickupDate,
+      pickupTime: record.pickupTime,
+      address: record.address,
+    };
+    const envelope = this.realtime.emitToRoles(['driver', 'reception'], 'pet.created', payload);
+
+    if (!isPickupDateToday(record.pickupDate, this.now())) {
+      this.logger.log(`Push skipped (pet.created): pickupDate is not today recordId=${record.id} pickupDate=${record.pickupDate ?? 'null'}`);
+      return;
+    }
+
+    void this.push.sendToDrivers({
+      title: 'Novo pet na agenda',
+      body: `Tutor: ${record.tutor} — Pets: ${(record.pets ?? []).join(', ')}`,
+      data: { event: 'pet.created', eventId: envelope.eventId, recordId: record.id },
+    }).catch((error) => this.logger.error(`Push dispatch failed (pet.created): ${(error as Error).message}`));
+  }
+
+  async notifyReturnReady(id: string) {
+    const record = await this.prisma.petRecord.findUnique({ where: { id } });
+    if (!record) notFound();
+    const serialized = this.serialize(record);
+    if (serialized.completed) {
+      throw new ValidationException('Não foi possível notificar retorno para um cadastro concluído.', {
+        returnStatus: 'Cadastro concluído não pode ser notificado para retorno.',
+      });
+    }
+    const payload = {
+      recordId: serialized.id,
+      tutor: serialized.tutor,
+      pets: serialized.pets,
+      pickupDate: serialized.pickupDate,
+      pickupTime: serialized.pickupTime,
+      address: serialized.address,
+    };
+    const envelope = this.realtime.emitToRoles(['driver', 'reception'], 'pet.return.ready', payload);
+    void this.push.sendToDrivers({
+      title: 'Pet pronto para retorno',
+      body: `Tutor: ${serialized.tutor} — Pets: ${(serialized.pets ?? []).join(', ')}`,
+      data: { event: 'pet.return.ready', eventId: envelope.eventId, recordId: serialized.id },
+    }).catch((error) => this.logger.error(`Push dispatch failed (pet.return.ready): ${(error as Error).message}`));
+    return { ok: true as const, eventId: envelope.eventId };
   }
 
   async updateDetails(id: string, patch: DetailsPatch) {

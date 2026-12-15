@@ -599,6 +599,16 @@ button:disabled {
   background: #e0e9f0;
 }
 
+.status-button-secondary {
+  background: #fff7ed;
+  color: #9a3412;
+  border-color: #fdba74;
+}
+
+.status-button-secondary:hover:not(:disabled) {
+  background: #ffedd5;
+}
+
 .status-done {
   color: #176b45;
   font-weight: 600;
@@ -2683,3 +2693,24 @@ button.month-calendar-cell {
     gap: 4px;
   }
 }
+
+
+/* Realtime connection indicator (sidebar) */
+.realtime-badge {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.78rem;
+  color: #52606d;
+  padding: 0.15rem 0;
+}
+.realtime-badge-dot {
+  font-size: 0.7rem;
+  line-height: 1;
+}
+.realtime-badge-connected .realtime-badge-dot { color: #1f8f5f; }
+.realtime-badge-connecting .realtime-badge-dot,
+.realtime-badge-reconnecting .realtime-badge-dot { color: #c47a00; }
+.realtime-badge-disconnected .realtime-badge-dot { color: #8a98a5; }
+.realtime-badge-error .realtime-badge-dot { color: #c0392b; }

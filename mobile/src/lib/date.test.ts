@@ -1,6 +1,7 @@
 import {
   formatPickupDate,
   getRecordDates,
+  getTodayIsoDate,
   reconcileRecordDate,
 } from './date';
 
@@ -70,6 +71,21 @@ describe('reconcileRecordDate', () => {
 
   it('returns null when there are no dates', () => {
     expect(reconcileRecordDate('2026-12-03', [])).toBeNull();
+  });
+});
+
+describe('getTodayIsoDate', () => {
+  it('returns the device local calendar date in YYYY-MM-DD format', () => {
+    expect(getTodayIsoDate(new Date(2026, 11, 15, 23, 59, 59))).toBe('2026-12-15');
+    expect(getTodayIsoDate(new Date(2026, 0, 5, 0, 0, 0))).toBe('2026-01-05');
+  });
+
+  it('uses the provided "now" value deterministically (local clock)', () => {
+    const morning = new Date(2026, 11, 15, 8, 0, 0);
+    const lateNight = new Date(2026, 11, 15, 23, 30, 0);
+
+    expect(getTodayIsoDate(morning)).toBe('2026-12-15');
+    expect(getTodayIsoDate(lateNight)).toBe('2026-12-15');
   });
 });
 

@@ -6,8 +6,21 @@ import type { AppState, PetRecord } from '../types';
 
 const getStateMock = vi.hoisted(() => vi.fn());
 vi.mock('../api', () => ({ getState: getStateMock }));
+vi.mock('../realtime', () => ({
+  connectRealtime: vi.fn(),
+  disconnectRealtime: vi.fn(),
+  subscribeRealtime: vi.fn(() => () => {}),
+  subscribeRealtimeConnect: vi.fn(() => () => {}),
+  subscribeRealtimeStatus: vi.fn((cb: (s: 'disconnected' | 'connecting' | 'connected' | 'reconnecting' | 'error') => void) => {
+    cb('disconnected');
+    return () => {};
+  }),
+  getRealtimeStatus: vi.fn(() => 'disconnected'),
+  isDuplicateEvent: vi.fn(() => false),
+}));
 
 import { useAppState } from './useAppState';
+import * as realtime from '../realtime';
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -48,6 +61,18 @@ async function advance(ms: number): Promise<void> {
 afterEach(() => {
   cleanup();
   getStateMock.mockReset();
+  vi.mocked(realtime.connectRealtime).mockClear();
+  vi.mocked(realtime.disconnectRealtime).mockClear();
+  vi.mocked(realtime.subscribeRealtime).mockReset();
+  vi.mocked(realtime.subscribeRealtime).mockReturnValue(() => {});
+  vi.mocked(realtime.subscribeRealtimeConnect).mockReset();
+  vi.mocked(realtime.subscribeRealtimeConnect).mockReturnValue(() => {});
+  vi.mocked(realtime.subscribeRealtimeStatus).mockReset();
+  vi.mocked(realtime.subscribeRealtimeStatus).mockImplementation((cb: (s: 'disconnected' | 'connecting' | 'connected' | 'reconnecting' | 'error') => void) => { cb('disconnected'); return () => {}; });
+  vi.mocked(realtime.getRealtimeStatus).mockReset();
+  vi.mocked(realtime.getRealtimeStatus).mockReturnValue('disconnected');
+  vi.mocked(realtime.isDuplicateEvent).mockReset();
+  vi.mocked(realtime.isDuplicateEvent).mockReturnValue(false);
   vi.useRealTimers();
 });
 
@@ -124,5 +149,70 @@ describe('useAppState', () => {
     expect(getStateMock).toHaveBeenCalledTimes(2);
     expect((getStateMock.mock.calls[0][0] as AbortSignal).aborted).toBe(true);
     expect(result.current.state).toBe(secondState);
+  });
+
+  it('refetches on realtime connect and dedupes duplicate eventIds', async () => {
+    let connectHandler: (() => void) | undefined;
+    let eventHandler: ((e: { eventId?: string }) => void) | undefined;
+    (realtime.subscribeRealtimeConnect as ReturnType<typeof vi.fn>).mockImplementation((cb: () => void) => {
+      connectHandler = cb;
+      return () => {};
+    });
+    (realtime.subscribeRealtime as ReturnType<typeof vi.fn>).mockImplementation((_event: string, cb: (e: { eventId?: string }) => void) => {
+      eventHandler = cb;
+      return () => {};
+    });
+    (realtime.isDuplicateEvent as ReturnType<typeof vi.fn>).mockImplementation((id?: string) => id === 'dup-1');
+
+    getStateMock.mockResolvedValue(firstState);
+    renderHook(() => useAppState());
+    await act(async () => { await Promise.resolve(); });
+    const callsAfterMount = getStateMock.mock.calls.length; // initial load + connect handler
+
+    // Reconnect triggers resync.
+    act(() => { connectHandler?.(); });
+    await act(async () => { await Promise.resolve(); });
+    expect(getStateMock.mock.calls.length).toBe(callsAfterMount + 1);
+
+    // Duplicate event is ignored.
+    act(() => { eventHandler?.({ eventId: 'dup-1' }); });
+    await act(async () => { await Promise.resolve(); });
+    expect(getStateMock.mock.calls.length).toBe(callsAfterMount + 1);
+
+    // New event triggers refetch.
+    act(() => { eventHandler?.({ eventId: 'new-1' }); });
+    await act(async () => { await Promise.resolve(); });
+    expect(getStateMock.mock.calls.length).toBe(callsAfterMount + 2);
+  });
+
+  it('cleans up realtime subscriptions and disconnects on unmount', async () => {
+    const unsubConnect = vi.fn();
+    const unsubStatus = vi.fn();
+    const unsubEvent = vi.fn();
+    (realtime.subscribeRealtimeConnect as ReturnType<typeof vi.fn>).mockReturnValue(unsubConnect);
+    (realtime.subscribeRealtimeStatus as ReturnType<typeof vi.fn>).mockImplementation((cb: (s: string) => void) => { cb('disconnected'); return unsubStatus; });
+    (realtime.subscribeRealtime as ReturnType<typeof vi.fn>).mockReturnValue(unsubEvent);
+
+    getStateMock.mockResolvedValue(firstState);
+    const { unmount } = renderHook(() => useAppState());
+    await act(async () => { await Promise.resolve(); });
+    unmount();
+
+    expect(unsubConnect).toHaveBeenCalled();
+    expect(unsubStatus).toHaveBeenCalled();
+    expect(unsubEvent).toHaveBeenCalled();
+    expect(realtime.disconnectRealtime).toHaveBeenCalled();
+  });
+
+  it('exposes realtimeStatus from the realtime module', async () => {
+    (realtime.getRealtimeStatus as ReturnType<typeof vi.fn>).mockReturnValue('connected');
+    (realtime.subscribeRealtimeStatus as ReturnType<typeof vi.fn>).mockImplementation((cb: (s: string) => void) => {
+      cb('connected');
+      return () => {};
+    });
+    getStateMock.mockResolvedValue(firstState);
+    const { result } = renderHook(() => useAppState());
+    await act(async () => { await Promise.resolve(); });
+    expect(result.current.realtimeStatus).toBe('connected');
   });
 });
