@@ -15,6 +15,7 @@ export type RegisterPushDeviceInput = {
 export type PushMessage = {
   title: string;
   body: string;
+  channelId: 'pet-created' | 'pet-return-ready';
   data: Record<string, string>;
 };
 
@@ -87,7 +88,15 @@ export class PushService {
             'Content-Type': 'application/json',
             ...(process.env.EXPO_PUSH_ACCESS_TOKEN ? { Authorization: `Bearer ${process.env.EXPO_PUSH_ACCESS_TOKEN}` } : {}),
           },
-          body: JSON.stringify(chunk.map((to) => ({ to, sound: 'default', title: message.title, body: message.body, data: message.data }))),
+          body: JSON.stringify(chunk.map((to) => ({
+            to,
+            sound: 'default',
+            priority: 'high',
+            channelId: message.channelId,
+            title: message.title,
+            body: message.body,
+            data: message.data,
+          }))),
         });
         if (!res.ok) {
           const text = await res.text().catch(() => '');
