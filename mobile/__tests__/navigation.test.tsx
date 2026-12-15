@@ -50,12 +50,15 @@ const originalFetch = global.fetch;
 const fetchMock = jest.fn();
 
 beforeEach(() => {
+  jest.useFakeTimers();
+  jest.setSystemTime(new Date(2026, 11, 3, 12, 0, 0));
   fetchMock.mockReset();
   fetchMock.mockResolvedValue(jsonResponse({ items: [], returningToStore: false }));
   global.fetch = fetchMock as unknown as typeof fetch;
 });
 
 afterEach(() => {
+  jest.useRealTimers();
   queryClient.clear();
   global.fetch = originalFetch;
   jest.clearAllMocks();
@@ -68,7 +71,7 @@ describe('base navigation', () => {
     expect(screen).toHavePathname('/');
     expect(
       await screen.findByText(
-        'Nenhum cadastro ainda. Volte à recepção para cadastrar.',
+        'Não há pets agendados hoje',
       ),
     ).toBeOnTheScreen();
   });

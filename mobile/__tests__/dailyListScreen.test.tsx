@@ -100,6 +100,8 @@ async function renderHome() {
 }
 
 beforeEach(() => {
+  jest.useFakeTimers();
+  jest.setSystemTime(new Date(2026, 11, 3, 12, 0, 0));
   fetchMock.mockReset();
   mockPush.mockReset();
   global.fetch = fetchMock as unknown as typeof fetch;
@@ -144,13 +146,14 @@ describe('daily list screen', () => {
 
     expect(
       await screen.findByText(
-        'Nenhum cadastro ainda. Volte à recepção para cadastrar.',
+        'Não há pets agendados hoje',
       ),
     ).toBeOnTheScreen();
   });
 
   it('shows the first-load error and retries with the button', async () => {
     jest.useFakeTimers();
+    jest.setSystemTime(new Date(2026, 11, 3, 12, 0, 0));
     fetchMock.mockRejectedValue(new TypeError('Network request failed'));
 
     await renderHome();
@@ -218,7 +221,7 @@ describe('daily list screen', () => {
           makeRecord({
             id: 'done-1',
             pets: ['Bidu'],
-            pickupDate: '2026-12-04',
+            pickupDate: '2026-12-03',
             pickupStatus: 'coletado',
             returnStatus: 'entregue',
             completed: true,
@@ -240,12 +243,12 @@ describe('daily list screen', () => {
     expect(screen.getByText('Status: Concluído')).toBeOnTheScreen();
   });
 
-  it('lists dates ascending and switches the selected date', async () => {
+  it('shows only pets scheduled for today', async () => {
     fetchMock.mockResolvedValue(
       jsonResponse(
         makeState([
-          makeRecord({ id: 'day-2', pets: ['Mimi'], pickupDate: '2026-12-04' }),
-          makeRecord({ id: 'day-1', pets: ['Rex'], pickupDate: '2026-12-03' }),
+          makeRecord({ id: 'tomorrow', pets: ['Mimi'], pickupDate: '2026-12-04' }),
+          makeRecord({ id: 'today', pets: ['Rex'], pickupDate: '2026-12-03' }),
         ]),
       ),
     );
@@ -254,20 +257,22 @@ describe('daily list screen', () => {
 
     expect(await screen.findByText('Rex')).toBeOnTheScreen();
     expect(screen.queryByText('Mimi')).toBeNull();
+    expect(screen.getByText('Pets de hoje')).toBeOnTheScreen();
+  });
 
-    const chips = screen.getAllByTestId(/^date-chip-/);
-    expect(chips.map((chip) => chip.props.testID)).toEqual([
-      'date-chip-2026-12-03',
-      'date-chip-2026-12-04',
-    ]);
+  it('shows the today empty state when there are only future or past records', async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse(
+        makeState([
+          makeRecord({ id: 'tomorrow', pickupDate: '2026-12-04' }),
+          makeRecord({ id: 'yesterday', pickupDate: '2026-12-02' }),
+        ]),
+      ),
+    );
 
-    await fireEvent.press(screen.getByTestId('date-chip-2026-12-04'));
+    await renderHome();
 
-    expect(screen.getByText('Mimi')).toBeOnTheScreen();
-    expect(screen.queryByText('Rex')).toBeNull();
-    expect(
-      screen.queryByText('Nenhum cadastro ativo nesta data.'),
-    ).toBeNull();
+    expect(await screen.findByText('Não há pets agendados hoje')).toBeOnTheScreen();
   });
 
   it('renders active records in priority order', async () => {
@@ -312,6 +317,7 @@ describe('daily list screen', () => {
 
   it('keeps the last data when a background refetch fails', async () => {
     jest.useFakeTimers();
+    jest.setSystemTime(new Date(2026, 11, 3, 12, 0, 0));
     fetchMock
       .mockResolvedValueOnce(jsonResponse(makeState([makeRecord()])))
       .mockRejectedValue(new TypeError('Network request failed'));
@@ -497,6 +503,7 @@ describe('returning to store toggle', () => {
 
   it('sends a single PATCH while the 2000 ms poll keeps running', async () => {
     jest.useFakeTimers();
+    jest.setSystemTime(new Date(2026, 11, 3, 12, 0, 0));
     let patchCount = 0;
     let state: AppState = makeState([makeRecord()]);
 
