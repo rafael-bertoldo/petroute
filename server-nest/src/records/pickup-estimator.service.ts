@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 
-export const STORE_ADDRESS = 'Av. Adda Mascarenhas de Morais, 787, loja 6, Jardim Planalto, Porto Alegre/RS, CEP 91220-140';
+// Provider-resolvable variant (Nominatim/OSM) for the PetRoute store origin.
+export const STORE_ADDRESS = 'Av. Dona Adda Mascarenhas de Moraes, 787, Porto Alegre - RS, 91220-140';
 
 export type PickupEstimate = {
   estimatedDistanceKm: number | null;

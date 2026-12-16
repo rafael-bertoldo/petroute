@@ -84,7 +84,7 @@ The API derives `paid` and `completed` (read-only) and does not expose the outbo
 Registros antigos em disco (sem os campos de status) devem ser migrados na leitura para `pendente`/`pendente`.
 
 ### Pickup Distance/Time Estimate (store -> tutor)
-- Origin (fixed): `Av. Adda Mascarenhas de Morais, 787, loja 6, Jardim Planalto, Porto Alegre/RS, CEP 91220-140`.
+- Origin (fixed): `Av. Dona Adda Mascarenhas de Moraes, 787, Porto Alegre - RS, 91220-140` (Nominatim/OSM-resolvable variant of the PetRoute store address).
 - Calculation: on `POST /api/records`, backend calculates the estimated driving route **store -> tutor address** using public/free providers (Nominatim/OSM geocoding + OSRM public routing), with timeout and no API key.
 - Recalculation: on `PATCH /api/records/:id/details`, backend recalculates **only when the address changes** (after trim comparison). If the address does not change, existing persisted estimate is preserved and provider is not called.
 - Returned fields (compatibility names kept): `estimatedRoundTripDistanceKm` and `estimatedRoundTripDurationMin` represent the round-trip estimate (ida + volta) derived from the calculated store->tutor route (`outbound * 2`). This keeps existing frontend/mobile contract names stable.
