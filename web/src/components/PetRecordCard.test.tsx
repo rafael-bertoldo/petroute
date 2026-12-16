@@ -107,7 +107,7 @@ describe('PetRecordCard US-03 card states and icon editing', () => {
     );
 
     const pencilButtons = Array.from(container.querySelectorAll<HTMLButtonElement>('.pencil-button'));
-    expect(pencilButtons).toHaveLength(5);
+    expect(pencilButtons).toHaveLength(7);
 
     for (const button of pencilButtons) {
       expect(button.textContent).toBe('✎');
@@ -118,6 +118,50 @@ describe('PetRecordCard US-03 card states and icon editing', () => {
       expect(controlsId).toBeTruthy();
       expect(container.querySelector(`#${controlsId}`)).not.toBeNull();
     }
+  });
+
+  it('allows editing pickup date inline', () => {
+    const editableRecord = {
+      ...record,
+      completed: false,
+      pickupStatus: 'pendente' as const,
+      returnStatus: 'pendente' as const,
+    };
+    render(<PetRecordCard record={editableRecord} editable onStatusChange={vi.fn(async () => undefined)} />);
+
+    const editDateButton = screen.getByRole('button', { name: 'Editar data da coleta' });
+    expect(editDateButton.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(editDateButton);
+
+    const input = screen.getByLabelText('Data da coleta') as HTMLInputElement;
+    expect(input.getAttribute('type')).toBe('date');
+    expect(input.value).toBe('2026-12-03');
+
+    fireEvent.change(input, { target: { value: '2026-12-05' } });
+    expect((screen.getByLabelText('Data da coleta') as HTMLInputElement).value).toBe('2026-12-05');
+    expect(screen.getByRole('button', { name: 'Salvar' })).toBeTruthy();
+  });
+
+  it('allows editing pickup time inline', () => {
+    const editableRecord = {
+      ...record,
+      completed: false,
+      pickupStatus: 'pendente' as const,
+      returnStatus: 'pendente' as const,
+    };
+    render(<PetRecordCard record={editableRecord} editable onStatusChange={vi.fn(async () => undefined)} />);
+
+    const editTimeButton = screen.getByRole('button', { name: 'Editar horário da coleta' });
+    expect(editTimeButton.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(editTimeButton);
+
+    const input = screen.getByLabelText('Horário da coleta') as HTMLInputElement;
+    expect(input.getAttribute('type')).toBe('time');
+    expect(input.value).toBe('14:30');
+
+    fireEvent.change(input, { target: { value: '15:45' } });
+    expect((screen.getByLabelText('Horário da coleta') as HTMLInputElement).value).toBe('15:45');
+    expect(screen.getByRole('button', { name: 'Salvar' })).toBeTruthy();
   });
 });
 

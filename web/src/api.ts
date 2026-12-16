@@ -41,6 +41,8 @@ export type RecordDetailsPatch = {
   paymentStatus: PaymentStatus;
   outstandingAmount?: number | null;
   pets: string[];
+  pickupDate: string;
+  pickupTime: string;
 };
 
 const LIST_ERROR_MESSAGE = 'Não foi possível carregar os cadastros.';
