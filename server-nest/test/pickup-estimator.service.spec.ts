@@ -1,0 +1,105 @@
+import { PickupEstimatorService, STORE_ADDRESS } from '../src/records/pickup-estimator.service';
+
+describe('PickupEstimatorService', () => {
+  const originalFetch = global.fetch;
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+    jest.restoreAllMocks();
+  });
+
+  function mockFetchSequence(responses: Array<{ ok: boolean; json?: any }>) {
+    const fn = jest.fn();
+    responses.forEach((response) => {
+      fn.mockResolvedValueOnce({
+        ok: response.ok,
+        json: async () => response.json,
+      });
+    });
+    global.fetch = fn as any;
+    return fn;
+  }
+
+  it('returns route estimate from OSRM when geocoding and routing succeed', async () => {
+    const fetchMock = mockFetchSequence([
+      { ok: true, json: [{ lat: '-30.0', lon: '-51.2' }] }, // origin
+      { ok: true, json: [{ lat: '-30.1', lon: '-51.3' }] }, // destination
+      { ok: true, json: { code: 'Ok', routes: [{ distance: 12345, duration: 1500 }] } },
+    ]);
+    const service = new PickupEstimatorService();
+
+    const result = await service.estimate('Rua do Tutor, 100');
+
+    expect(result).toEqual({
+      estimatedDistanceKm: 12.3,
+      estimatedDurationMin: 25,
+      estimatedRoundTripDistanceKm: 24.6,
+      estimatedRoundTripDurationMin: 50,
+      estimatedOriginAddress: STORE_ADDRESS,
+      estimatedProvider: 'osrm-nominatim',
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(String(fetchMock.mock.calls[2][0])).toContain('router.project-osrm.org/route/v1/driving/');
+  });
+
+  it('returns unavailable (null estimate) when provider/geocoding fails without throwing', async () => {
+    global.fetch = jest.fn().mockRejectedValue(new Error('timeout')) as any;
+    const service = new PickupEstimatorService();
+
+    await expect(service.estimate('Rua sem rota')).resolves.toEqual({
+      estimatedDistanceKm: null,
+      estimatedDurationMin: null,
+      estimatedRoundTripDistanceKm: null,
+      estimatedRoundTripDurationMin: null,
+      estimatedOriginAddress: STORE_ADDRESS,
+      estimatedProvider: 'unavailable',
+    });
+  });
+
+  it('returns unavailable when no geocoding result is found', async () => {
+    mockFetchSequence([
+      { ok: true, json: [{ lat: '-30.0', lon: '-51.2' }] }, // origin
+      { ok: true, json: [] }, // destination not found
+    ]);
+    const service = new PickupEstimatorService();
+
+    const result = await service.estimate('Endereco incompleto');
+
+    expect(result.estimatedProvider).toBe('unavailable');
+    expect(result.estimatedDistanceKm).toBeNull();
+    expect(result.estimatedDurationMin).toBeNull();
+  });
+
+  it('uses in-memory cache for same normalized address', async () => {
+    const fetchMock = mockFetchSequence([
+      { ok: true, json: [{ lat: '-30.0', lon: '-51.2' }] },
+      { ok: true, json: [{ lat: '-30.1', lon: '-51.3' }] },
+      { ok: true, json: { code: 'Ok', routes: [{ distance: 10000, duration: 1200 }] } },
+    ]);
+    const service = new PickupEstimatorService();
+
+    const first = await service.estimate('  Rua   do Tutor, 100  ');
+    const second = await service.estimate('Rua do tutor, 100');
+
+    expect(second).toEqual(first);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not cache unavailable result so transient failures can be retried', async () => {
+    const fetchMock = jest.fn()
+      .mockRejectedValueOnce(new Error('rate limit'))
+      .mockResolvedValueOnce({ ok: true, json: async () => [{ lat: '-30.0', lon: '-51.2' }] })
+      .mockResolvedValueOnce({ ok: true, json: async () => [{ lat: '-30.1', lon: '-51.3' }] })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ code: 'Ok', routes: [{ distance: 5000, duration: 600 }] }) });
+    global.fetch = fetchMock as any;
+    const service = new PickupEstimatorService();
+
+    const first = await service.estimate('Rua Retry, 1');
+    const second = await service.estimate('Rua Retry, 1');
+
+    expect(first.estimatedProvider).toBe('unavailable');
+    expect(second.estimatedProvider).toBe('osrm-nominatim');
+    expect(second.estimatedDistanceKm).toBe(5);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+});
