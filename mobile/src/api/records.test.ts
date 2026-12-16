@@ -58,6 +58,17 @@ describe('isPetRecord', () => {
     expect(isPetRecord(makeRecord())).toBe(true);
   });
 
+  it('accepts round-trip estimate values when present', () => {
+    expect(
+      isPetRecord(
+        makeRecord({
+          estimatedRoundTripDistanceKm: 12.3,
+          estimatedRoundTripDurationMin: 25,
+        }),
+      ),
+    ).toBe(true);
+  });
+
   it('rejects records missing required wire fields', () => {
     const { completed, ...withoutCompleted } = makeRecord();
     expect(completed).toBe(false);
@@ -67,6 +78,15 @@ describe('isPetRecord', () => {
     expect(isPetRecord({ ...makeRecord(), serviceStatus: 'outro' })).toBe(false);
     expect(isPetRecord(null)).toBe(false);
     expect(isPetRecord([])).toBe(false);
+  });
+
+  it('rejects invalid round-trip estimate types', () => {
+    expect(
+      isPetRecord({ ...makeRecord(), estimatedRoundTripDistanceKm: '12' }),
+    ).toBe(false);
+    expect(
+      isPetRecord({ ...makeRecord(), estimatedRoundTripDurationMin: '25' }),
+    ).toBe(false);
   });
 });
 

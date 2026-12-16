@@ -66,8 +66,8 @@ type PetRecord = {
   paymentStatus: 'pago' | 'pendente' | 'indo_para_banho';
   paid: boolean;            // derived/read-only: paymentStatus === 'pago'
   outstandingAmount: number | null;
-  estimatedRoundTripDistanceKm: number | null;    // round trip, estimated outbound route × 2
-  estimatedRoundTripDurationMin: number | null;   // ida + volta, duração estimada × 2
+  estimatedRoundTripDistanceKm: number | null;    // round trip (ida + volta) = rota loja->tutor estimada × 2; null when unavailable
+  estimatedRoundTripDurationMin: number | null;   // round trip (ida + volta) = duração loja->tutor estimada × 2; null when unavailable
   completed: boolean;       // derived/read-only: pickupStatus === 'coletado' && returnStatus === 'entregue'
   createdAt: string;        // ISO 8601
   pickupStatus: PickupStatus;
@@ -82,6 +82,15 @@ type AppState = {
 ```
 The API derives `paid` and `completed` (read-only) and does not expose the outbound-only estimate fields (`estimatedDistanceKm`, `estimatedDurationMin`, `estimatedOriginAddress`, `estimatedProvider`).
 Registros antigos em disco (sem os campos de status) devem ser migrados na leitura para `pendente`/`pendente`.
+
+### Pickup Distance/Time Estimate (store -> tutor)
+- Origin (fixed): `Av. Dona Adda Mascarenhas de Moraes, 787, Porto Alegre - RS, 91220-140` (Nominatim/OSM-resolvable variant of the PetRoute store address).
+- Calculation: on `POST /api/records`, backend calculates the estimated driving route **store -> tutor address** using public/free providers (Nominatim/OSM geocoding + OSRM public routing), with timeout and no API key.
+- Recalculation: on `PATCH /api/records/:id/details`, backend recalculates **only when the address changes** (after trim comparison). If the address does not change, existing persisted estimate is preserved and provider is not called.
+- Returned fields (compatibility names kept): `estimatedRoundTripDistanceKm` and `estimatedRoundTripDurationMin` represent the round-trip estimate (ida + volta) derived from the calculated store->tutor route (`outbound * 2`). This keeps existing frontend/mobile contract names stable.
+- Safe fallback (required): on provider failure (timeout, rate limit, no result, incomplete address, network error, unexpected error), estimate fields are returned/persisted as `null` (`estimatedProvider` unavailable). **No mock/fixed estimate is used and record create/update must not fail because of estimation.**
+- Persistence: DB stores outbound estimate fields (`estimatedDistanceKm`, `estimatedDurationMin`, `estimatedOriginAddress`, `estimatedProvider`); round-trip API fields are derived in serialization for compatibility. No extra round-trip DB columns/migration required.
+- Future provider/key: if a future provider requires an API key/token, stop and request PO to add it to `.env`; never hardcode secrets.
 
 ## Persistence
 Data is persisted in PostgreSQL configured through `DATABASE_URL`, using Prisma in the Nest backend.
@@ -102,6 +111,7 @@ It is the only endpoint used by polling from both screens.
 Request: `{ "tutor": "Maria", "address": "Rua A, 123", "pets": ["Rex", "Mimi"], "pickupDate": "2026-12-03", "pickupTime": "14:30", "observations": "Cobrir ao sair", "paymentStatus": "pendente", "paid": false, "outstandingAmount": 25 }`
 `paymentStatus` accepts `pago|pendente|indo_para_banho`; `paid` is accepted for backward compatibility. `outstandingAmount` is required and positive for `pendente`; for `pago` or `indo_para_banho` it must be omitted or `null`.
 `201`: `{ "record": PetRecord }` com status iniciais `pendente`/`pendente`.
+The backend also attempts to compute the store->tutor pickup estimate for the record address (best-effort). If estimation fails/unavailable, the record is still created and estimate fields are `null`.
 
 ### `PATCH /api/records/:id`
 Request (um ou ambos os campos):
@@ -127,6 +137,8 @@ Request: all fields below are required:
 - `paid=false`: `outstandingAmount` required and positive.
 - `paid=true`: `outstandingAmount` must be omitted or `null` and will be persisted as `null`.
 - A record can only be edited while it is not completed (`pickupStatus !== coletado` or `returnStatus !== entregue`).
+- Pickup estimate recalculation happens **only when `address` changes** (trimmed comparison). If unchanged, existing estimate is preserved and provider is not called.
+- If address changes and estimation fails/unavailable, the update still succeeds and estimate fields are returned/persisted as `null` (no mock/fixed value).
 - `200`: `{ "record": PetRecord }` atualizado.
 - `404`: id inexistente.
 - `422 VALIDATION_ERROR`: invalid address, pets, observations, or payment; or completed record with an editing-not-allowed message.

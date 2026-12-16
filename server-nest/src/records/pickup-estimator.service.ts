@@ -1,6 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 
-export const STORE_ADDRESS = 'Av. Adda Mascarenhas de Morais, 787, loja 6, Jardim Planalto, Porto Alegre/RS, CEP 91220-140';
+// Provider-resolvable variant (Nominatim/OSM) for the PetRoute store origin.
+export const STORE_ADDRESS = 'Av. Dona Adda Mascarenhas de Moraes, 787, Porto Alegre - RS, 91220-140';
 
 export type PickupEstimate = {
   estimatedDistanceKm: number | null;
@@ -13,10 +14,13 @@ export type PickupEstimate = {
 
 @Injectable()
 export class PickupEstimatorService {
+  private readonly logger = new Logger(PickupEstimatorService.name);
   private readonly cache = new Map<string, PickupEstimate>();
 
   async estimate(destinationAddress: string): Promise<PickupEstimate> {
-    const key = destinationAddress.trim().toLowerCase();
+    const key = this.normalizeAddress(destinationAddress);
+    if (!key) return this.unavailable();
+
     const cached = this.cache.get(key);
     if (cached) return cached;
 
@@ -26,13 +30,13 @@ export class PickupEstimatorService {
       if (origin && destination) {
         const coords = `${origin.lon},${origin.lat};${destination.lon},${destination.lat}`;
         const response = await fetch(`https://router.project-osrm.org/route/v1/driving/${coords}?overview=false&steps=false`, {
-          headers: { 'User-Agent': 'PetRoute/1.0' },
+          headers: { 'User-Agent': 'PetRoute/1.0 (public no-key pickup routing)' },
           signal: AbortSignal.timeout(5000),
         });
         if (response.ok) {
           const data = await response.json() as { code?: string; routes?: Array<{ distance: number; duration: number }> };
           const route = data.routes?.[0];
-          if (data.code === 'Ok' && route) {
+          if (data.code === 'Ok' && route && Number.isFinite(route.distance) && Number.isFinite(route.duration)) {
             const estimatedDistanceKm = Math.round(route.distance / 100) / 10;
             const estimatedDurationMin = Math.max(1, Math.round(route.duration / 60));
             const estimate: PickupEstimate = {
@@ -48,11 +52,21 @@ export class PickupEstimatorService {
           }
         }
       }
-    } catch {
-      // Public providers are optional: an explicit local estimate is used below.
+    } catch (error) {
+      // Public/free providers are best-effort. Never block record create/update on estimation failure.
+      this.logger.warn(`Pickup estimate unavailable: ${(error as Error)?.message ?? 'unknown error'}`);
     }
 
-    const estimate: PickupEstimate = {
+    // Do not cache unavailable results: transient provider/rate-limit failures should be retried on next change.
+    return this.unavailable();
+  }
+
+  private normalizeAddress(address: string): string {
+    return (address ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+  }
+
+  private unavailable(): PickupEstimate {
+    return {
       estimatedDistanceKm: null,
       estimatedDurationMin: null,
       estimatedRoundTripDistanceKm: null,
@@ -60,12 +74,12 @@ export class PickupEstimatorService {
       estimatedOriginAddress: STORE_ADDRESS,
       estimatedProvider: 'unavailable',
     };
-    this.cache.set(key, estimate);
-    return estimate;
   }
 
   private async geocode(address: string): Promise<{ lat: string; lon: string } | null> {
-    const query = `${address}, Porto Alegre, RS, Brasil`;
+    const normalized = (address ?? '').trim().replace(/\s+/g, ' ');
+    if (!normalized) return null;
+    const query = `${normalized}, Porto Alegre, RS, Brasil`;
     const response = await fetch(`https://nominatim.openstreetmap.org/search?${new URLSearchParams({ q: query, format: 'jsonv2', limit: '1', countrycodes: 'br' })}`, {
       headers: {
         'User-Agent': 'PetRoute/1.0 (public no-key pickup routing)',

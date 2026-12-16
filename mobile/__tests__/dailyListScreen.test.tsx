@@ -204,9 +204,13 @@ describe('daily list screen', () => {
     ).toBeOnTheScreen();
     expect(
       screen.getByLabelText(
-        'Rex e Mimi. Tutor: Maria. Em rota. Status: Retirada: a caminho',
+        'Rex e Mimi. Tutor: Maria. Em rota. Distância e tempo ida e volta: Estimativa indisponível. Status: Retirada: a caminho',
       ),
     ).toBeOnTheScreen();
+    expect(screen.getByText('Distância e tempo (ida e volta)')).toBeOnTheScreen();
+    expect(screen.getByTestId('record-estimate-rec-1')).toHaveTextContent(
+      'Estimativa indisponível',
+    );
 
     // Card A7 owns mutations and card A8 owns Waze: neither exists yet.
     expect(screen.queryByText(/marcar/)).toBeNull();

@@ -50,11 +50,11 @@ describe('RecordsService', () => {
     expect(prisma.petRecord.update).not.toHaveBeenCalled();
   });
 
-  it('does not recalculate or persist estimates when an active record address changes', async () => {
+  it('recalculates and persists estimate when an active record address changes', async () => {
     const date = new Date('2026-12-03T21:00:00.000Z');
     const existing = { id: '1', address: 'Rua Antiga', pickupStatus: 'pendente', returnStatus: 'pendente' };
     const estimate = { estimatedDistanceKm: 12.3, estimatedDurationMin: 25, estimatedRoundTripDistanceKm: 24.6, estimatedRoundTripDurationMin: 50, estimatedOriginAddress: 'Loja PetRoute', estimatedProvider: 'osrm-nominatim' as const };
-    const updated = { id: '1', tutor: 'Ana', address: 'Rua Nova', pets: ['Rex'], pickupDate: new Date('2026-12-10T00:00:00.000Z'), pickupTime: '16:15', observations: 'Cobrir', paymentStatus: 'pago', outstandingAmount: null, ...estimate, createdAt: date, pickupStatus: 'pendente', returnStatus: 'pendente' };
+    const updated = { id: '1', tutor: 'Ana', address: 'Rua Nova', pets: ['Rex'], pickupDate: new Date('2026-12-10T00:00:00.000Z'), pickupTime: '16:15', observations: 'Cobrir', paymentStatus: 'pago', outstandingAmount: null, estimatedDistanceKm: 12.3, estimatedDurationMin: 25, estimatedOriginAddress: 'Loja PetRoute', estimatedProvider: 'osrm-nominatim', createdAt: date, pickupStatus: 'pendente', returnStatus: 'pendente' };
     const prisma = { petRecord: { findUnique: jest.fn().mockResolvedValue(existing), update: jest.fn().mockResolvedValue(updated) } };
     const estimator = { estimate: jest.fn().mockResolvedValue(estimate) };
     const { realtime, push } = makeDeps();
@@ -66,7 +66,7 @@ describe('RecordsService', () => {
     expect(result).not.toHaveProperty('estimatedDurationMin');
     expect(result).not.toHaveProperty('estimatedOriginAddress');
     expect(result).not.toHaveProperty('estimatedProvider');
-    expect(estimator.estimate).not.toHaveBeenCalled();
+    expect(estimator.estimate).toHaveBeenCalledWith('Rua Nova');
     expect(prisma.petRecord.update).toHaveBeenCalledWith({
       where: { id: '1' },
       data: {
@@ -77,8 +77,65 @@ describe('RecordsService', () => {
         outstandingAmount: null,
         pickupDate: new Date('2026-12-10T00:00:00.000Z'),
         pickupTime: '16:15',
+        estimatedDistanceKm: 12.3,
+        estimatedDurationMin: 25,
+        estimatedOriginAddress: 'Loja PetRoute',
+        estimatedProvider: 'osrm-nominatim',
       },
     });
+  });
+
+  it('does not recalculate estimate when address is unchanged (trimmed comparison)', async () => {
+    const date = new Date('2026-12-03T21:00:00.000Z');
+    const existing = { id: '1', address: 'Rua Antiga', pickupStatus: 'pendente', returnStatus: 'pendente', estimatedDistanceKm: 7, estimatedDurationMin: 10, estimatedOriginAddress: 'Loja PetRoute', estimatedProvider: 'osrm-nominatim' };
+    const updated = { ...existing, tutor: 'Ana', pets: ['Rex'], pickupDate: new Date('2026-12-10T00:00:00.000Z'), pickupTime: '16:15', observations: null, paymentStatus: 'pago', outstandingAmount: null, createdAt: date };
+    const prisma = { petRecord: { findUnique: jest.fn().mockResolvedValue(existing), update: jest.fn().mockResolvedValue(updated) } };
+    const estimator = { estimate: jest.fn() };
+    const { realtime, push } = makeDeps();
+    const service = new RecordsService(prisma as never, realtime as never, push as never, estimator as never);
+
+    const result = await service.updateDetails('1', { address: 'Rua Antiga', pets: ['Rex'], observations: null, paymentStatus: 'pago', outstandingAmount: null, pickupDate: new Date('2026-12-10T00:00:00.000Z'), pickupTime: '16:15' });
+
+    expect(estimator.estimate).not.toHaveBeenCalled();
+    expect(prisma.petRecord.update).toHaveBeenCalledWith({
+      where: { id: '1' },
+      data: {
+        address: 'Rua Antiga',
+        pets: ['Rex'],
+        observations: null,
+        paymentStatus: 'pago',
+        outstandingAmount: null,
+        pickupDate: new Date('2026-12-10T00:00:00.000Z'),
+        pickupTime: '16:15',
+      },
+    });
+    expect(result.estimatedRoundTripDistanceKm).toBe(14);
+    expect(result.estimatedRoundTripDurationMin).toBe(20);
+  });
+
+  it('persists null estimate when address changes but estimator is unavailable (no failure)', async () => {
+    const date = new Date('2026-12-03T21:00:00.000Z');
+    const existing = { id: '1', address: 'Rua Antiga', pickupStatus: 'pendente', returnStatus: 'pendente', estimatedDistanceKm: 7, estimatedDurationMin: 10, estimatedOriginAddress: 'Loja PetRoute', estimatedProvider: 'osrm-nominatim' };
+    const unavailable = { estimatedDistanceKm: null, estimatedDurationMin: null, estimatedRoundTripDistanceKm: null, estimatedRoundTripDurationMin: null, estimatedOriginAddress: 'Loja PetRoute', estimatedProvider: 'unavailable' as const };
+    const updated = { id: '1', tutor: 'Ana', address: 'Rua Nova', pets: ['Rex'], pickupDate: new Date('2026-12-10T00:00:00.000Z'), pickupTime: '16:15', observations: null, paymentStatus: 'pago', outstandingAmount: null, estimatedDistanceKm: null, estimatedDurationMin: null, estimatedOriginAddress: 'Loja PetRoute', estimatedProvider: 'unavailable', createdAt: date, pickupStatus: 'pendente', returnStatus: 'pendente' };
+    const prisma = { petRecord: { findUnique: jest.fn().mockResolvedValue(existing), update: jest.fn().mockResolvedValue(updated) } };
+    const estimator = { estimate: jest.fn().mockResolvedValue(unavailable) };
+    const { realtime, push } = makeDeps();
+    const service = new RecordsService(prisma as never, realtime as never, push as never, estimator as never);
+
+    const result = await service.updateDetails('1', { address: 'Rua Nova', pets: ['Rex'], observations: null, paymentStatus: 'pago', outstandingAmount: null, pickupDate: new Date('2026-12-10T00:00:00.000Z'), pickupTime: '16:15' });
+
+    expect(estimator.estimate).toHaveBeenCalledWith('Rua Nova');
+    expect(prisma.petRecord.update).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        address: 'Rua Nova',
+        estimatedDistanceKm: null,
+        estimatedDurationMin: null,
+        estimatedProvider: 'unavailable',
+      }),
+    }));
+    expect(result.estimatedRoundTripDistanceKm).toBeNull();
+    expect(result.estimatedRoundTripDurationMin).toBeNull();
   });
 
   it('adds completed true after both statuses are concluded by forward transitions', async () => {
@@ -199,6 +256,52 @@ describe('RecordsService', () => {
     (service as any).now = now;
 
     await expect(service.updateStatus('1', { pickupStatus: 'a_caminho' })).resolves.toMatchObject({ pickupStatus: 'a_caminho' });
+  });
+
+  it('calculates and persists pickup estimate on create, returning round-trip fields', async () => {
+    const estimate = { estimatedDistanceKm: 12.3, estimatedDurationMin: 25, estimatedRoundTripDistanceKm: 24.6, estimatedRoundTripDurationMin: 50, estimatedOriginAddress: 'Loja PetRoute', estimatedProvider: 'osrm-nominatim' as const };
+    const created = { id: 'r1', tutor: 'Ana', address: 'Rua A', pets: ['Rex'], pickupDate: new Date('2026-12-03T00:00:00.000Z'), pickupTime: '14:30', observations: null, paymentStatus: 'pendente', outstandingAmount: 25, estimatedDistanceKm: 12.3, estimatedDurationMin: 25, estimatedOriginAddress: 'Loja PetRoute', estimatedProvider: 'osrm-nominatim', createdAt: new Date('2026-12-03T21:00:00.000Z'), pickupStatus: 'pendente', returnStatus: 'pendente', serviceStatus: null };
+    const prisma = { petRecord: { create: jest.fn().mockResolvedValue(created) }, appState: {} };
+    const { realtime, push, now } = makeDeps({ now: () => new Date('2026-12-03T12:00:00.000Z') });
+    const estimator = { estimate: jest.fn().mockResolvedValue(estimate) };
+    const service = new RecordsService(prisma as never, realtime as never, push as never, estimator as never);
+    (service as any).now = now;
+
+    const result = await service.create({ tutor: 'Ana', address: 'Rua A', pets: ['Rex'], pickupDate: new Date('2026-12-03T00:00:00.000Z'), pickupTime: '14:30', observations: null, paymentStatus: 'pendente', outstandingAmount: 25 } as never);
+
+    expect(estimator.estimate).toHaveBeenCalledWith('Rua A');
+    expect(prisma.petRecord.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        address: 'Rua A',
+        pickupStatus: 'pendente',
+        returnStatus: 'pendente',
+        estimatedDistanceKm: 12.3,
+        estimatedDurationMin: 25,
+        estimatedOriginAddress: 'Loja PetRoute',
+        estimatedProvider: 'osrm-nominatim',
+      }),
+    });
+    expect(result.estimatedRoundTripDistanceKm).toBe(24.6);
+    expect(result.estimatedRoundTripDurationMin).toBe(50);
+    expect(result).not.toHaveProperty('estimatedDistanceKm');
+    expect(result).not.toHaveProperty('estimatedProvider');
+  });
+
+  it('creates record with null estimate when estimator is unavailable (no failure)', async () => {
+    const unavailable = { estimatedDistanceKm: null, estimatedDurationMin: null, estimatedRoundTripDistanceKm: null, estimatedRoundTripDurationMin: null, estimatedOriginAddress: 'Loja PetRoute', estimatedProvider: 'unavailable' as const };
+    const created = { id: 'r1', tutor: 'Ana', address: 'Rua A', pets: ['Rex'], pickupDate: new Date('2026-12-03T00:00:00.000Z'), pickupTime: '14:30', observations: null, paymentStatus: 'pendente', outstandingAmount: 25, estimatedDistanceKm: null, estimatedDurationMin: null, estimatedOriginAddress: 'Loja PetRoute', estimatedProvider: 'unavailable', createdAt: new Date('2026-12-03T21:00:00.000Z'), pickupStatus: 'pendente', returnStatus: 'pendente', serviceStatus: null };
+    const prisma = { petRecord: { create: jest.fn().mockResolvedValue(created) }, appState: {} };
+    const { realtime, push, now } = makeDeps({ now: () => new Date('2026-12-03T12:00:00.000Z') });
+    const estimator = { estimate: jest.fn().mockResolvedValue(unavailable) };
+    const service = new RecordsService(prisma as never, realtime as never, push as never, estimator as never);
+    (service as any).now = now;
+
+    const result = await service.create({ tutor: 'Ana', address: 'Rua A', pets: ['Rex'], pickupDate: new Date('2026-12-03T00:00:00.000Z'), pickupTime: '14:30', observations: null, paymentStatus: 'pendente', outstandingAmount: 25 } as never);
+
+    expect(estimator.estimate).toHaveBeenCalledWith('Rua A');
+    expect(prisma.petRecord.create).toHaveBeenCalled();
+    expect(result.estimatedRoundTripDistanceKm).toBeNull();
+    expect(result.estimatedRoundTripDurationMin).toBeNull();
   });
 
   it('emits pet.created realtime event and push after creating a record when pickupDate is today', async () => {
