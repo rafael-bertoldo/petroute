@@ -12,7 +12,7 @@ export type CreateInput = {
   outstandingAmount: number | null;
 };
 export type StatusPatch = { pickupStatus?: 'pendente' | 'a_caminho' | 'coletado'; returnStatus?: 'pendente' | 'a_caminho' | 'entregue' };
-export type DetailsPatch = { address: string; pets: string[]; observations: string | null; paymentStatus: PaymentStatus; outstandingAmount: number | null };
+export type DetailsPatch = { address: string; pets: string[]; observations: string | null; paymentStatus: PaymentStatus; outstandingAmount: number | null; pickupDate: Date; pickupTime: string };
 
 export function isObjectBody(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -115,6 +115,23 @@ export function validateDetails(body: unknown): DetailsPatch {
     fields.pets = 'Cada pet deve ter de 1 a 80 caracteres.';
   }
 
+  let pickupDate: Date | null = null;
+  const pickupDateValue = body.pickupDate;
+  if (!own('pickupDate') || typeof pickupDateValue !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(pickupDateValue)) {
+    fields.pickupDate = 'Informe uma data válida no formato AAAA-MM-DD.';
+  } else {
+    pickupDate = new Date(`${pickupDateValue}T00:00:00.000Z`);
+    if (Number.isNaN(pickupDate.getTime()) || pickupDate.toISOString().slice(0, 10) !== pickupDateValue) {
+      fields.pickupDate = 'Informe uma data válida no formato AAAA-MM-DD.';
+      pickupDate = null;
+    }
+  }
+
+  const pickupTimeValue = body.pickupTime;
+  if (!own('pickupTime') || typeof pickupTimeValue !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(pickupTimeValue)) {
+    fields.pickupTime = 'Informe um horário válido no formato HH:mm.';
+  }
+
   let observations: string | null = null;
   if (own('observations') && body.observations !== undefined && body.observations !== null) {
     if (typeof body.observations !== 'string') fields.observations = 'Observações devem ser um texto.';
@@ -147,7 +164,7 @@ export function validateDetails(body: unknown): DetailsPatch {
   }
 
   if (Object.keys(fields).length) throw new ValidationException('Não foi possível atualizar os detalhes.', fields);
-  return { address, pets, observations, paymentStatus: paymentStatus as PaymentStatus, outstandingAmount };
+  return { address, pets, observations, paymentStatus: paymentStatus as PaymentStatus, outstandingAmount, pickupDate: pickupDate!, pickupTime: pickupTimeValue as string };
 }
 
 export function validateStatus(body: unknown): StatusPatch {

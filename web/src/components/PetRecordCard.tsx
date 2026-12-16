@@ -45,6 +45,8 @@ export default function PetRecordCard({
     paymentStatus: false,
     outstandingAmount: false,
     pets: false,
+    pickupDate: false,
+    pickupTime: false,
   });
   const [dirtyFields, setDirtyFields] = useState({
     address: false,
@@ -52,9 +54,13 @@ export default function PetRecordCard({
     paymentStatus: false,
     outstandingAmount: false,
     pets: false,
+    pickupDate: false,
+    pickupTime: false,
   });
   const [savingDetails, setSavingDetails] = useState(false);
   const [address, setAddress] = useState(record.address);
+  const [pickupDate, setPickupDate] = useState(record.pickupDate);
+  const [pickupTime, setPickupTime] = useState(record.pickupTime ?? '');
   const [observations, setObservations] = useState(record.observations ?? '');
   const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>(
     record.paymentStatus ?? (record.paid ? 'pago' : 'pendente'),
@@ -115,10 +121,12 @@ export default function PetRecordCard({
     setStatusOverride(null);
     setPending(false);
     setError(false);
-    setEditingFields({ address: false, observations: false, paymentStatus: false, outstandingAmount: false, pets: false });
-    setDirtyFields({ address: false, observations: false, paymentStatus: false, outstandingAmount: false, pets: false });
+    setEditingFields({ address: false, observations: false, paymentStatus: false, outstandingAmount: false, pets: false, pickupDate: false, pickupTime: false });
+    setDirtyFields({ address: false, observations: false, paymentStatus: false, outstandingAmount: false, pets: false, pickupDate: false, pickupTime: false });
     setSavingDetails(false);
     setAddress(record.address);
+    setPickupDate(record.pickupDate);
+    setPickupTime(record.pickupTime ?? '');
     setObservations(record.observations ?? '');
     setPaymentStatus(record.paymentStatus ?? (record.paid ? 'pago' : 'pendente'));
     setOutstandingAmount(record.outstandingAmount == null ? '' : String(record.outstandingAmount));
@@ -130,6 +138,14 @@ export default function PetRecordCard({
   useEffect(() => {
     setAddress((current) => mergeRecordEditField(current, record.address, dirtyFields.address));
   }, [record.address, dirtyFields.address]);
+
+  useEffect(() => {
+    setPickupDate((current) => mergeRecordEditField(current, record.pickupDate, dirtyFields.pickupDate));
+  }, [record.pickupDate, dirtyFields.pickupDate]);
+
+  useEffect(() => {
+    setPickupTime((current) => mergeRecordEditField(current, record.pickupTime ?? '', dirtyFields.pickupTime));
+  }, [record.pickupTime, dirtyFields.pickupTime]);
 
   useEffect(() => {
     setObservations((current) => mergeRecordEditField(current, record.observations ?? '', dirtyFields.observations));
@@ -163,6 +179,16 @@ export default function PetRecordCard({
     if (!trimmedAddress) nextErrors.address = 'Informe o endereço.';
     else if (trimmedAddress.length > 240) nextErrors.address = 'Use até 240 caracteres.';
 
+    const trimmedPickupDate = pickupDate.trim();
+    if (!trimmedPickupDate || !/^\d{4}-\d{2}-\d{2}$/.test(trimmedPickupDate)) {
+      nextErrors.pickupDate = 'Informe uma data válida (AAAA-MM-DD).';
+    }
+
+    const trimmedPickupTime = pickupTime.trim();
+    if (!trimmedPickupTime || !/^([01]\d|2[0-3]):[0-5]\d$/.test(trimmedPickupTime)) {
+      nextErrors.pickupTime = 'Informe um horário válido (HH:mm).';
+    }
+
     const trimmedObservations = observations.trim();
     if (trimmedObservations.length > 1000) nextErrors.observations = 'Use até 1000 caracteres.';
 
@@ -189,6 +215,8 @@ export default function PetRecordCard({
       paymentStatus,
       outstandingAmount: paymentStatus === 'pendente' ? amount : null,
       pets: pets.map((pet) => pet.trim()),
+      pickupDate: trimmedPickupDate,
+      pickupTime: trimmedPickupTime,
     };
 
     setSavingDetails(true);
@@ -197,9 +225,11 @@ export default function PetRecordCard({
 
     try {
       await updateRecordDetails(record.id, patch);
-      setEditingFields({ address: false, observations: false, paymentStatus: false, outstandingAmount: false, pets: false });
-      setDirtyFields({ address: false, observations: false, paymentStatus: false, outstandingAmount: false, pets: false });
+      setEditingFields({ address: false, observations: false, paymentStatus: false, outstandingAmount: false, pets: false, pickupDate: false, pickupTime: false });
+      setDirtyFields({ address: false, observations: false, paymentStatus: false, outstandingAmount: false, pets: false, pickupDate: false, pickupTime: false });
       setAddress(patch.address);
+      setPickupDate(patch.pickupDate);
+      setPickupTime(patch.pickupTime);
       setObservations(patch.observations ?? '');
       setPaymentStatus(patch.paymentStatus);
       setOutstandingAmount(patch.outstandingAmount == null ? '' : String(patch.outstandingAmount));
@@ -364,10 +394,87 @@ export default function PetRecordCard({
             )}
           </div>
 
-          <dl className="record-details">
-            <div><dt>Data da coleta</dt><dd>{formatPickupDate(record.pickupDate || 'Não informada')}</dd></div>
-            <div><dt>Horário da coleta</dt><dd>{record.pickupTime || 'Não informado'}</dd></div>
-          </dl>
+          <div className="inline-detail" id={`pickup-date-edit-${record.id}`}>
+            <div className="inline-detail-heading">
+              <span className="detail-label">Data da coleta:</span>
+              <button
+                type="button"
+                className="pencil-button"
+                onClick={() => toggleEditingField('pickupDate')}
+                aria-label="Editar data da coleta"
+                title="Editar data da coleta"
+                aria-expanded={editingFields.pickupDate}
+                aria-controls={`pickup-date-edit-${record.id}`}
+                disabled={savingDetails}
+              >
+                <span aria-hidden="true">✎</span>
+              </button>
+            </div>
+            {editingFields.pickupDate ? (
+              <div className="form-field">
+                <label className="sr-only" htmlFor={`pickupDate-${record.id}`}>Data da coleta</label>
+                <input
+                  id={`pickupDate-${record.id}`}
+                  name="pickupDate"
+                  type="date"
+                  value={pickupDate}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    setPickupDate(value);
+                    setDirtyFields((current) => ({ ...current, pickupDate: value !== record.pickupDate }));
+                    setDetailsErrors((current) => ({ ...current, pickupDate: undefined }));
+                  }}
+                  aria-invalid={Boolean(detailsErrors.pickupDate)}
+                  aria-describedby={detailsErrors.pickupDate ? `pickupDate-error-${record.id}` : undefined}
+                  disabled={savingDetails}
+                />
+                {detailsErrors.pickupDate && <span className="field-error" id={`pickupDate-error-${record.id}`} role="alert">{detailsErrors.pickupDate}</span>}
+              </div>
+            ) : (
+              <p className="record-address-value">{formatPickupDate(pickupDate || 'Não informada')}</p>
+            )}
+          </div>
+
+          <div className="inline-detail" id={`pickup-time-edit-${record.id}`}>
+            <div className="inline-detail-heading">
+              <span className="detail-label">Horário da coleta:</span>
+              <button
+                type="button"
+                className="pencil-button"
+                onClick={() => toggleEditingField('pickupTime')}
+                aria-label="Editar horário da coleta"
+                title="Editar horário da coleta"
+                aria-expanded={editingFields.pickupTime}
+                aria-controls={`pickup-time-edit-${record.id}`}
+                disabled={savingDetails}
+              >
+                <span aria-hidden="true">✎</span>
+              </button>
+            </div>
+            {editingFields.pickupTime ? (
+              <div className="form-field">
+                <label className="sr-only" htmlFor={`pickupTime-${record.id}`}>Horário da coleta</label>
+                <input
+                  id={`pickupTime-${record.id}`}
+                  name="pickupTime"
+                  type="time"
+                  value={pickupTime}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    setPickupTime(value);
+                    setDirtyFields((current) => ({ ...current, pickupTime: value !== (record.pickupTime ?? '') }));
+                    setDetailsErrors((current) => ({ ...current, pickupTime: undefined }));
+                  }}
+                  aria-invalid={Boolean(detailsErrors.pickupTime)}
+                  aria-describedby={detailsErrors.pickupTime ? `pickupTime-error-${record.id}` : undefined}
+                  disabled={savingDetails}
+                />
+                {detailsErrors.pickupTime && <span className="field-error" id={`pickupTime-error-${record.id}`} role="alert">{detailsErrors.pickupTime}</span>}
+              </div>
+            ) : (
+              <p className="record-address-value">{pickupTime || 'Não informado'}</p>
+            )}
+          </div>
 
           <div className="inline-detail record-pets-edit" id={`pets-edit-${record.id}`}>
             <div className="inline-detail-heading">

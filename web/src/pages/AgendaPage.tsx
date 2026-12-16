@@ -53,13 +53,15 @@ export default function AgendaPage() {
       )}
 
       {state !== null && items.length > 0 && (
-        <section className="agenda-records" aria-label="Agenda de cadastros">
-          <MonthCalendar
-            dates={dates}
-            selectedDate={selectedDate}
-            onSelectDate={setSelectedDate}
-            getCount={(date) => items.filter((record) => record.pickupDate === date).length}
-          />
+        <section className="agenda-layout" aria-label="Agenda de cadastros">
+          <div className="agenda-calendar-pane">
+            <MonthCalendar
+              dates={dates}
+              selectedDate={selectedDate}
+              onSelectDate={setSelectedDate}
+              getCount={(date) => items.filter((record) => record.pickupDate === date).length}
+            />
+          </div>
 
           <div className="agenda-day-panel" aria-live="polite">
             {selectedDate === null ? (
@@ -68,16 +70,21 @@ export default function AgendaPage() {
               <>
                 <h2 className="agenda-day-title">Entregas de {formatPickupDate(selectedDate)}</h2>
                 {selectedRecords.length > 0 ? (
-                  <div className="record-grid">
-                    {selectedRecords.map((record) => (
-                      <PetRecordCard
-                        key={record.id}
-                        record={record}
-                        onStatusChange={async () => undefined}
-                        readOnly={isCompleted(record)}
-                        showStatusControls={false}
-                      />
-                    ))}
+                  <div className="record-grid agenda-record-grid">
+                    {selectedRecords.map((record) => {
+                      const completed = isCompleted(record);
+                      return (
+                        <PetRecordCard
+                          key={record.id}
+                          record={record}
+                          onStatusChange={async () => undefined}
+                          readOnly={completed}
+                          editable={!completed}
+                          onDetailsSaved={refresh}
+                          showStatusControls={false}
+                        />
+                      );
+                    })}
                   </div>
                 ) : (
                   <StateMessage message="Nenhum cadastro agendado nesta data." />

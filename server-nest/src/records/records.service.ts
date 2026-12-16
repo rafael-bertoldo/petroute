@@ -122,6 +122,8 @@ export class RecordsService {
           observations: patch.observations,
           paymentStatus: patch.paymentStatus,
           outstandingAmount: patch.outstandingAmount,
+          pickupDate: patch.pickupDate,
+          pickupTime: patch.pickupTime,
           ...(estimate ?? {}),
         },
       });
