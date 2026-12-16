@@ -4,6 +4,7 @@ import type { PetRecord } from '../api/types';
 import { useAppTheme } from '../hooks/useAppTheme';
 import { formatPickupDate } from '../lib/date';
 import { isActiveTrip } from '../lib/driverPriority';
+import { formatRoundTripEstimate } from '../lib/estimate';
 import { formatPetNames } from '../lib/petNames';
 import { getOperationalStatus } from '../lib/status';
 import { minTouchTarget, radii, spacing } from '../theme/tokens';
@@ -22,6 +23,7 @@ export function RecordCard({ record, onPress }: RecordCardProps) {
   const theme = useAppTheme();
   const operationalStatus = getOperationalStatus(record);
   const activeTrip = isActiveTrip(record);
+  const estimateLabel = formatRoundTripEstimate(record);
 
   const toneColor =
     operationalStatus.tone === 'success'
@@ -34,6 +36,7 @@ export function RecordCard({ record, onPress }: RecordCardProps) {
     formatPetNames(record.pets),
     `Tutor: ${record.tutor}`,
     activeTrip ? 'Em rota' : null,
+    `Distância e tempo ida e volta: ${estimateLabel}`,
     `Status: ${operationalStatus.label}`,
   ]
     .filter(Boolean)
@@ -99,6 +102,19 @@ export function RecordCard({ record, onPress }: RecordCardProps) {
             {record.pickupTime || 'Não informado'}
           </Text>
         </View>
+      </View>
+
+      <View style={styles.detail}>
+        <Text style={[styles.detailLabel, { color: theme.colors.textMuted }]}>
+          Distância e tempo (ida e volta)
+        </Text>
+        <Text
+          testID={`record-estimate-${record.id}`}
+          accessibilityLabel={`Distância e tempo ida e volta: ${estimateLabel}`}
+          style={[styles.detailValue, { color: theme.colors.text }]}
+        >
+          {estimateLabel}
+        </Text>
       </View>
 
       <Text style={[styles.status, { color: toneColor }]}>

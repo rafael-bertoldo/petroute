@@ -34,11 +34,15 @@ export class RecordsService {
   }
 
   async create(input: CreateInput) {
-    // Route estimation is temporarily disabled. The estimator remains available
-    // for future re-enable without changing schema or API contracts.
-    // const estimate = await this.estimator.estimate(input.address);
+    const estimate = await this.estimateSafely(input.address);
     const record = await this.prisma.petRecord.create({
-      data: { id: randomUUID(), ...input, pickupStatus: 'pendente', returnStatus: 'pendente' },
+      data: {
+        id: randomUUID(),
+        ...input,
+        pickupStatus: 'pendente',
+        returnStatus: 'pendente',
+        ...this.estimatePersistenceData(estimate),
+      },
     });
     const serialized = this.serialize(record);
     this.publishPetCreated(serialized);
@@ -108,11 +112,7 @@ export class RecordsService {
 
       const addressChanged = typeof existing.address === 'string'
         && existing.address.trim() !== patch.address;
-      // Route estimation is temporarily disabled for address changes as well.
-      // Future implementation: const estimate = addressChanged
-      //   ? await this.estimator.estimate(patch.address)
-      //   : null;
-      const estimate = null;
+      const estimate = addressChanged ? await this.estimateSafely(patch.address) : null;
 
       const record = await this.prisma.petRecord.update({
         where: { id },
@@ -124,7 +124,7 @@ export class RecordsService {
           outstandingAmount: patch.outstandingAmount,
           pickupDate: patch.pickupDate,
           pickupTime: patch.pickupTime,
-          ...(estimate ?? {}),
+          ...(addressChanged ? this.estimatePersistenceData(estimate) : {}),
         },
       });
       return this.serialize(record);
@@ -171,6 +171,38 @@ export class RecordsService {
     }
   }
 
+  private async estimateSafely(address: string) {
+    try {
+      return await this.estimator.estimate(address);
+    } catch (error) {
+      // Safety net: estimation is best-effort and must never block create/update.
+      this.logger.warn(`Pickup estimate failed unexpectedly: ${(error as Error)?.message ?? 'unknown error'}`);
+      return {
+        estimatedDistanceKm: null,
+        estimatedDurationMin: null,
+        estimatedRoundTripDistanceKm: null,
+        estimatedRoundTripDurationMin: null,
+        estimatedOriginAddress: 'Av. Dona Adda Mascarenhas de Moraes, 787, Porto Alegre - RS, 91220-140',
+        estimatedProvider: 'unavailable' as const,
+      };
+    }
+  }
+
+  private estimatePersistenceData(estimate: {
+    estimatedDistanceKm: number | null;
+    estimatedDurationMin: number | null;
+    estimatedOriginAddress: string;
+    estimatedProvider: 'osrm-nominatim' | 'unavailable';
+  } | null) {
+    if (!estimate) return {};
+    return {
+      estimatedDistanceKm: estimate.estimatedDistanceKm,
+      estimatedDurationMin: estimate.estimatedDurationMin,
+      estimatedOriginAddress: estimate.estimatedOriginAddress,
+      estimatedProvider: estimate.estimatedProvider,
+    };
+  }
+
   private serialize(record: any) {
     const outstandingAmount = record.outstandingAmount == null
       ? null
@@ -183,6 +215,9 @@ export class RecordsService {
       estimatedDurationMin: _estimatedDurationMin,
       estimatedOriginAddress: _estimatedOriginAddress,
       estimatedProvider: _estimatedProvider,
+      // legacy/non-persisted fields may exist on old in-memory objects
+      estimatedRoundTripDistanceKm: _legacyRoundTripDistanceKm,
+      estimatedRoundTripDurationMin: _legacyRoundTripDurationMin,
       ...serialized
     } = record;
     const estimatedDistanceKm = record.estimatedDistanceKm == null
@@ -191,18 +226,20 @@ export class RecordsService {
     const estimatedDurationMin = record.estimatedDurationMin == null
       ? null
       : Number(record.estimatedDurationMin);
+    const estimatedRoundTripDistanceKm = estimatedDistanceKm == null
+      ? (record.estimatedRoundTripDistanceKm == null ? null : Number(record.estimatedRoundTripDistanceKm))
+      : Math.round(estimatedDistanceKm * 2 * 10) / 10;
+    const estimatedRoundTripDurationMin = estimatedDurationMin == null
+      ? (record.estimatedRoundTripDurationMin == null ? null : Number(record.estimatedRoundTripDurationMin))
+      : Math.round(estimatedDurationMin * 2);
     return {
       ...serialized,
       pickupDate: record.pickupDate instanceof Date ? record.pickupDate.toISOString().slice(0, 10) : (record.pickupDate ?? null),
       paymentStatus,
       paid: paymentStatus === 'pago',
       outstandingAmount,
-      estimatedRoundTripDistanceKm: record.estimatedRoundTripDistanceKm == null
-        ? (estimatedDistanceKm == null ? null : Math.round(estimatedDistanceKm * 2 * 10) / 10)
-        : Number(record.estimatedRoundTripDistanceKm),
-      estimatedRoundTripDurationMin: record.estimatedRoundTripDurationMin == null
-        ? (estimatedDurationMin == null ? null : estimatedDurationMin * 2)
-        : Number(record.estimatedRoundTripDurationMin),
+      estimatedRoundTripDistanceKm,
+      estimatedRoundTripDurationMin,
       createdAt: record.createdAt instanceof Date ? record.createdAt.toISOString() : (record.createdAt ?? null),
       completed: record.pickupStatus === 'coletado' && record.returnStatus === 'entregue',
     };

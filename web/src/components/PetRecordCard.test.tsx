@@ -223,7 +223,7 @@ describe('PetRecordCard deletion', () => {
 });
 
 describe('PetRecordCard estimates', () => {
-  it('keeps estimate fields out of Reception and Driver card UI', () => {
+  it('shows round-trip distance and duration when available', () => {
     render(
       <PetRecordCard
         record={record}
@@ -232,11 +232,47 @@ describe('PetRecordCard estimates', () => {
       />,
     );
 
-    expect(screen.queryByText('Loja PetRoute')).toBeNull();
-    expect(screen.queryByText('12.3 km')).toBeNull();
-    expect(screen.queryByText('25 min')).toBeNull();
-    expect(screen.queryByText('24.6 km')).toBeNull();
+    expect(screen.getByText('Deslocamento loja → tutor (ida e volta)')).toBeTruthy();
+    expect(screen.getByText('Distância estimada')).toBeTruthy();
+    expect(screen.getByText('Tempo estimado')).toBeTruthy();
+    expect(screen.getByText('24,6 km')).toBeTruthy();
+    expect(screen.getByText('50 min')).toBeTruthy();
+  });
+
+  it('shows explicit fallback when estimate is unavailable', () => {
+    render(
+      <PetRecordCard
+        record={{
+          ...record,
+          estimatedRoundTripDistanceKm: null,
+          estimatedRoundTripDurationMin: null,
+        }}
+        readOnly
+        onStatusChange={vi.fn(async () => undefined)}
+      />,
+    );
+
+    expect(screen.getByText('Distância estimada')).toBeTruthy();
+    expect(screen.getByText('Tempo estimado')).toBeTruthy();
+    expect(screen.getAllByText('Estimativa indisponível')).toHaveLength(2);
+    expect(screen.queryByText('24,6 km')).toBeNull();
     expect(screen.queryByText('50 min')).toBeNull();
-    expect(screen.queryByText(/OSRM\/Google Maps|osrm-nominatim|Provedor|Estimativa/)).toBeNull();
+  });
+
+  it('formats durations of one hour or more in hours and minutes', () => {
+    render(
+      <PetRecordCard
+        record={{
+          ...record,
+          estimatedRoundTripDistanceKm: 31.2,
+          estimatedRoundTripDurationMin: 70,
+        }}
+        readOnly
+        onStatusChange={vi.fn(async () => undefined)}
+      />,
+    );
+
+    expect(screen.getByText('31,2 km')).toBeTruthy();
+    expect(screen.getByText('1 h 10 min')).toBeTruthy();
   });
 });

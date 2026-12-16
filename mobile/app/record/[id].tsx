@@ -20,6 +20,7 @@ import { useRecordStatusMutation } from '../../src/hooks/useRecordStatusMutation
 import { useRecords } from '../../src/hooks/useRecords';
 import { formatPickupDate } from '../../src/lib/date';
 import { isActiveTrip } from '../../src/lib/driverPriority';
+import { formatRoundTripEstimate } from '../../src/lib/estimate';
 import { formatPetNames } from '../../src/lib/petNames';
 import {
   formatBrl,
@@ -344,6 +345,7 @@ function DetailContent({
     record.observations && record.observations.trim().length > 0
       ? record.observations
       : 'Nenhuma observação';
+  const estimateLabel = formatRoundTripEstimate(record);
 
   return (
     <ScrollView
@@ -521,6 +523,19 @@ function DetailContent({
       <Section theme={theme} title="Horário da coleta">
         <Text style={[styles.value, { color: theme.colors.text }]}>
           {pickupTime}
+        </Text>
+      </Section>
+
+      <Section theme={theme} title="Distância e tempo (ida e volta)">
+        <Text
+          testID="record-estimate"
+          accessibilityLabel={`Distância e tempo ida e volta: ${estimateLabel}`}
+          style={[styles.value, { color: theme.colors.text }]}
+        >
+          {estimateLabel}
+        </Text>
+        <Text style={[styles.estimateHint, { color: theme.colors.textMuted }]}>
+          Estimativa da rota loja ↔ tutor.
         </Text>
       </Section>
 
@@ -715,6 +730,10 @@ const styles = StyleSheet.create({
     fontSize: 15,
     lineHeight: 22,
     fontWeight: '600',
+  },
+  estimateHint: {
+    fontSize: 13,
+    lineHeight: 18,
   },
   stateContent: {
     flexGrow: 1,
