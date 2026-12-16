@@ -79,7 +79,7 @@ export class PickupEstimatorService {
   private async geocode(address: string): Promise<{ lat: string; lon: string } | null> {
     const normalized = (address ?? '').trim().replace(/\s+/g, ' ');
     if (!normalized) return null;
-    const query = `${normalized}, Porto Alegre, RS, Brasil`;
+    const query = `${normalized}, RS, Brasil`;
     const response = await fetch(`https://nominatim.openstreetmap.org/search?${new URLSearchParams({ q: query, format: 'jsonv2', limit: '1', countrycodes: 'br' })}`, {
       headers: {
         'User-Agent': 'PetRoute/1.0 (public no-key pickup routing)',
