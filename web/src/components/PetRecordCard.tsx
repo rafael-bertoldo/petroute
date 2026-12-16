@@ -6,6 +6,21 @@ import { buildWazeUrl } from '../waze';
 import { mergeRecordEditField } from '../recordEditMerge';
 import { getReceptionOperationalStatus } from '../status';
 
+function formatEstimatedDistanceKm(value: number | null | undefined): string {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return 'Estimativa indisponível';
+  return `${value.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} km`;
+}
+
+function formatEstimatedDurationMin(value: number | null | undefined): string {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return 'Estimativa indisponível';
+  const total = Math.round(value);
+  if (total < 60) return `${total} min`;
+  const hours = Math.floor(total / 60);
+  const minutes = total % 60;
+  return minutes === 0 ? `${hours} h` : `${hours} h ${minutes} min`;
+}
+
+
 type PetRecordCardProps = {
   record: PetRecord;
   onStatusChange: (patch: RecordStatusPatch) => Promise<void>;
@@ -579,6 +594,20 @@ export default function PetRecordCard({
           </dl>
         </>
       )}
+
+      <section className="record-estimate" aria-label="Estimativa de deslocamento até o tutor">
+        <p className="record-estimate-title">Deslocamento loja → tutor (ida e volta)</p>
+        <dl className="record-details record-estimate-details">
+          <div>
+            <dt>Distância estimada</dt>
+            <dd>{formatEstimatedDistanceKm(record.estimatedRoundTripDistanceKm)}</dd>
+          </div>
+          <div>
+            <dt>Tempo estimado</dt>
+            <dd>{formatEstimatedDurationMin(record.estimatedRoundTripDurationMin)}</dd>
+          </div>
+        </dl>
+      </section>
 
       {(!editable || readOnly || isConcluded) && (
         <div className="record-pets">
