@@ -28,6 +28,8 @@ export type PetRecord = {
   estimatedRoundTripDurationMin?: number | null;
   estimatedOriginAddress?: string | null;
   estimatedProvider?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
 };
 
 export type AppState = {

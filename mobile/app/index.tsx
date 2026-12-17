@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { useCallback, useState, type ReactNode } from 'react';
+import { useCallback, useState, type ReactNode, useEffect } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -13,10 +13,16 @@ import { NavButton } from '../src/components/NavButton';
 import { OfflineBanner } from '../src/components/OfflineBanner';
 import { RecordCard } from '../src/components/RecordCard';
 import { ReturningToggle } from '../src/components/ReturningToggle';
+import { DriverLocationStatusBanner } from '../src/components/DriverLocationStatusBanner';
 import { useAppTheme } from '../src/hooks/useAppTheme';
 import { useIsOnline } from '../src/hooks/useIsOnline';
 import { useRecords } from '../src/hooks/useRecords';
 import { useReturningToStoreMutation } from '../src/hooks/useReturningToStoreMutation';
+import { useDriverLocationSharingStatus } from '../src/hooks/useDriverLocationSharingStatus';
+import {
+  startDriverLocationSharing,
+  stopDriverLocationSharing,
+} from '../src/location/driverLocationSharing';
 import { getTodayIsoDate } from '../src/lib/date';
 import { sortActiveTripRecords } from '../src/lib/driverPriority';
 import { isCompletedRecord } from '../src/lib/status';
@@ -83,6 +89,16 @@ export default function HomeScreen() {
   const returningMutation = useReturningToStoreMutation();
   const [segment, setSegment] = useState<Segment>('active');
   const [refreshing, setRefreshing] = useState(false);
+  const locationStatus = useDriverLocationSharingStatus();
+
+  // Inicia o compartilhamento de localização quando a HomeScreen monta
+  // e o app está ativo. O efeito limpa ao desmontar.
+  useEffect(() => {
+    void startDriverLocationSharing();
+    return () => {
+      void stopDriverLocationSharing();
+    };
+  }, []);
 
   const returningToStore = data?.returningToStore ?? false;
 
@@ -96,6 +112,9 @@ export default function HomeScreen() {
     // `ReturningToggle`.
     void returningMutation.mutateAsync(!returningToStore).catch(() => undefined);
   }
+
+  // Inicia o compartilhamento de localização quando a tela/HomeScreen monta.
+  
 
   const items = data?.items ?? [];
   const today = getTodayIsoDate();
@@ -184,6 +203,8 @@ export default function HomeScreen() {
         error={returningMutation.isError}
         onPress={handleReturningToggle}
       />
+
+      <DriverLocationStatusBanner status={locationStatus} />
 
       <View
         accessibilityRole="tablist"

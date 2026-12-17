@@ -46,6 +46,23 @@ function ensureSocket(): Socket {
   return socket;
 }
 
+/** Emit driver location update via the existing Socket.IO connection.
+ *  Returns true if the event was queued/sent, false otherwise.
+ */
+export function emitDriverLocationUpdate(payload: { lat: number; lng: number; accuracy?: number; heading?: number; speed?: number; timestamp: string }): boolean {
+  const socket = getSocket();
+  if (!socket?.connected) {
+    return false;
+  }
+  try {
+    socket.emit('driver.location.update', payload);
+    return true;
+  } catch (error) {
+    console.warn('[realtime] falha ao emitir driver.location.update', (error as Error)?.message ?? error);
+    return false;
+  }
+}
+
 function attachListeners(socket: Socket) {
   if (listenersAttached) return;
 

@@ -9,7 +9,10 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.petroute.motorista"
+      "bundleIdentifier": "com.petroute.motorista",
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "O PetRoute precisa acessar sua localização para compartilhar a posição do motorista com a recepção."
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -21,8 +24,11 @@
       "predictiveBackGestureEnabled": false,
       "package": "com.petroute.motorista",
       "googleServicesFile": "./google-services.json",
-      "versionCode": 2
-    },
+      "versionCode": 2,
+      "permissions": [
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION"
+      ],
     "web": {
       "favicon": "./assets/favicon.png"
     },
