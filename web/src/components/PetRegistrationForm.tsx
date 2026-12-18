@@ -2,15 +2,84 @@ import {
   forwardRef,
   useEffect,
   useImperativeHandle,
+  useMemo,
   useRef,
   useState,
   type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
 import { ApiError, createRecord, type RecordField, type RecordFieldErrors } from '../api';
+import { useAppStateContext } from '../hooks/AppStateProvider';
 import type { CreateRecordInput, PaymentStatus, PetRecord } from '../types';
 
 const SAVE_ERROR_MESSAGE = 'Não foi possível salvar o cadastro.';
 const MAX_PETS = 20;
+const MAX_SUGGESTIONS = 8;
+
+type TutorSuggestion = {
+  key: string;
+  tutor: string;
+  address: string;
+  pets: string[];
+  petsLabel: string;
+  createdAt: number;
+};
+
+function normalizeText(value: string): string {
+  return value.trim().replace(/\s+/g, ' ').toLocaleLowerCase('pt-BR');
+}
+
+function normalizePetNames(pets: string[]): string[] {
+  return pets.map((pet) => pet.trim().replace(/\s+/g, ' ')).filter((pet) => pet.length > 0);
+}
+
+function buildSuggestionKey(tutor: string, pets: string[]): string {
+  const normalizedTutor = normalizeText(tutor);
+  const petCounts = new Map<string, number>();
+
+  for (const pet of pets) {
+    const normalizedPet = normalizeText(pet);
+    if (!normalizedPet) continue;
+    petCounts.set(normalizedPet, (petCounts.get(normalizedPet) ?? 0) + 1);
+  }
+
+  const normalizedPets = Array.from(petCounts.entries())
+    .map(([pet, count]) => (count > 1 ? `${pet}x${count}` : pet))
+    .sort((a, b) => a.localeCompare(b, 'pt-BR'));
+
+  return `${normalizedTutor}|${normalizedPets.join('|')}`;
+}
+
+function buildTutorSuggestions(records: PetRecord[]): TutorSuggestion[] {
+  const byKey = new Map<string, TutorSuggestion>();
+
+  for (const record of records) {
+    const tutor = record.tutor.trim().replace(/\s+/g, ' ');
+    const pets = normalizePetNames(record.pets);
+    if (!tutor || pets.length === 0) continue;
+
+    const key = buildSuggestionKey(tutor, pets);
+    const createdAt = Date.parse(record.createdAt);
+    const safeCreatedAt = Number.isNaN(createdAt) ? 0 : createdAt;
+    const current = byKey.get(key);
+
+    if (!current || safeCreatedAt >= current.createdAt) {
+      byKey.set(key, {
+        key,
+        tutor,
+        address: record.address.trim(),
+        pets,
+        petsLabel: pets.join(', '),
+        createdAt: safeCreatedAt,
+      });
+    }
+  }
+
+  return Array.from(byKey.values()).sort((a, b) => {
+    if (b.createdAt !== a.createdAt) return b.createdAt - a.createdAt;
+    return a.tutor.localeCompare(b.tutor, 'pt-BR');
+  });
+}
 
 export type PetRegistrationFormHandle = {
   focusTutor: () => void;
@@ -85,6 +154,7 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
     },
     ref,
   ) {
+    const { state } = useAppStateContext();
     const [tutor, setTutor] = useState('');
     const [address, setAddress] = useState('');
     const [pets, setPets] = useState<string[]>(['']);
@@ -97,8 +167,11 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
     const [fieldErrors, setFieldErrors] = useState<RecordFieldErrors>({});
     const [focusTutorAfterSave, setFocusTutorAfterSave] = useState(false);
+    const [tutorSuggestionsOpen, setTutorSuggestionsOpen] = useState(false);
+    const [activeSuggestionIndex, setActiveSuggestionIndex] = useState(-1);
 
     const tutorInputRef = useRef<HTMLInputElement>(null);
+    const tutorFieldRef = useRef<HTMLDivElement>(null);
     const savingRef = useRef(saving);
     savingRef.current = saving;
     const defaultPickupDateRef = useRef(defaultPickupDate);
@@ -178,12 +251,105 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
       setOutstandingAmount('');
       setFieldErrors({});
       setErrorMessage(null);
+      setTutorSuggestionsOpen(false);
+      setActiveSuggestionIndex(-1);
     }
+
+    const tutorSuggestions = useMemo(
+      () => buildTutorSuggestions(state?.items ?? []),
+      [state?.items],
+    );
+
+    const filteredTutorSuggestions = useMemo(() => {
+      const query = normalizeText(tutor);
+      if (!query) return [];
+      return tutorSuggestions
+        .filter((suggestion) => normalizeText(suggestion.tutor).includes(query))
+        .slice(0, MAX_SUGGESTIONS);
+    }, [tutor, tutorSuggestions]);
+
+    const showTutorSuggestions = tutorSuggestionsOpen && filteredTutorSuggestions.length > 0;
+    const activeSuggestion =
+      activeSuggestionIndex >= 0 && activeSuggestionIndex < filteredTutorSuggestions.length
+        ? filteredTutorSuggestions[activeSuggestionIndex]
+        : undefined;
+
+    useEffect(() => {
+      if (!showTutorSuggestions) return;
+      if (activeSuggestionIndex >= filteredTutorSuggestions.length) {
+        setActiveSuggestionIndex(-1);
+      }
+    }, [activeSuggestionIndex, filteredTutorSuggestions.length, showTutorSuggestions]);
+
+    useEffect(() => {
+      function handlePointerDown(event: MouseEvent): void {
+        if (!tutorFieldRef.current?.contains(event.target as Node)) {
+          setTutorSuggestionsOpen(false);
+          setActiveSuggestionIndex(-1);
+        }
+      }
+
+      document.addEventListener('mousedown', handlePointerDown);
+      return () => document.removeEventListener('mousedown', handlePointerDown);
+    }, []);
 
     function handleTutorChange(value: string): void {
       setTutor(value);
       clearFieldError('tutor');
       clearStatus();
+      setTutorSuggestionsOpen(true);
+      setActiveSuggestionIndex(-1);
+    }
+
+    function handleSelectTutorSuggestion(suggestion: TutorSuggestion): void {
+      setTutor(suggestion.tutor);
+      setAddress(suggestion.address);
+      setPets(suggestion.pets.length > 0 ? [...suggestion.pets] : ['']);
+      clearFieldError('tutor');
+      clearFieldError('address');
+      clearFieldError('pets');
+      clearStatus();
+      setTutorSuggestionsOpen(false);
+      setActiveSuggestionIndex(-1);
+      tutorInputRef.current?.focus();
+    }
+
+    function handleTutorKeyDown(event: ReactKeyboardEvent<HTMLInputElement>): void {
+      if (event.key === 'Escape') {
+        if (showTutorSuggestions) {
+          // Close only the listbox; never let the modal's Escape handler see it.
+          event.preventDefault();
+          event.stopPropagation();
+        }
+        setTutorSuggestionsOpen(false);
+        setActiveSuggestionIndex(-1);
+        return;
+      }
+
+      if (event.key === 'ArrowDown') {
+        if (filteredTutorSuggestions.length === 0) return;
+        event.preventDefault();
+        setTutorSuggestionsOpen(true);
+        setActiveSuggestionIndex((current) =>
+          current < filteredTutorSuggestions.length - 1 ? current + 1 : 0,
+        );
+        return;
+      }
+
+      if (event.key === 'ArrowUp') {
+        if (filteredTutorSuggestions.length === 0) return;
+        event.preventDefault();
+        setTutorSuggestionsOpen(true);
+        setActiveSuggestionIndex((current) =>
+          current > 0 ? current - 1 : filteredTutorSuggestions.length - 1,
+        );
+        return;
+      }
+
+      if (event.key === 'Enter' && showTutorSuggestions && activeSuggestion) {
+        event.preventDefault();
+        handleSelectTutorSuggestion(activeSuggestion);
+      }
     }
 
     function handleAddressChange(value: string): void {
@@ -273,7 +439,7 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
         aria-busy={saving}
         noValidate
       >
-        <div className="form-field">
+        <div className="form-field tutor-autocomplete-field" ref={tutorFieldRef}>
           <label htmlFor={`${idPrefix}-tutor`}>Nome do tutor</label>
           <input
             ref={tutorInputRef}
@@ -282,10 +448,65 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
             type="text"
             value={tutor}
             onChange={(event) => handleTutorChange(event.target.value)}
+            onFocus={() => {
+              if (normalizeText(tutor)) setTutorSuggestionsOpen(true);
+            }}
+            onBlur={() => {
+              window.setTimeout(() => {
+                if (!tutorFieldRef.current?.contains(document.activeElement)) {
+                  setTutorSuggestionsOpen(false);
+                  setActiveSuggestionIndex(-1);
+                }
+              }, 0);
+            }}
+            onKeyDown={handleTutorKeyDown}
             aria-invalid={Boolean(fieldErrors.tutor)}
             aria-describedby={fieldErrors.tutor ? `${idPrefix}-tutor-error` : undefined}
+            aria-autocomplete="list"
+            aria-expanded={showTutorSuggestions}
+            aria-controls={showTutorSuggestions ? `${idPrefix}-tutor-suggestions` : undefined}
+            aria-activedescendant={
+              activeSuggestion ? `${idPrefix}-tutor-suggestion-${activeSuggestionIndex}` : undefined
+            }
+            role="combobox"
+            autoComplete="off"
             disabled={saving}
           />
+          {showTutorSuggestions && (
+            <ul
+              className="tutor-suggestions"
+              id={`${idPrefix}-tutor-suggestions`}
+              role="listbox"
+              aria-label="Sugestões de tutores"
+            >
+              {filteredTutorSuggestions.map((suggestion, index) => {
+                const active = index === activeSuggestionIndex;
+                return (
+                  <li
+                    key={suggestion.key}
+                    role="option"
+                    aria-selected={active}
+                    id={`${idPrefix}-tutor-suggestion-${index}`}
+                    className={`tutor-suggestion-option${active ? ' tutor-suggestion-option-active' : ''}`}
+                  >
+                    <button
+                      type="button"
+                      className="tutor-suggestion-button"
+                      tabIndex={-1}
+                      onMouseDown={(event) => {
+                        // Keep focus behavior stable and avoid input blur before selection.
+                        event.preventDefault();
+                        handleSelectTutorSuggestion(suggestion);
+                      }}
+                    >
+                      <span className="tutor-suggestion-name">{suggestion.tutor}</span>
+                      <span className="tutor-suggestion-pets">{suggestion.petsLabel}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
           {fieldErrors.tutor && (
             <span className="field-error" id={`${idPrefix}-tutor-error`} role="alert">
               {fieldErrors.tutor}
