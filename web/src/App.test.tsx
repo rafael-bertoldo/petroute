@@ -747,4 +747,141 @@ describe('Inline registration on Pets do dia', () => {
     expect(dialog.contains(document.activeElement)).toBe(true);
     expect(document.activeElement).not.toBe(inlineTutor);
   });
+
+  it('suggests existing tutors, dedupes by tutor+pets and fills fields on selection', async () => {
+    const older: PetRecord = {
+      ...record,
+      id: 'old-1',
+      tutor: 'Ana Silva',
+      address: 'Rua Antiga, 1',
+      pets: ['Rex', 'Mimi'],
+      createdAt: '2026-12-01T10:00:00.000Z',
+    };
+    const newerSameComboDifferentCase: PetRecord = {
+      ...record,
+      id: 'new-1',
+      tutor: ' ana   silva ',
+      address: 'Rua Nova, 99',
+      pets: ['Mimi', ' Rex '], // same set, different order/spacing/case combo key after normalization
+      createdAt: '2026-12-10T10:00:00.000Z',
+    };
+    const other: PetRecord = {
+      ...record,
+      id: 'other-1',
+      tutor: 'Bruno',
+      address: 'Rua B, 2',
+      pets: ['Bolt'],
+      createdAt: '2026-12-09T10:00:00.000Z',
+    };
+    getStateMock.mockResolvedValue({ items: [older, newerSameComboDifferentCase, other], returningToStore: false });
+    window.history.replaceState({}, '', '/pets-do-dia');
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Pets do dia' });
+
+    const region = getInlineRegion();
+    const tutorInput = within(region).getByLabelText('Nome do tutor') as HTMLInputElement;
+    await user.type(tutorInput, 'ana');
+
+    const listbox = await within(region).findByRole('listbox', { name: 'Sugestões de tutores' });
+    const options = within(listbox).getAllByRole('option');
+    expect(options).toHaveLength(1);
+    expect(options[0].textContent).toContain('ana silva');
+    expect(options[0].textContent).toContain('Mimi');
+    expect(options[0].textContent).toContain('Rex');
+
+    await user.click(within(options[0]).getByRole('button', { name: /ana silva/i }));
+
+    expect(tutorInput.value).toBe('ana silva');
+    expect((within(region).getByLabelText('Endereço') as HTMLInputElement).value).toBe('Rua Nova, 99');
+    expect((within(region).getByLabelText('Pet 1') as HTMLInputElement).value).toBe('Mimi');
+    expect((within(region).getByLabelText('Pet 2') as HTMLInputElement).value).toBe('Rex');
+    expect(screen.queryByRole('listbox', { name: 'Sugestões de tutores' })).toBeNull();
+  });
+
+  it('supports keyboard selection for tutor suggestions', async () => {
+    getStateMock.mockResolvedValue({ items: [{ ...record, id: 'r1', tutor: 'Carla', address: 'Rua C, 1', pets: ['Luna'], createdAt: '2026-12-10T10:00:00.000Z' }], returningToStore: false });
+    window.history.replaceState({}, '', '/pets-do-dia');
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Pets do dia' });
+
+    const region = getInlineRegion();
+    const tutorInput = within(region).getByLabelText('Nome do tutor') as HTMLInputElement;
+    await user.click(tutorInput);
+    await user.type(tutorInput, 'car');
+    await screen.findByRole('listbox', { name: 'Sugestões de tutores' });
+
+    await user.keyboard('{ArrowDown}{Enter}');
+
+    expect(tutorInput.value).toBe('Carla');
+    expect((within(region).getByLabelText('Endereço') as HTMLInputElement).value).toBe('Rua C, 1');
+    expect((within(region).getByLabelText('Pet 1') as HTMLInputElement).value).toBe('Luna');
+  });
+
+  it('keeps manual registration working when suggestions are available', async () => {
+    getStateMock.mockResolvedValue({ items: [{ ...record, id: 'r1', tutor: 'Ana', address: 'Rua Antiga, 1', pets: ['Rex'], createdAt: '2026-12-10T10:00:00.000Z' }], returningToStore: false });
+    window.history.replaceState({}, '', '/pets-do-dia');
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Pets do dia' });
+
+    const region = getInlineRegion();
+    const tutorInput = within(region).getByLabelText('Nome do tutor') as HTMLInputElement;
+    await user.type(tutorInput, 'Ana');
+    await within(region).findByRole('listbox', { name: 'Sugestões de tutores' });
+    await user.type(tutorInput, ' Costa');
+    await user.type(within(region).getByLabelText('Endereço'), 'Rua Nova, 7');
+    fireEvent.change(within(region).getByLabelText('Horário da coleta'), {
+      target: { value: '09:15' },
+    });
+    await user.type(within(region).getByLabelText('Pet 1'), 'Nino');
+
+    await user.click(within(region).getByRole('button', { name: 'Salvar cadastro' }));
+
+    await waitFor(() => expect(createRecordMock).toHaveBeenCalledTimes(1));
+    expect(createRecordMock.mock.calls[0][0]).toMatchObject({
+      tutor: 'Ana Costa',
+      address: 'Rua Nova, 7',
+      pets: ['Nino'],
+      pickupTime: '09:15',
+    });
+  });
+
+  it('closes suggestions on outside click without losing the typed tutor', async () => {
+    getStateMock.mockResolvedValue({ items: [{ ...record, id: 'r1', tutor: 'Carla', address: 'Rua C, 1', pets: ['Luna'], createdAt: '2026-12-10T10:00:00.000Z' }], returningToStore: false });
+    window.history.replaceState({}, '', '/pets-do-dia');
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Pets do dia' });
+
+    const region = getInlineRegion();
+    const tutorInput = within(region).getByLabelText('Nome do tutor') as HTMLInputElement;
+    await user.type(tutorInput, 'car');
+    await within(region).findByRole('listbox', { name: 'Sugestões de tutores' });
+
+    await user.click(within(region).getByLabelText('Endereço'));
+
+    expect(within(region).queryByRole('listbox', { name: 'Sugestões de tutores' })).toBeNull();
+    expect(tutorInput.value).toBe('car');
+  });
+
+  it('closes suggestions with Escape without closing the global registration modal', async () => {
+    getStateMock.mockResolvedValue({ items: [{ ...record, id: 'r1', tutor: 'Carla', address: 'Rua C, 1', pets: ['Luna'], createdAt: '2026-12-10T10:00:00.000Z' }], returningToStore: false });
+    window.history.replaceState({}, '', '/pets-do-dia');
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Pets do dia' });
+
+    await user.click(screen.getByRole('button', { name: 'Cadastrar' }));
+    const dialog = screen.getByRole('dialog', { name: 'Novo cadastro' });
+    const tutorInput = within(dialog).getByLabelText('Nome do tutor') as HTMLInputElement;
+    await user.type(tutorInput, 'car');
+    await within(dialog).findByRole('listbox', { name: 'Sugestões de tutores' });
+
+    await user.keyboard('{Escape}');
+
+    expect(within(dialog).queryByRole('listbox', { name: 'Sugestões de tutores' })).toBeNull();
+    expect(screen.getByRole('dialog', { name: 'Novo cadastro' })).toBe(dialog);
+  });
 });

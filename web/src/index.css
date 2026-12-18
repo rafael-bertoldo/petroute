@@ -106,6 +106,62 @@ body {
   gap: 0.375rem;
 }
 
+.tutor-autocomplete-field {
+  position: relative;
+}
+
+.tutor-suggestions {
+  position: absolute;
+  top: calc(100% + 0.25rem);
+  left: 0;
+  right: 0;
+  z-index: 20;
+  margin: 0;
+  padding: 0.25rem;
+  list-style: none;
+  background: var(--surface, #ffffff);
+  border: 1px solid var(--border, #d9e0e7);
+  border-radius: 0.5rem;
+  box-shadow: var(--shadow-card, 0 8px 24px rgba(16, 24, 40, 0.12));
+  max-height: 16rem;
+  overflow-y: auto;
+}
+
+.tutor-suggestion-option {
+  margin: 0;
+}
+
+.tutor-suggestion-button {
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.55rem 0.625rem;
+  border: 0;
+  border-radius: 0.375rem;
+  background: transparent;
+  color: var(--text-primary, #1f2933);
+  text-align: left;
+}
+
+.tutor-suggestion-button:hover,
+.tutor-suggestion-option-active .tutor-suggestion-button {
+  background: var(--hover-subtle, #eef3f7);
+}
+
+.tutor-suggestion-name {
+  font-weight: 600;
+  min-width: 0;
+}
+
+.tutor-suggestion-pets {
+  color: var(--text-secondary, #52606d);
+  font-size: 0.85rem;
+  text-align: right;
+  min-width: 0;
+}
+
 .form-field label,
 .pets-label {
   font-weight: 600;
