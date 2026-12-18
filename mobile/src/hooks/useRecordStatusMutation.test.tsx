@@ -261,6 +261,10 @@ describe('useRecordStatusMutation', () => {
         fields: { pickupStatus: 'Transição de status de retirada inválida.' },
       });
     });
+    // TanStack Query batches the final mutation-state notification on a timer.
+    await act(async () => {
+      await flush();
+    });
 
     // Byte-for-byte rollback: structural sharing may rebuild the outer object,
     // so compare the serialized state and the full snapshot.

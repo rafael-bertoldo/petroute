@@ -10,6 +10,7 @@
 - REST remains the source of truth: `GET /api/records` and existing PATCH endpoints keep current behavior.
 - Realtime is additive (no breaking REST changes).
 - WebSocket/push does not guarantee delivery when the app is closed/suspended; clients must recover via REST refetch.
+- Web/mobile clients use WebSocket as the primary update mechanism and keep a 5-minute polling fallback (`GET /api/records`) for recovery/reconciliation.
 - Do not implement GPS/location streaming in this milestone (only reserve event names).
 
 ## 2. Transport
@@ -128,6 +129,33 @@ Payload:
 
 Client behavior: show visible+audible local notification (mobile), dedupe by `eventId`, refetch records list. No status mutation.
 
+### 6.4 `records.changed` (server -> `role:driver`, `role:reception`) — additive sync event
+Emitted whenever a server mutation may change the operational state returned by `GET /api/records`, so clients can refetch without aggressive polling.
+
+Current emit points (MVP):
+- `POST /api/records` (create) — emitted in addition to `pet.created` (`reason: "created"`).
+- `PATCH /api/records/:id/details` (`reason: "updated"`).
+- `PATCH /api/records/:id` (`reason: "status"`).
+- `DELETE /api/records/:id` (`reason: "deleted"`).
+- `PATCH /api/state` (`reason: "state"`).
+
+Optional/future: may also be emitted by notify-return-ready flows (`reason: "notify"`); not required in MVP because `pet.return.ready` already signals that path.
+
+Payload:
+```json
+{
+  "reason": "created",
+  "recordId": "uuid"
+}
+```
+
+Rules:
+- `reason` is required: `"created" | "updated" | "status" | "deleted" | "state" | "notify"`.
+- `recordId` is optional (omitted for global state changes such as `PATCH /api/state`).
+- No secrets/tokens/PII beyond ids already used by existing realtime payloads.
+- Additive/backward-compatible: existing `pet.created` and `pet.return.ready` events remain unchanged.
+- Client behavior: dedupe by `eventId`, then refetch `GET /api/records` (or invalidate query). Unknown reasons must be handled as a generic refetch trigger.
+
 ## 7. Reserved future events (contract only, NO implementation)
 
 ```json
@@ -159,6 +187,12 @@ These names/payloads are reserved; adding them must be backward-compatible (new 
 - Client: reconnection enabled with backoff (min 1s, max 10s, jitter). On reconnect, client refetches `GET /api/records`.
 - Server: use Socket.IO defaults unless operationally tuned; do not disable heartbeat.
 - Client UI/log must expose connection state: `connected|connecting|reconnecting|disconnected|error`.
+
+## 9.1 Healthcheck (infra)
+
+- `GET /api/health` returns `200` with `{ "ok": true }`.
+- It is a lightweight liveness endpoint: **no DB/Prisma/external service calls**.
+- Railway healthcheck must target `/api/health` (not `/api/records`) to avoid DB-coupled deploy health failures.
 
 ## 10. Push notifications (MVP foundation)
 

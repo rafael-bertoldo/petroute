@@ -19,8 +19,9 @@ export const recordsQueryKey = ['records'] as const;
 export const recordsQueryOptions = queryOptions({
   queryKey: recordsQueryKey,
   queryFn: ({ signal }) => getState(signal),
-  // Parity with the web driver screen until realtime lands (MOBILE.md §4).
-  refetchInterval: 2000,
+  // Realtime events are the primary refresh trigger; this is the active-only
+  // fallback when an event is missed (MOBILE.md §20).
+  refetchInterval: 300000,
   refetchIntervalInBackground: false,
   retry: 2,
   // Keep the last successful list visible across refetches: polling must not

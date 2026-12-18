@@ -8,6 +8,7 @@ import { PickupEstimatorService } from './pickup-estimator.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { PushService } from '../push/push.service';
 import { isPickupDateToday } from './notification-date';
+import type { RecordsChangedPayload } from '../realtime/realtime.types';
 
 @Injectable()
 export class RecordsService {
@@ -21,6 +22,10 @@ export class RecordsService {
     private readonly push: PushService,
     private readonly estimator: PickupEstimatorService = new PickupEstimatorService(),
   ) {}
+
+  private publishRecordsChanged(payload: RecordsChangedPayload) {
+    this.realtime.emitToRoles(['driver', 'reception'], 'records.changed', payload);
+  }
 
   async getState() {
     const [items, state] = await Promise.all([
@@ -46,6 +51,7 @@ export class RecordsService {
     });
     const serialized = this.serialize(record);
     this.publishPetCreated(serialized);
+    this.publishRecordsChanged({ reason: 'created', recordId: serialized.id });
     return serialized;
   }
 
@@ -127,7 +133,9 @@ export class RecordsService {
           ...(addressChanged ? this.estimatePersistenceData(estimate) : {}),
         },
       });
-      return this.serialize(record);
+      const serialized = this.serialize(record);
+      this.publishRecordsChanged({ reason: 'updated', recordId: id });
+      return serialized;
     } catch (error: unknown) {
       if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'P2025') notFound();
       throw error;
@@ -164,7 +172,9 @@ export class RecordsService {
 
       const data = { ...patch, ...((patch.returnStatus === 'a_caminho' || patch.returnStatus === 'entregue') ? { serviceStatus: null } : {}) };
       const record = await this.prisma.petRecord.update({ where: { id }, data });
-      return this.serialize(record);
+      const serialized = this.serialize(record);
+      this.publishRecordsChanged({ reason: 'status', recordId: id });
+      return serialized;
     } catch (error: unknown) {
       if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'P2025') notFound();
       throw error;
@@ -248,6 +258,7 @@ export class RecordsService {
   async delete(id: string) {
     try {
       await this.prisma.petRecord.delete({ where: { id } });
+      this.publishRecordsChanged({ reason: 'deleted', recordId: id });
     } catch (error: unknown) {
       if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'P2025') notFound();
       throw error;
@@ -260,7 +271,13 @@ export class RecordsService {
       update: { returningToStore: value },
       create: { id: 1, returningToStore: value },
     });
-    if (!value) { await this.prisma.petRecord.updateMany({ where: { pickupStatus: 'coletado', returnStatus: 'pendente' }, data: { serviceStatus: 'em_servico' } }); }
+    if (!value) {
+      await this.prisma.petRecord.updateMany({
+        where: { pickupStatus: 'coletado', returnStatus: 'pendente' },
+        data: { serviceStatus: 'em_servico' },
+      });
+    }
+    this.publishRecordsChanged({ reason: 'state' });
     return value;
   }
 }

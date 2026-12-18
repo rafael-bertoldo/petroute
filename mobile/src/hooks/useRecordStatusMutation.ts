@@ -10,8 +10,9 @@
  *   the API (`{ record }`), so the UI does not wait for the next poll.
  * - `onError` restores the exact snapshot (`ApiError` stays on the mutation
  *   for the screen to render, including `fields`).
- * - `onSettled` invalidates `recordsQueryKey` so the 2 s poll reconciles any
- *   server-side side effect (`serviceStatus`, transition rejection, ...).
+ * - `onSettled` invalidates `recordsQueryKey` so realtime/refetch or the
+ *   5-minute fallback reconciles any server-side side effect (`serviceStatus`,
+ *   transition rejection, ...).
  *
  * The backend owns transition validity: this hook never rejects a transition
  * locally, it only mirrors the documented `serviceStatus` clearing rule.

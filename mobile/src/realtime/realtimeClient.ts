@@ -1,9 +1,14 @@
 import type { Socket } from 'socket.io-client';
 import { getSocket, disconnectSocket } from './socket';
-import type { PetRealtimeEnvelope, PetRealtimeEventName } from './events';
+import type {
+  RealtimeEnvelopeByName,
+  RealtimeEventName,
+} from './events';
 
-type EventHandler = (envelope: PetRealtimeEnvelope) => void;
 type StatusHandler = (status: RealtimeStatus) => void;
+type HandlerSets = {
+  [K in RealtimeEventName]: Set<(envelope: RealtimeEnvelopeByName[K]) => void>;
+};
 
 export type RealtimeStatus =
   | 'disconnected'
@@ -12,7 +17,11 @@ export type RealtimeStatus =
   | 'reconnecting'
   | 'error';
 
-const handlers = new Map<PetRealtimeEventName, Set<EventHandler>>();
+const handlers: HandlerSets = {
+  'pet.created': new Set(),
+  'pet.return.ready': new Set(),
+  'records.changed': new Set(),
+};
 const statusHandlers = new Set<StatusHandler>();
 let boundSocket: Socket | null = null;
 let listenersAttached = false;
@@ -20,10 +29,8 @@ let status: RealtimeStatus = 'disconnected';
 let onReconnect: (() => void) | null = null;
 let hasConnectedOnce = false;
 
-function dispatch(event: PetRealtimeEventName, envelope: PetRealtimeEnvelope) {
-  const set = handlers.get(event);
-  if (!set) return;
-  for (const handler of set) handler(envelope);
+function dispatch<K extends RealtimeEventName>(event: K, envelope: RealtimeEnvelopeByName[K]) {
+  for (const handler of handlers[event]) handler(envelope);
 }
 
 function setStatus(next: RealtimeStatus) {
@@ -49,8 +56,9 @@ function ensureSocket(): Socket {
 function attachListeners(socket: Socket) {
   if (listenersAttached) return;
 
-  socket.on('pet.created', (payload: PetRealtimeEnvelope) => dispatch('pet.created', payload));
-  socket.on('pet.return.ready', (payload: PetRealtimeEnvelope) => dispatch('pet.return.ready', payload));
+  socket.on('pet.created', (payload: RealtimeEnvelopeByName['pet.created']) => dispatch('pet.created', payload));
+  socket.on('pet.return.ready', (payload: RealtimeEnvelopeByName['pet.return.ready']) => dispatch('pet.return.ready', payload));
+  socket.on('records.changed', (payload: RealtimeEnvelopeByName['records.changed']) => dispatch('records.changed', payload));
 
   socket.on('connect', () => {
     const wasReconnect = hasConnectedOnce;
@@ -110,13 +118,13 @@ export function disconnectRealtime() {
   }
 }
 
-export function subscribeRealtime(event: PetRealtimeEventName, handler: EventHandler) {
-  const set = handlers.get(event) ?? new Set<EventHandler>();
-  set.add(handler);
-  handlers.set(event, set);
+export function subscribeRealtime<K extends RealtimeEventName>(
+  event: K,
+  handler: (envelope: RealtimeEnvelopeByName[K]) => void,
+) {
+  handlers[event].add(handler);
   return () => {
-    const current = handlers.get(event);
-    current?.delete(handler);
+    handlers[event].delete(handler);
   };
 }
 
@@ -131,7 +139,7 @@ export function subscribeRealtimeStatus(handler: StatusHandler) {
 /** Test/cleanup helper: fully resets singleton socket and listeners. */
 export function resetRealtimeClient() {
   disconnectRealtime();
-  handlers.clear();
+  for (const set of Object.values(handlers)) set.clear();
   statusHandlers.clear();
   if (boundSocket) {
     boundSocket.removeAllListeners();
@@ -144,4 +152,3 @@ export function resetRealtimeClient() {
   onReconnect = null;
   setStatus('disconnected');
 }
-
