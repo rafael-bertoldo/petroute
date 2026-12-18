@@ -76,6 +76,8 @@ export function connectRealtime() {
 
     socket.on('pet.created', (p: RealtimeEnvelope) => dispatch('pet.created', p));
     socket.on('pet.return.ready', (p: RealtimeEnvelope) => dispatch('pet.return.ready', p));
+    // Additive event emitted by newer backends on record mutations; safe when absent.
+    socket.on('records.changed', (p: RealtimeEnvelope) => dispatch('records.changed', p));
 
     socket.on('connect', () => {
       setStatus('connected');
@@ -117,7 +119,10 @@ export function disconnectRealtime() {
   setStatus('disconnected');
 }
 
-export function subscribeRealtime(event: 'pet.created' | 'pet.return.ready', handler: Handler) {
+export function subscribeRealtime(
+  event: 'pet.created' | 'pet.return.ready' | 'records.changed',
+  handler: Handler,
+) {
   const set = handlers.get(event) ?? new Set<Handler>();
   set.add(handler);
   handlers.set(event, set);

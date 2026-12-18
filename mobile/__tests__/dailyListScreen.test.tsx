@@ -334,8 +334,9 @@ describe('daily list screen', () => {
 
     expect(screen.getByText('Rex · Mimi')).toBeOnTheScreen();
 
+    // The fallback poll now runs every 5 minutes (realtime is primary).
     await act(async () => {
-      await jest.advanceTimersByTimeAsync(10_000);
+      await jest.advanceTimersByTimeAsync(300_000);
     });
 
     expect(fetchMock.mock.calls.length).toBeGreaterThan(1);

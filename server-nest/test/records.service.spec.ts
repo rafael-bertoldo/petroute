@@ -405,4 +405,69 @@ describe('RecordsService', () => {
     await expect(service.notifyReturnReady('r1')).rejects.toMatchObject({ status: 422 });
     expect(realtime.emitToRoles).not.toHaveBeenCalled();
   });
+
+  it('emits records.changed (created) in addition to pet.created on create', async () => {
+    const created = { id: 'r1', tutor: 'Ana', address: 'Rua A', pets: ['Rex'], pickupDate: new Date('2026-12-03T00:00:00.000Z'), pickupTime: '14:30', observations: null, paymentStatus: 'pendente', outstandingAmount: 25, estimatedDistanceKm: null, estimatedDurationMin: null, estimatedOriginAddress: null, estimatedProvider: null, createdAt: new Date('2026-12-03T21:00:00.000Z'), pickupStatus: 'pendente', returnStatus: 'pendente', serviceStatus: null };
+    const prisma = { petRecord: { create: jest.fn().mockResolvedValue(created) }, appState: {} };
+    const { realtime, push, estimator, now } = makeDeps({ now: () => new Date('2026-12-03T12:00:00.000Z') });
+    const service = new RecordsService(prisma as never, realtime as never, push as never, estimator as never);
+    (service as any).now = now;
+
+    await service.create({ tutor: 'Ana', address: 'Rua A', pets: ['Rex'], pickupDate: new Date('2026-12-03T00:00:00.000Z'), pickupTime: '14:30', observations: null, paymentStatus: 'pendente', outstandingAmount: 25 } as never);
+
+    expect(realtime.emitToRoles).toHaveBeenCalledWith(['driver', 'reception'], 'records.changed', { reason: 'created', recordId: 'r1' });
+  });
+
+  it('emits records.changed (updated) on updateDetails', async () => {
+    const date = new Date('2026-12-03T21:00:00.000Z');
+    const existing = { id: '1', address: 'Rua Antiga', pickupStatus: 'pendente', returnStatus: 'pendente' };
+    const updated = { id: '1', tutor: 'Ana', address: 'Rua Antiga', pets: ['Rex'], pickupDate: new Date('2026-12-10T00:00:00.000Z'), pickupTime: '16:15', observations: null, paymentStatus: 'pago', outstandingAmount: null, estimatedDistanceKm: null, estimatedDurationMin: null, estimatedOriginAddress: null, estimatedProvider: null, createdAt: date, pickupStatus: 'pendente', returnStatus: 'pendente' };
+    const prisma = { petRecord: { findUnique: jest.fn().mockResolvedValue(existing), update: jest.fn().mockResolvedValue(updated) } };
+    const { realtime, push, estimator } = makeDeps();
+    const service = new RecordsService(prisma as never, realtime as never, push as never, estimator as never);
+
+    await service.updateDetails('1', { address: 'Rua Antiga', pets: ['Rex'], observations: null, paymentStatus: 'pago', outstandingAmount: null, pickupDate: new Date('2026-12-10T00:00:00.000Z'), pickupTime: '16:15' });
+
+    expect(realtime.emitToRoles).toHaveBeenCalledWith(['driver', 'reception'], 'records.changed', { reason: 'updated', recordId: '1' });
+  });
+
+  it('emits records.changed (status) on updateStatus', async () => {
+    const date = new Date('2026-12-03T21:00:00.000Z');
+    const record = { id: '1', pickupStatus: 'a_caminho', returnStatus: 'pendente', address: 'Rua', tutor: 'Ana', pets: ['Rex'], pickupDate: date, pickupTime: '14:30', observations: null, paymentStatus: 'pago', outstandingAmount: null, estimatedDistanceKm: null, estimatedDurationMin: null, estimatedOriginAddress: null, estimatedProvider: null, createdAt: date };
+    const prisma = {
+      petRecord: {
+        findUnique: jest.fn().mockResolvedValue({ id: '1', pickupStatus: 'pendente', returnStatus: 'pendente' }),
+        update: jest.fn().mockResolvedValue(record),
+      },
+    };
+    const { realtime, push, estimator } = makeDeps();
+    const service = new RecordsService(prisma as never, realtime as never, push as never, estimator as never);
+
+    await service.updateStatus('1', { pickupStatus: 'a_caminho' });
+
+    expect(realtime.emitToRoles).toHaveBeenCalledWith(['driver', 'reception'], 'records.changed', { reason: 'status', recordId: '1' });
+  });
+
+  it('emits records.changed (deleted) on delete', async () => {
+    const prisma = { petRecord: { delete: jest.fn().mockResolvedValue({ id: '1' }) } };
+    const { realtime, push, estimator } = makeDeps();
+    const service = new RecordsService(prisma as never, realtime as never, push as never, estimator as never);
+
+    await service.delete('1');
+
+    expect(realtime.emitToRoles).toHaveBeenCalledWith(['driver', 'reception'], 'records.changed', { reason: 'deleted', recordId: '1' });
+  });
+
+  it('emits records.changed (state) on setState', async () => {
+    const prisma = {
+      appState: { upsert: jest.fn().mockResolvedValue({ id: 1, returningToStore: true }) },
+      petRecord: { updateMany: jest.fn() },
+    };
+    const { realtime, push, estimator } = makeDeps();
+    const service = new RecordsService(prisma as never, realtime as never, push as never, estimator as never);
+
+    await service.setState(true);
+
+    expect(realtime.emitToRoles).toHaveBeenCalledWith(['driver', 'reception'], 'records.changed', { reason: 'state' });
+  });
 });

@@ -173,9 +173,11 @@ Validation messages already defined for registration remain unchanged. New messa
 - `returningToStore`: `Informe verdadeiro ou falso.`
 
 ## Polling e tempo real
-- Both pages call `GET /api/records` immediately and then every **2000 ms**.
+- WebSocket (`records.changed` / eventos de domínio) é o mecanismo primário de atualização; ao receber evento relevante o cliente deve refetch de `GET /api/records` (ou invalidar query).
+- Fallback de reconciliação: ambas as páginas chamam `GET /api/records` imediatamente e depois a cada **300000 ms** (5 min), mesmo com WS conectado.
 - Do not switch to the loading state on every tick; preserve current data during updates.
 - A polling failure after the first success must be silent (preserve the last data). Failure on the first load shows the existing error state.
+- Healthcheck de infraestrutura: `GET /api/health` retorna `200` `{ "ok": true }` sem consultar DB/serviços externos (usado pelo Railway).
 
 ## Reception — Status Panel
 Mensagens exatas:
@@ -211,7 +213,7 @@ Global button: text `Retornando a loja`, `aria-pressed={returningToStore}`, and 
 ## Mobile (app motorista)
 - The mobile driver app consumes the existing endpoints unchanged: `GET /api/records`, `PATCH /api/records/:id`, and `PATCH /api/state`. No mobile-specific endpoint, field, or transition is added.
 - The API base URL is configured through `EXPO_PUBLIC_API_URL` and must end with `/api` (same normalization rule as the frontend).
-- The app refetches `GET /api/records` every **2000 ms**, matching the polling rules above, with background refetch disabled until realtime lands.
+- WebSocket é o mecanismo primário de atualização; fallback de reconciliação: refetch de `GET /api/records` a cada **300000 ms** (5 min), somente com app ativo (`refetchIntervalInBackground: false`) até evolução do contrato realtime.
 - Client errors are parsed from the existing single envelope into the `ApiError` shape (`code`, `message`, `fields`); the app does not change the envelope. Technical decisions are recorded in [MOBILE.md](/home/bertoldo/projects/personal/petroute/MOBILE.md).
 
 ## Upcoming Functional Contract
@@ -258,6 +260,7 @@ Contrato detalhado: [`docs/realtime-contract.md`](/home/bertoldo/projects/person
 - Envelope padrão (server -> client): `{ event, eventId, occurredAt, version, payload }` (`eventId` UUID para dedupe; `version: 1`).
 - Semântica: entrega at-least-once possível; cliente deve deduplicar por `eventId`; ordem entre tipos não garantida; REST (`GET /api/records`) permanece fonte da verdade/fallback.
 - Eventos MVP: `pet.created` (após `POST /api/records`, para `role:driver` e `role:reception`) e `pet.return.ready` (após `POST /api/records/:id/notify-return-ready`, para `role:driver` e `role:reception`, sem alterar status). Endpoint notify-return-ready: `200 { "ok": true, "eventId": "..." }`; `404/422` envelope padrão.
+- Evento aditivo de sync: `records.changed` (para `role:driver` e `role:reception`) emitido em mutações que podem alterar o estado de `GET /api/records` (`create/updateDetails/updateStatus/delete/setState`), payload `{ reason: 'created'|'updated'|'status'|'deleted'|'state'|'notify', recordId?: string }`; clientes devem deduplicar por `eventId` e refazer `GET /api/records`.
 - Eventos futuros (somente contrato, sem implementação): `driver.location.updated`, `driver.tracking.started`, `driver.tracking.stopped`.
 - Push foundation (best-effort): `POST/DELETE /api/push/register` registra token Expo (`ExponentPushToken...`) para `client=driver`; envio via Expo Push API em `pet.created`/`pet.return.ready`; falha de push não quebra REST.
 

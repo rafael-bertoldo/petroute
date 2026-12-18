@@ -11,8 +11,9 @@
  *
  * The `em_servico` side effect of `returningToStore: false` is **not**
  * simulated locally: it is applied by the backend for every
- * `coletado`/`pendente` record and reconciles through the next 2000 ms poll
- * (MOBILE.md §2.4, §3.4, §16). Faking it could show an operational state the
+ * `coletado`/`pendente` record and reconciles through realtime invalidation
+ * or the 5-minute fallback poll (MOBILE.md §2.4, §3.4, §16). Faking it could
+ * show an operational state the
  * server never accepted.
  */
 

@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { RecordsController } from './records/records.controller';
+import { HealthController } from './health/health.controller';
 import { RecordsService } from './records/records.service';
 import { PickupEstimatorService } from './records/pickup-estimator.service';
 import { RealtimeModule } from './realtime/realtime.module';
@@ -8,7 +9,7 @@ import { PrismaModule } from './prisma/prisma.module';
 
 @Module({
   imports: [PrismaModule, RealtimeModule, PushModule],
-  controllers: [RecordsController],
+  controllers: [RecordsController, HealthController],
   providers: [PickupEstimatorService, RecordsService],
 })
 export class AppModule {}

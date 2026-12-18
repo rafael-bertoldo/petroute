@@ -12,7 +12,8 @@ import {
   type RealtimeStatus,
 } from '../realtime';
 
-const POLL_INTERVAL_MS = 2000;
+// Fallback sync only; real-time updates are primary (see websocket subscriptions below).
+const POLL_INTERVAL_MS = 300000; // 5 minutes
 /** A request pending this long is treated as stuck and replaced on the next tick. */
 const REQUEST_TIMEOUT_MS = 10000;
 
@@ -36,8 +37,9 @@ type UseAppStateOptions = {
 
 /**
  * Shared polling hook for the reception and driver pages.
- * Fetches immediately and then every 2 seconds, keeping the last successful
- * data during transient failures.
+ * Fetches immediately and then every 5 minutes as a fallback, keeping the last
+ * successful data during transient failures. Real-time WS events are the
+ * primary update mechanism and trigger an immediate refetch.
  */
 export function useAppState({ enabled = true }: UseAppStateOptions = {}): UseAppStateResult {
   const [state, setState] = useState<AppState | null>(null);
@@ -106,6 +108,8 @@ export function useAppState({ enabled = true }: UseAppStateOptions = {}): UseApp
     };
     const unsubCreated = subscribeRealtime('pet.created', onRealtimeEvent);
     const unsubReady = subscribeRealtime('pet.return.ready', onRealtimeEvent);
+    // Additive mutation event (newer backends). Older backends simply never emit it.
+    const unsubChanged = subscribeRealtime('records.changed', onRealtimeEvent);
     const unsubConnect = subscribeRealtimeConnect(onReconnect);
     const unsubStatus = subscribeRealtimeStatus((next) => {
       if (mountedRef.current) setRealtimeStatus(next);
@@ -126,6 +130,7 @@ export function useAppState({ enabled = true }: UseAppStateOptions = {}): UseApp
       window.clearInterval(intervalId);
       unsubCreated();
       unsubReady();
+      unsubChanged();
       unsubConnect();
       unsubStatus();
       disconnectRealtime();

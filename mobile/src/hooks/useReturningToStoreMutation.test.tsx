@@ -191,6 +191,10 @@ describe('useReturningToStoreMutation', () => {
         fields: { returningToStore: 'Informe verdadeiro ou falso.' },
       });
     });
+    // TanStack Query batches the final mutation-state notification on a timer.
+    await act(async () => {
+      await flush();
+    });
 
     const rolledBack = client.getQueryData<AppState>(recordsQueryKey);
     expect(rolledBack).toEqual(initial);

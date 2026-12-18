@@ -22,6 +22,8 @@ vi.mock('../realtime', () => ({
 import { useAppState } from './useAppState';
 import * as realtime from '../realtime';
 
+const POLL_INTERVAL_MS = 300000;
+
 function deferred<T>() {
   let resolve!: (value: T) => void;
   let reject!: (reason?: unknown) => void;
@@ -133,7 +135,10 @@ describe('useAppState', () => {
     await advance(0);
     expect(result.current.state).toBe(firstState);
 
+    // No 2s polling loop anymore; fallback refetch happens at 5 minutes.
     await advance(2000);
+    expect(getStateMock).toHaveBeenCalledTimes(1);
+    await advance(POLL_INTERVAL_MS - 2000);
     expect(getStateMock).toHaveBeenCalledTimes(2);
   });
 
@@ -183,6 +188,41 @@ describe('useAppState', () => {
     act(() => { eventHandler?.({ eventId: 'new-1' }); });
     await act(async () => { await Promise.resolve(); });
     expect(getStateMock.mock.calls.length).toBe(callsAfterMount + 2);
+  });
+
+  it('subscribes to records.changed and refetches on it (additive event)', async () => {
+    const handlers: Record<string, (e: { eventId?: string }) => void> = {};
+    (realtime.subscribeRealtime as ReturnType<typeof vi.fn>).mockImplementation((event: string, cb: (e: { eventId?: string }) => void) => {
+      handlers[event] = cb;
+      return () => {};
+    });
+
+    getStateMock.mockResolvedValue(firstState);
+    renderHook(() => useAppState());
+    await act(async () => { await Promise.resolve(); });
+    const callsAfterMount = getStateMock.mock.calls.length;
+
+    expect(realtime.subscribeRealtime).toHaveBeenCalledWith('pet.created', expect.any(Function));
+    expect(realtime.subscribeRealtime).toHaveBeenCalledWith('pet.return.ready', expect.any(Function));
+    expect(realtime.subscribeRealtime).toHaveBeenCalledWith('records.changed', expect.any(Function));
+
+    act(() => { handlers['records.changed']?.({ eventId: 'chg-1' }); });
+    await act(async () => { await Promise.resolve(); });
+    expect(getStateMock.mock.calls.length).toBe(callsAfterMount + 1);
+  });
+
+  it('uses a 5-minute fallback polling interval', async () => {
+    vi.useFakeTimers();
+    getStateMock.mockResolvedValue(firstState);
+    renderHook(() => useAppState());
+    await act(async () => { await Promise.resolve(); });
+    expect(getStateMock).toHaveBeenCalledTimes(1);
+
+    await advance(POLL_INTERVAL_MS - 1);
+    expect(getStateMock).toHaveBeenCalledTimes(1);
+
+    await advance(1);
+    expect(getStateMock).toHaveBeenCalledTimes(2);
   });
 
   it('cleans up realtime subscriptions and disconnects on unmount', async () => {

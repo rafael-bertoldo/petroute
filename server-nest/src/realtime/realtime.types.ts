@@ -4,7 +4,8 @@ export type RealtimeEventName =
   | 'realtime.connected'
   | 'realtime.error'
   | 'pet.created'
-  | 'pet.return.ready';
+  | 'pet.return.ready'
+  | 'records.changed';
 
 export type RealtimeEnvelope<TPayload = Record<string, unknown>> = {
   event: RealtimeEventName;
@@ -21,6 +22,11 @@ export type PetRealtimePayload = {
   pickupDate: string;
   pickupTime: string;
   address: string;
+};
+
+export type RecordsChangedPayload = {
+  reason: 'created' | 'updated' | 'status' | 'deleted' | 'state' | 'notify';
+  recordId?: string;
 };
 
 export type RealtimeConnectedPayload = {

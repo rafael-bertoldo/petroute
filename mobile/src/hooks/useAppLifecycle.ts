@@ -12,7 +12,8 @@
  * - a single records refetch when the app returns to the foreground;
  * - realtime (Socket.IO) while app is active + push notification setup/register.
  *
- * Realtime is additive: REST polling/refetch remains the source of truth.
+ * Realtime is the primary refresh trigger; REST remains the source of truth,
+ * with an active-only 5-minute fallback poll and resync on resume/reconnect.
  */
 
 import { useQueryClient } from '@tanstack/react-query';
@@ -25,6 +26,7 @@ import { setupOnlineManager } from '../query/onlineManager';
 import {
   isDuplicateEvent,
   isPetRealtimeEnvelope,
+  isRecordsChangedRealtimeEnvelope,
   type PetRealtimeEventName,
   type PetRealtimeEnvelope,
 } from '../realtime/events';
@@ -74,6 +76,14 @@ function handleRealtimeEvent(
   });
 }
 
+function handleRecordsChangedEvent(envelope: unknown, invalidate: () => void) {
+  // Mutation events carry only the standard envelope: no local notification,
+  // just an immediate REST refetch. Malformed/unknown payloads are ignored.
+  if (!isRecordsChangedRealtimeEnvelope(envelope)) return;
+  if (isDuplicateEvent(envelope.eventId)) return;
+  invalidate();
+}
+
 export function useAppLifecycle(): void {
   const queryClient = useQueryClient();
 
@@ -91,6 +101,9 @@ export function useAppLifecycle(): void {
     });
     const unsubscribeReturnReady = subscribeRealtime('pet.return.ready', (envelope) => {
       handleRealtimeEvent('pet.return.ready', envelope, invalidateRecords);
+    });
+    const unsubscribeRecordsChanged = subscribeRealtime('records.changed', (envelope) => {
+      handleRecordsChangedEvent(envelope, invalidateRecords);
     });
 
     const connectIfActive = () => {
@@ -128,6 +141,7 @@ export function useAppLifecycle(): void {
       appStateSub.remove();
       unsubscribeCreated();
       unsubscribeReturnReady();
+      unsubscribeRecordsChanged();
       disconnectRealtime();
       unsubscribeRefetch();
       unsubscribeFocus();

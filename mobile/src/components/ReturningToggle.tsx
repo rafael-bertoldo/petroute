@@ -20,7 +20,7 @@ type ReturningToggleProps = {
  * rolls back if the server rejects it.
  *
  * The `em_servico` side effect of the `false` value is backend-owned and
- * visible on the cards after the next 2000 ms poll.
+ * visible on the cards after the next realtime invalidation or 5-minute fallback poll.
  */
 export function ReturningToggle({
   returningToStore,

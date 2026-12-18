@@ -4,6 +4,8 @@
 
 The mobile app **consumes the existing API unchanged**. No new endpoint, field, or transition is introduced here. Anything missing is listed as a gap in [section 10](#10-gaps-for-later-cards-do-not-implement).
 
+> **Current refresh behavior (B-series):** sections 4, 10 and 13–19 record the original A-series decisions, including 2000 ms polling. That is now superseded by [section 20](#20-realtime-primary-refresh-b-series): WebSocket events are the primary refresh trigger and the active-only fallback poll is 300000 ms (5 minutes). REST remains the source of truth.
+
 ## 1. Objective and Scope
 
 The driver currently uses the temporary web/PWA screen at `/motorista`. This milestone replaces that screen with a dedicated React Native + Expo app for a single driver.
@@ -285,7 +287,7 @@ Other exact strings in scope: `Em rota` (active-trip badge), `Atualizando status
 
 ## 4. Data Refresh Strategy
 
-Parity with the web driver screen until the realtime card lands:
+Parity with the web driver screen until the realtime card lands (historical A-series decision; current behavior is in [section 20](#20-realtime-primary-refresh-b-series)):
 
 - Fetch `GET /api/records` immediately on mount, then refetch every **2000 ms**.
 - With TanStack Query (added in A4): `refetchInterval: 2000` and `refetchIntervalInBackground: false`. Background refetch is disabled so the app stops polling when it is not the active app.
@@ -871,3 +873,37 @@ Validated locally: JSON parse for `eas.json`/`app.json`, `npm run typecheck`,
 `npm test -- --ci`, `npx expo-doctor`, `npx expo export --platform android`,
 plus root `npm run typecheck` and `npm run test -w web`. `eas build` was not
 run (requires Expo account/credentials/network).
+
+## 20. Realtime-primary refresh (B-series)
+
+Card: **Perf: reduzir polling para 5 min e usar WebSocket como atualização principal** (https://trello.com/c/MC1DiJx3). This section supersedes the 2000 ms polling values in sections 4, 10 and 13–19; those remain as the original A-series record.
+
+### 20.1 Refresh rules
+
+- `recordsQueryOptions.refetchInterval` is `300000` ms (5 minutes). It is an active-only fallback: `refetchIntervalInBackground` stays `false`, so the app does not poll while inactive/backgrounded.
+- `retry: 2`, `placeholderData: keepPreviousData` and `recordsQueryKey = ['records']` are unchanged. Mutation/optimistic flows and the single explicit foreground refetch are unchanged.
+- WebSocket is the primary update mechanism. REST `GET /api/records` remains the source of truth: events only accelerate invalidation/refetch; they never become cached state.
+
+### 20.2 Events
+
+`useAppLifecycle` subscribes to all three supported events and invalidates `recordsQueryKey` with `refetchType: 'active'` for each:
+
+| Event | Purpose | Local notification |
+| --- | --- | --- |
+| `pet.created` | New record; existing behavior kept | Yes (foreground, deduped) |
+| `pet.return.ready` | Pet ready for return; existing behavior kept | Yes (foreground, deduped) |
+| `records.changed` | Additive mutation signal (create/update/status/delete/state) | No; refetch only |
+
+All events use the standard envelope (`event`, `eventId`, `occurredAt`, `version`, `payload`). `records.changed` carries an object payload but no pet notification fields; `isRecordsChangedRealtimeEnvelope` validates the shared envelope shape. Every supported event is deduplicated by `eventId` through `isDuplicateEvent`. Unknown event names, missing fields and malformed envelopes are ignored without throwing; `realtimeClient` only binds listeners for the three supported names.
+
+### 20.3 Reconnect and lifecycle
+
+`connectRealtime({ onReconnect })` still invalidates records after a connection is re-established, so a missed event is repaired by a full REST resync. Socket.IO still connects only while the app is active; app resume keeps its explicit one-shot refetch, and the fallback interval remains paused in the background. No location, background-task or permission behavior changed, and no dependencies were added.
+
+### 20.4 Files and tests
+
+- `src/hooks/recordsQuery.ts`: 300000 ms fallback interval; options otherwise unchanged.
+- `src/realtime/events.ts`: shared envelope validation plus `records.changed` type/validator.
+- `src/realtime/realtimeClient.ts`: typed subscriptions for all three events.
+- `src/hooks/useAppLifecycle.ts`: `records.changed` invalidation without notification; pet events and reconnect resync preserved.
+- Tests: `src/hooks/recordsQuery.test.ts`, `src/realtime/events.test.ts`, `src/realtime/realtimeClient.test.ts`, `src/hooks/useAppLifecycle.test.tsx`, plus `src/hooks/useRecord.test.tsx` and both screen tests updated to advance the 5-minute fallback instead of the old 2-second poll.
