@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { ShopService } from '../shop/shop.service';
 
 type PushPlatform = 'android' | 'ios';
 type PushClient = 'driver';
@@ -23,18 +24,24 @@ export type PushMessage = {
 export class PushService {
   private readonly logger = new Logger(PushService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly shop: ShopService,
+  ) {}
 
   async register(input: RegisterPushDeviceInput) {
+    const shopId = await this.shop.getDefaultShopId();
     await this.prisma.pushDevice.upsert({
       where: { token: input.token },
       update: {
+        shopId,
         platform: input.platform,
         deviceId: input.deviceId,
         client: input.client,
         lastSeenAt: new Date(),
       },
       create: {
+        shopId,
         token: input.token,
         platform: input.platform,
         deviceId: input.deviceId,
@@ -46,15 +53,17 @@ export class PushService {
   }
 
   async unregister(token: string) {
-    await this.prisma.pushDevice.deleteMany({ where: { token } });
+    const shopId = await this.shop.getDefaultShopId();
+    await this.prisma.pushDevice.deleteMany({ where: { token, shopId } });
     return { ok: true as const };
   }
 
   async sendToDrivers(message: PushMessage) {
     let devices: Array<{ token: string }>;
     try {
+      const shopId = await this.shop.getDefaultShopId();
       devices = await this.prisma.pushDevice.findMany({
-        where: { client: 'driver' },
+        where: { client: 'driver', shopId },
         select: { token: true },
       });
     } catch (error) {

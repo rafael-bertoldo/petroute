@@ -98,6 +98,14 @@ Data is persisted in PostgreSQL configured through `DATABASE_URL`, using Prisma 
 - Migrations must be applied with `npm run prisma:migrate -w server-nest`.
 - There is no local `records.json` file, JSON volume, or legacy Express service.
 
+### AUTH-01 multitenant base (transitional, no auth enforced yet)
+- Schema adds `shops`, `users` (global unique `email`, `passwordHash`, role `admin|reception`), `invites` (`codeHash`, expiry/used metadata), and `driver_devices` (`tokenHash`, platform, revoke metadata). No plaintext password/token fields are stored.
+- `pet_records`, `push_devices`, and `app_state` now belong to a `shop` (`shopId` FK). `app_state` is per-shop (unique `shopId`) instead of a global singleton row.
+- Migration `20261219120000_auth_multitenant_base` is expand/backfill/contract: creates the default shop, backfills existing rows to that shop, then enforces non-null `shopId` + FKs/indexes. Existing data is preserved.
+- Idempotent bootstrap seed: `npm run prisma:seed -w server-nest` (or `prisma db seed` from `server-nest`).
+  - Env: `DATABASE_URL` (required), `SHOP_NAME` (default `Pet Store é o bicho`), `SHOP_ADDRESS` (default store address), `ADMIN_EMAIL` (required to create admin), `ADMIN_PASSWORD_HASH` (preferred, bcrypt hash) or `ADMIN_PASSWORD` (fallback; hashed during seed, never stored plaintext). No secrets are logged.
+- Runtime compatibility (AUTH-01 only): existing public endpoints keep the same contract/behavior and resolve the default shop internally. No login/claim endpoints, no auth guards, no Socket.IO auth, and no web/mobile UI changes in this card.
+
 ## Endpoints
 
 ### `GET /api/records`
