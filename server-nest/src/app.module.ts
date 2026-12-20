@@ -6,9 +6,10 @@ import { PickupEstimatorService } from './records/pickup-estimator.service';
 import { RealtimeModule } from './realtime/realtime.module';
 import { PushModule } from './push/push.module';
 import { PrismaModule } from './prisma/prisma.module';
+import { ShopModule } from './shop/shop.module';
 
 @Module({
-  imports: [PrismaModule, RealtimeModule, PushModule],
+  imports: [PrismaModule, ShopModule, RealtimeModule, PushModule],
   controllers: [RecordsController, HealthController],
   providers: [PickupEstimatorService, RecordsService],
 })
