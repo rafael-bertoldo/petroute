@@ -1,10 +1,11 @@
-import { Controller, Delete, Get, HttpCode, HttpStatus, Patch, Post, Req } from '@nestjs/common';
-import type { Request, Response } from 'express';
-import { notFound } from '../common/errors';
+import { Controller, Delete, Get, HttpCode, HttpStatus, Patch, Post, Req, UseGuards } from '@nestjs/common';
+import type { Request } from 'express';
 import { RecordsService } from './records.service';
 import { validateCreate, validateDetails, validateState, validateStatus } from './validation';
+import { AuthEnforceGuard } from '../auth/auth-enforce.guard';
 
 @Controller('api')
+@UseGuards(AuthEnforceGuard)
 export class RecordsController {
   constructor(private readonly records: RecordsService) {}
 

@@ -6,13 +6,9 @@ import type {
   PickupStatus,
   ReturnStatus,
 } from './types';
+import { getAccessToken, refreshAccessTokenOnce, clearAccessToken, getApiUrl, notifyUnauthorized } from './authSession';
 
-function normalizeApiBase(value: string): string {
-  const trimmed = value.replace(/\/+$/, '');
-  return trimmed.endsWith('/api') ? trimmed : `${trimmed}/api`;
-}
-
-export const API_URL = normalizeApiBase(import.meta.env.VITE_API_URL ?? '/api');
+export const API_URL = getApiUrl();
 
 export type RecordField =
   | 'tutor'
@@ -50,6 +46,71 @@ const CREATE_ERROR_MESSAGE = 'Não foi possível salvar o cadastro.';
 const STATUS_ERROR_MESSAGE = 'Não foi possível atualizar o status.';
 const DETAILS_ERROR_MESSAGE = 'Não foi possível salvar os detalhes.';
 const DELETE_ERROR_MESSAGE = 'Não foi possível excluir o cadastro.';
+
+export const UNAUTHORIZED_ERROR_CODE = 'UNAUTHORIZED';
+
+type RequestOptions = {
+  method?: string;
+  headers?: HeadersInit;
+  body?: BodyInit;
+  signal?: AbortSignal;
+  auth?: boolean;
+  retryOnUnauthorized?: boolean;
+};
+
+function withAuthHeaders(headers?: HeadersInit): Headers {
+  const merged = new Headers(headers ?? undefined);
+  const token = getAccessToken();
+  if (token) {
+    merged.set('Authorization', `Bearer ${token}`);
+  }
+  return merged;
+}
+
+async function request(path: string, options: RequestOptions = {}): Promise<Response> {
+  const { auth = true, retryOnUnauthorized = auth, ...init } = options;
+  const doFetch = () =>
+    fetch(`${API_URL}${path}`, {
+      ...init,
+      credentials: 'include',
+      headers: auth ? withAuthHeaders(init.headers) : init.headers,
+    });
+
+  let response: Response;
+  try {
+    response = await doFetch();
+  } catch {
+    throw new ApiError('INTERNAL_ERROR', 'Falha de conexão.');
+  }
+
+  if (response.status === 401 && retryOnUnauthorized) {
+    const newToken = await refreshAccessTokenOnce();
+    if (newToken) {
+      try {
+        response = await fetch(`${API_URL}${path}`, {
+          ...init,
+          credentials: 'include',
+          headers: withAuthHeaders(init.headers),
+        });
+      } catch {
+        throw new ApiError('INTERNAL_ERROR', 'Falha de conexão.');
+      }
+      if (response.status === 401) {
+        clearAccessToken();
+        notifyUnauthorized();
+      }
+    } else {
+      clearAccessToken();
+      notifyUnauthorized();
+    }
+  } else if (response.status === 401 && auth) {
+    // Non-retried 401 (e.g. refresh endpoint semantics) still signals session loss.
+    clearAccessToken();
+    notifyUnauthorized();
+  }
+
+  return response;
+}
 
 const RECORD_FIELDS: RecordField[] = [
   'tutor',
@@ -192,8 +253,11 @@ async function readRecordResponse(response: Response, fallbackMessage: string): 
 export async function getState(signal?: AbortSignal): Promise<AppState> {
   let response: Response;
   try {
-    response = await fetch(`${API_URL}/records`, signal ? { signal } : undefined);
-  } catch {
+    response = await request('/records', { signal });
+  } catch (error) {
+    if (error instanceof ApiError) {
+      throw new ApiError(error.code, LIST_ERROR_MESSAGE, error.fields);
+    }
     throw new ApiError('INTERNAL_ERROR', LIST_ERROR_MESSAGE);
   }
 
@@ -224,12 +288,15 @@ export async function getState(signal?: AbortSignal): Promise<AppState> {
 export async function createRecord(input: CreateRecordInput): Promise<PetRecord> {
   let response: Response;
   try {
-    response = await fetch(`${API_URL}/records`, {
+    response = await request('/records', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(input),
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof ApiError) {
+      throw new ApiError(error.code, CREATE_ERROR_MESSAGE, error.fields);
+    }
     throw new ApiError('INTERNAL_ERROR', CREATE_ERROR_MESSAGE);
   }
 
@@ -246,12 +313,15 @@ export async function updateRecordStatus(
 ): Promise<PetRecord> {
   let response: Response;
   try {
-    response = await fetch(`${API_URL}/records/${encodeURIComponent(id)}`, {
+    response = await request(`/records/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(patch),
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof ApiError) {
+      throw new ApiError(error.code, STATUS_ERROR_MESSAGE, error.fields);
+    }
     throw new ApiError('INTERNAL_ERROR', STATUS_ERROR_MESSAGE);
   }
 
@@ -268,12 +338,15 @@ export async function updateRecordDetails(
 ): Promise<PetRecord> {
   let response: Response;
   try {
-    response = await fetch(`${API_URL}/records/${encodeURIComponent(id)}/details`, {
+    response = await request(`/records/${encodeURIComponent(id)}/details`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(patch),
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof ApiError) {
+      throw new ApiError(error.code, DETAILS_ERROR_MESSAGE, error.fields);
+    }
     throw new ApiError('INTERNAL_ERROR', DETAILS_ERROR_MESSAGE);
   }
 
@@ -287,10 +360,13 @@ export async function updateRecordDetails(
 export async function deleteRecord(id: string): Promise<void> {
   let response: Response;
   try {
-    response = await fetch(`${API_URL}/records/${encodeURIComponent(id)}`, {
+    response = await request(`/records/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof ApiError) {
+      throw new ApiError(error.code, DELETE_ERROR_MESSAGE, error.fields);
+    }
     throw new ApiError('INTERNAL_ERROR', DELETE_ERROR_MESSAGE);
   }
 
@@ -308,10 +384,13 @@ export async function deleteRecord(id: string): Promise<void> {
 export async function notifyReturnReady(id: string): Promise<void> {
   let response: Response;
   try {
-    response = await fetch(`${API_URL}/records/${encodeURIComponent(id)}/notify-return-ready`, {
+    response = await request(`/records/${encodeURIComponent(id)}/notify-return-ready`, {
       method: 'POST',
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof ApiError) {
+      throw new ApiError(error.code, 'Não foi possível notificar o motorista.', error.fields);
+    }
     throw new ApiError('INTERNAL_ERROR', 'Não foi possível notificar o motorista.');
   }
 
@@ -323,12 +402,15 @@ export async function notifyReturnReady(id: string): Promise<void> {
 export async function setReturningToStore(value: boolean): Promise<boolean> {
   let response: Response;
   try {
-    response = await fetch(`${API_URL}/state`, {
+    response = await request('/state', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ returningToStore: value }),
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof ApiError) {
+      throw new ApiError(error.code, STATUS_ERROR_MESSAGE, error.fields);
+    }
     throw new ApiError('INTERNAL_ERROR', STATUS_ERROR_MESSAGE);
   }
 

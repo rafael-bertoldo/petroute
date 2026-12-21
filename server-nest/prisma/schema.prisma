@@ -45,12 +45,13 @@ model Shop {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  users         User[]
-  invites       Invite[]
-  driverDevices DriverDevice[]
-  petRecords    PetRecord[]
-  pushDevices   PushDevice[]
-  appStates     AppState[]
+  users           User[]
+  invites         Invite[]
+  driverDevices   DriverDevice[]
+  petRecords      PetRecord[]
+  pushDevices     PushDevice[]
+  appStates       AppState[]
+  refreshSessions RefreshSession[]
 
   @@map("shops")
 }
@@ -64,8 +65,9 @@ model User {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  shop           Shop     @relation(fields: [shopId], references: [id], onDelete: Restrict)
-  createdInvites Invite[] @relation("InviteCreatedBy")
+  shop            Shop             @relation(fields: [shopId], references: [id], onDelete: Restrict)
+  createdInvites  Invite[]         @relation("InviteCreatedBy")
+  refreshSessions RefreshSession[]
 
   @@index([shopId])
   @@map("users")
@@ -162,4 +164,26 @@ model PushDevice {
   @@index([client])
   @@index([shopId])
   @@map("push_devices")
+}
+
+
+model RefreshSession {
+  id                String    @id @default(uuid())
+  shopId            String
+  userId            String
+  tokenHash         String    @unique
+  expiresAt         DateTime
+  revokedAt         DateTime?
+  rotatedAt         DateTime?
+  replacedByTokenId String?
+  lastUsedAt        DateTime?
+  createdAt         DateTime  @default(now())
+
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Restrict)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([shopId])
+  @@index([expiresAt])
+  @@map("refresh_sessions")
 }

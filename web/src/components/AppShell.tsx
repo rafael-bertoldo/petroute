@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useAppStateContext } from '../hooks/AppStateProvider';
+import { useAuth } from '../hooks/AuthProvider';
 import type { Theme } from '../theme';
 import PetRegistrationModal from './PetRegistrationModal';
 import PrimaryNavigation from './PrimaryNavigation';
@@ -17,10 +18,13 @@ type AppShellProps = {
 
 export default function AppShell({ theme, onToggleTheme, children }: AppShellProps) {
   const { refresh } = useAppStateContext();
+  const { user, logout } = useAuth();
+  const navigate = useNavigate();
   const { pathname } = useLocation();
   const showRealtimeStatus = OPERATIONAL_ROUTES.has(pathname);
   const [registrationOpen, setRegistrationOpen] = useState(false);
   const [announcement, setAnnouncement] = useState<string | null>(null);
+  const [loggingOut, setLoggingOut] = useState(false);
 
   const openRegistration = useCallback(() => setRegistrationOpen(true), []);
   const closeRegistration = useCallback(() => setRegistrationOpen(false), []);
@@ -29,6 +33,17 @@ export default function AppShell({ theme, onToggleTheme, children }: AppShellPro
     refresh();
     setAnnouncement('Cadastro salvo.');
   }, [refresh]);
+
+  const handleLogout = useCallback(async () => {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    try {
+      await logout();
+      navigate('/login', { replace: true });
+    } finally {
+      setLoggingOut(false);
+    }
+  }, [loggingOut, logout, navigate]);
 
   useEffect(() => {
     if (!announcement) return;
@@ -57,6 +72,21 @@ export default function AppShell({ theme, onToggleTheme, children }: AppShellPro
             </button>
             {showRealtimeStatus && <RealtimeStatusBadge />}
             <ThemeToggle theme={theme} onToggle={onToggleTheme} />
+            <div className="sidebar-account" aria-label="Conta">
+              {user && (
+                <p className="sidebar-account-email" title={user.email}>
+                  {user.email}
+                </p>
+              )}
+              <button
+                type="button"
+                className="secondary-button sidebar-logout-button"
+                onClick={() => void handleLogout()}
+                disabled={loggingOut}
+              >
+                {loggingOut ? 'Saindo...' : 'Sair'}
+              </button>
+            </div>
           </div>
         </aside>
 

@@ -142,12 +142,12 @@ describe('useAppState', () => {
     expect(getStateMock).toHaveBeenCalledTimes(2);
   });
 
-  it('replaces a request that has been pending for 10 seconds', async () => {
+  it('replaces a request that has been pending for 10 seconds on the next poll tick', async () => {
     vi.useFakeTimers();
     getStateMock.mockReturnValueOnce(new Promise<AppState>(() => undefined)).mockResolvedValue(secondState);
 
     const { result } = renderHook(() => useAppState());
-    await advance(9999);
+    await advance(POLL_INTERVAL_MS - 1);
     expect(getStateMock).toHaveBeenCalledTimes(1);
 
     await advance(1);

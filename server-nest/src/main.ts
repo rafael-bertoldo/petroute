@@ -45,7 +45,7 @@ export function configureFrontend(app: NestExpressApplication, startDir: string 
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { logger: ['error', 'warn', 'log'] });
-  app.enableCors({ origin: corsOriginCallback });
+  app.enableCors({ origin: corsOriginCallback, credentials: true });
   app.useGlobalFilters(new ApiExceptionFilter());
   configureFrontend(app);
   const port = Number(process.env.PORT ?? process.env.NEST_PORT ?? 3002);
