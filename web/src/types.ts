@@ -46,3 +46,17 @@ export type CreateRecordInput = {
   paymentStatus: PaymentStatus;
   outstandingAmount?: number;
 };
+
+export type AuthRole = 'admin' | 'reception';
+
+export type AuthUser = {
+  id: string;
+  email: string;
+  role: AuthRole;
+  shopId: string;
+};
+
+export type LoginResponse = {
+  accessToken: string;
+  user: AuthUser;
+};

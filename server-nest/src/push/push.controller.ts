@@ -1,6 +1,7 @@
-import { Body, Controller, Delete, HttpCode, HttpStatus, Post } from '@nestjs/common';
+import { Body, Controller, Delete, HttpCode, HttpStatus, Post, UseGuards } from '@nestjs/common';
 import { badRequest } from '../common/errors';
 import { PushService } from './push.service';
+import { AuthEnforceGuard } from '../auth/auth-enforce.guard';
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -15,6 +16,7 @@ function isExpoPushToken(value: string): boolean {
 }
 
 @Controller('api/push')
+@UseGuards(AuthEnforceGuard)
 export class PushController {
   constructor(private readonly push: PushService) {}
 

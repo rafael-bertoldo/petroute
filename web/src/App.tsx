@@ -1,15 +1,18 @@
 import { useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import AppShell from './components/AppShell';
+import ProtectedRoute from './components/ProtectedRoute';
 import { AppStateProvider } from './hooks/AppStateProvider';
+import { AuthProvider } from './hooks/AuthProvider';
 import AgendaPage from './pages/AgendaPage';
 import DashboardPage from './pages/DashboardPage';
 import DriverPage from './pages/DriverPage';
+import LoginPage from './pages/LoginPage';
 import MapPage from './pages/MapPage';
 import PetsDoDiaPage from './pages/PetsDoDiaPage';
 import { applyTheme, getInitialTheme, type Theme } from './theme';
 
-export default function App() {
+function ProtectedApp() {
   const [theme, setTheme] = useState<Theme>(getInitialTheme);
 
   const toggleTheme = () => {
@@ -19,7 +22,7 @@ export default function App() {
   };
 
   return (
-    <BrowserRouter>
+    <ProtectedRoute>
       <AppStateProvider>
         <AppShell theme={theme} onToggleTheme={toggleTheme}>
           <Routes>
@@ -35,6 +38,19 @@ export default function App() {
           </Routes>
         </AppShell>
       </AppStateProvider>
+    </ProtectedRoute>
+  );
+}
+
+export default function App() {
+  return (
+    <BrowserRouter>
+      <AuthProvider>
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/*" element={<ProtectedApp />} />
+        </Routes>
+      </AuthProvider>
     </BrowserRouter>
   );
 }

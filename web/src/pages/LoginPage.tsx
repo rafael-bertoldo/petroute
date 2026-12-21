@@ -1,0 +1,132 @@
+import { useEffect, useState, type FormEvent } from 'react';
+import { Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { AuthApiError } from '../authSession';
+import { useAuth } from '../hooks/AuthProvider';
+
+type LocationState = {
+  from?: { pathname?: string; search?: string; hash?: string };
+};
+
+function safeFromPath(state: unknown): string {
+  if (typeof state !== 'object' || state === null) return '/pets-do-dia';
+  const from = (state as LocationState).from;
+  const pathname = typeof from?.pathname === 'string' ? from.pathname : '';
+  if (!pathname.startsWith('/') || pathname.startsWith('//') || pathname === '/login') {
+    return '/pets-do-dia';
+  }
+  return `${pathname}${from?.search ?? ''}${from?.hash ?? ''}`;
+}
+
+export default function LoginPage() {
+  const { status, login } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const from = safeFromPath(location.state);
+
+  useEffect(() => {
+    if (status === 'authenticated') {
+      navigate(from, { replace: true });
+    }
+  }, [status, navigate, from]);
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (submitting) return;
+    setError(null);
+
+    const normalizedEmail = email.trim();
+    if (!normalizedEmail || !password) {
+      setError('Informe e-mail e senha.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      await login(normalizedEmail, password);
+      navigate(from, { replace: true });
+    } catch (err) {
+      if (err instanceof AuthApiError) {
+        if (err.code === 'INVALID_CREDENTIALS' || err.status === 401) {
+          setError('E-mail ou senha inválidos.');
+        } else if (err.code === 'RATE_LIMITED' || err.status === 429) {
+          setError('Muitas tentativas. Tente novamente em alguns minutos.');
+        } else {
+          setError('Não foi possível entrar. Tente novamente.');
+        }
+      } else {
+        setError('Não foi possível entrar. Tente novamente.');
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  if (status === 'loading') {
+    return (
+      <main className="login-page" aria-busy="true">
+        <div className="login-card">
+          <p className="login-brand">PetRoute</p>
+          <p className="page-description">Carregando sessão...</p>
+        </div>
+      </main>
+    );
+  }
+
+  if (status === 'authenticated') {
+    return <Navigate to={from} replace />;
+  }
+
+  return (
+    <main className="login-page">
+      <div className="login-card">
+        <div className="login-header">
+          <p className="login-brand">PetRoute</p>
+          <h1>Entrar</h1>
+          <p className="page-description">Acesse o painel da recepção.</p>
+        </div>
+
+        <form className="login-form" onSubmit={handleSubmit} noValidate>
+          <div className="form-field">
+            <label htmlFor="login-email">E-mail</label>
+            <input
+              id="login-email"
+              name="email"
+              type="email"
+              autoComplete="username"
+              inputMode="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              disabled={submitting}
+              required
+            />
+          </div>
+
+          <div className="form-field">
+            <label htmlFor="login-password">Senha</label>
+            <input
+              id="login-password"
+              name="password"
+              type="password"
+              autoComplete="current-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              disabled={submitting}
+              required
+            />
+          </div>
+
+          {error && <p className="form-error" role="alert">{error}</p>}
+
+          <button type="submit" className="primary-button login-submit" disabled={submitting}>
+            {submitting ? 'Entrando...' : 'Entrar'}
+          </button>
+        </form>
+      </div>
+    </main>
+  );
+}
