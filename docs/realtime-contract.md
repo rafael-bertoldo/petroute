@@ -42,7 +42,7 @@ When `AUTH_ENFORCE=false`:
 - Also accept when `client=reception` and `token` is a valid AUTH-02 access JWT for role `admin` or `reception` (`AuthService.getUserFromAccessToken`). Flag-off rooms stay `role:driver` / `role:reception`; do not join shop rooms.
 - A driver handshake still uses `token` as the shared secret when the env is set. A driver `deviceToken` is not enough by itself while the flag is off.
 - An invalid JWT that does not match the shared secret is rejected with `realtime.error` `{ code: 'UNAUTHORIZED', message: 'Não autorizado para conectar no realtime.' }` and disconnect.
-- Ignore `deviceToken`. JWT is not required.
+- AUTH-09: `deviceToken` still does not decide accept or reject. If it is present and matches a non-revoked `driver_devices` row, store that row id on `socket.data` so a later revoke can disconnect the socket. A missing or invalid `deviceToken` does not reject the legacy handshake. JWT is not required. Do not log the token.
 - No PII/secrets in logs beyond client type and a short socket id.
 
 When `AUTH_ENFORCE=true`:
@@ -50,7 +50,7 @@ When `AUTH_ENFORCE=true`:
 - `client=reception`: `token` is the AUTH-02 access JWT (role `admin` or `reception`). Invalid, expired, or missing JWT rejects. Do not fall back to a device token. A device token presented as `token` rejects. Message: `{ code: 'UNAUTHORIZED', message: 'Não autorizado para conectar no realtime.' }` then disconnect.
 - `client=driver`: credential is non-empty `deviceToken` if present, otherwise `token`. It must match a non-revoked `driver_devices` row via the existing SHA-256 lookup used by `AuthEnforceGuard`. Missing, unknown, or revoked token rejects with the same unauthorized message. A JWT (three dot-separated parts) used as the driver credential rejects and is not looked up as a device token.
 - `REALTIME_CLIENT_TOKEN` is ignored. The shared token is not a substitute for JWT or device token.
-- On success, put `shopId` and `client` on `socket.data`. Logs may include client and socket id. Do not log the token, shopId, email, or address.
+- On success, put `shopId` and `client` on `socket.data`. For `client=driver`, also put the authenticated `driver_devices.id` on `socket.data`. Logs may include client and socket id. Do not log the token, shopId, email, or address.
 
 On successful connection server emits `realtime.connected`.
 On auth failure server disconnects with an error payload/event `realtime.error` (and/or connection error) using the standard error shape.
@@ -175,6 +175,25 @@ Rules:
 - No secrets/tokens/PII beyond ids already used by existing realtime payloads.
 - Additive/backward-compatible: existing `pet.created` and `pet.return.ready` events remain unchanged.
 - Client behavior: dedupe by `eventId`, then refetch `GET /api/records` (or invalidate query). Unknown reasons must be handled as a generic refetch trigger.
+
+### 6.5 `driver.device.changed` (server -> reception only) — AUTH-09
+Emitted after a successful driver claim and after the first successful device revoke, so the reception **Motoristas** page can refresh invite and device lists without a manual reload.
+
+Payload:
+```json
+{
+  "reason": "claimed",
+  "deviceId": "uuid"
+}
+```
+
+Rules:
+- `reason` is required: `"claimed" | "revoked"`.
+- `deviceId` is the `driver_devices.id`. No invite code, device token, or hash.
+- Flag off: emit to `role:reception`. Flag on: emit only to `shop:<shopId>:reception`.
+- An already revoked device does not emit again.
+- Reception client: dedupe by `eventId`, then refetch `GET /api/driver-invites` and `GET /api/driver-devices`. REST remains the source of truth.
+- On the first revoke, every connected driver socket whose `socket.data` holds that `driver_devices.id` receives `realtime.error` `{ code: "UNAUTHORIZED", message: "Não autorizado para conectar no realtime." }` and is disconnected. Unidentified flag-off sockets are not targeted; the driver app revalidates `GET /api/auth/driver/me` while open.
 
 ## 7. Reserved future events (contract only, NO implementation)
 

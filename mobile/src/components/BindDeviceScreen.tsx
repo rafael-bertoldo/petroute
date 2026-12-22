@@ -1,6 +1,7 @@
 /**
- * Device binding. The driver pastes a code or an invite link. There is no
- * password and no in-app QR scanner (that would need a new native module).
+ * Device binding. The driver can scan the reception QR, paste a code or an
+ * invite link, or open a deep link. There is no password. Invite codes and
+ * device tokens are never logged.
  */
 
 import { useEffect, useRef, useState } from 'react';
@@ -21,10 +22,18 @@ import { saveDeviceToken } from '../auth/deviceToken';
 import { getStableDeviceId } from '../auth/deviceIdentity';
 import { normalizeInviteInput } from '../auth/inviteLink';
 import { useAppTheme } from '../hooks/useAppTheme';
+import { useIsOnline } from '../hooks/useIsOnline';
 import { minTouchTarget, radii, spacing } from '../theme/tokens';
 import { ActionButton } from './ActionButton';
+import { InviteQrScanner } from './InviteQrScanner';
+import { BIND_OFFLINE_BANNER_MESSAGE, OfflineBanner } from './OfflineBanner';
 
 const claimsInFlight = new Set<string>();
+
+export const BIND_HELPER_COPY =
+  'Aponte a câmera para o QR da recepção. Você também pode colar o código ou o link (petroute://invite?code=… ou o link do painel). Se o link abrir neste celular, o código entra sozinho. Não precisa de senha.';
+export const INVALID_QR_MESSAGE =
+  'Este QR não é um convite do PetRoute. Tente de novo ou cole o código.';
 
 export function CheckingDeviceScreen() {
   const theme = useAppTheme();
@@ -48,12 +57,16 @@ export function CheckingDeviceScreen() {
 export function BindDeviceScreen() {
   const theme = useAppTheme();
   const insets = useSafeAreaInsets();
+  const online = useIsOnline();
   const { notice, inviteDraft, autoSubmitId, completeBinding } = useAuth();
   const [value, setValue] = useState(inviteDraft ?? '');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const consumedAutoSubmit = useRef(0);
   const mounted = useRef(true);
+  const submittingRef = useRef(false);
+  const deepLinkLock = useRef(false);
+  const lastScanPayload = useRef<string | null>(null);
 
   useEffect(() => {
     return () => {
@@ -70,6 +83,7 @@ export function BindDeviceScreen() {
     if (claimsInFlight.has(code)) return;
 
     claimsInFlight.add(code);
+    submittingRef.current = true;
     setSubmitting(true);
     setError(null);
     try {
@@ -83,19 +97,40 @@ export function BindDeviceScreen() {
       await saveDeviceToken(result.token);
       completeBinding();
     } catch (caught) {
+      lastScanPayload.current = null;
       if (mounted.current) setError(getInviteErrorMessage(caught));
     } finally {
       claimsInFlight.delete(code);
+      submittingRef.current = false;
       if (mounted.current) setSubmitting(false);
     }
+  }
+
+  function handleQrScan(raw: string) {
+    if (deepLinkLock.current || submittingRef.current) return;
+    if (lastScanPayload.current === raw) return;
+
+    const code = normalizeInviteInput(raw);
+    if (!code) {
+      lastScanPayload.current = raw;
+      setError(INVALID_QR_MESSAGE);
+      return;
+    }
+
+    lastScanPayload.current = raw;
+    setValue(raw);
+    void submit(raw);
   }
 
   useEffect(() => {
     if (!autoSubmitId || !inviteDraft) return;
     if (consumedAutoSubmit.current === autoSubmitId) return;
     consumedAutoSubmit.current = autoSubmitId;
+    deepLinkLock.current = true;
     setValue(inviteDraft);
-    void submit(inviteDraft);
+    void submit(inviteDraft).finally(() => {
+      deepLinkLock.current = false;
+    });
     // submit is recreated each render and closes over the latest completeBinding.
     // The consumed id keeps a single deep link from claiming twice.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -121,9 +156,7 @@ export function BindDeviceScreen() {
         Vincular aparelho
       </Text>
       <Text style={[styles.description, { color: theme.colors.textMuted }]}>
-        Cole o código do convite ou o link completo (petroute://invite?code=… ou
-        o link do painel). Se o link abrir neste celular, o código entra sozinho.
-        Não precisa de senha.
+        {BIND_HELPER_COPY}
       </Text>
 
       {notice ? (
@@ -136,6 +169,14 @@ export function BindDeviceScreen() {
         </Text>
       ) : null}
 
+      <OfflineBanner visible={!online} message={BIND_OFFLINE_BANNER_MESSAGE} />
+
+      <InviteQrScanner paused={submitting} onScan={handleQrScan} />
+
+      <Text style={[styles.orPaste, { color: theme.colors.textMuted }]}>
+        ou cole o código
+      </Text>
+
       <TextInput
         testID="invite-input"
         accessibilityLabel="Código ou link do convite"
@@ -145,7 +186,10 @@ export function BindDeviceScreen() {
         placeholder="Código ou link do convite"
         placeholderTextColor={theme.colors.textMuted}
         value={value}
-        onChangeText={setValue}
+        onChangeText={(next) => {
+          lastScanPayload.current = null;
+          setValue(next);
+        }}
         style={[
           styles.input,
           {
@@ -210,6 +254,11 @@ const styles = StyleSheet.create({
     fontSize: 16,
     lineHeight: 24,
     overflow: 'hidden',
+  },
+  orPaste: {
+    fontSize: 15,
+    lineHeight: 22,
+    textAlign: 'center',
   },
   input: {
     minHeight: minTouchTarget,

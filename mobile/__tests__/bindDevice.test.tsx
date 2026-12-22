@@ -2,6 +2,12 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { renderRouter } from 'expo-router/testing-library';
 import { Linking } from 'react-native';
 
+import {
+  emitBarcodeScanned,
+  requestPermission as cameraRequestPermission,
+  setCameraPermission,
+} from '../jest.expoCamera';
+
 import { getPlatform } from '../src/api/driverAuth';
 import {
   discardDeviceTokenCache,
@@ -286,5 +292,131 @@ describe('driver device bootstrap and binding', () => {
 
     expect(await screen.findByText('Informe o código ou o link do convite.')).toBeOnTheScreen();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('does not request camera permission on mount and still shows paste', async () => {
+    await renderRouter('./app', { initialUrl: '/' });
+
+    expect(await screen.findByText('Vincular aparelho')).toBeOnTheScreen();
+    expect(screen.getByTestId('invite-qr-block')).toBeOnTheScreen();
+    expect(screen.getByText('Para ler o QR, permita o uso da câmera.')).toBeOnTheScreen();
+    expect(screen.getByText('Permitir câmera')).toBeOnTheScreen();
+    expect(screen.getByTestId('invite-input')).toBeOnTheScreen();
+    expect(cameraRequestPermission).not.toHaveBeenCalled();
+  });
+
+  it('claims once from a valid QR scan', async () => {
+    setCameraPermission({ granted: true, status: 'granted', canAskAgain: true });
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/auth/driver/claim')) return jsonResponse(claimPayload('qr-token'));
+      if (url.includes('/auth/driver/me')) return jsonResponse({ device: sessionDevice() });
+      return emptyRecords();
+    });
+
+    await renderRouter('./app', { initialUrl: '/' });
+    expect(await screen.findByText('Aponte para o QR do convite.')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Leitor de QR do convite')).toBeOnTheScreen();
+
+    await act(async () => {
+      emitBarcodeScanned('petroute://invite?code=QRCODE1');
+    });
+
+    expect(await screen.findByText('Não há pets agendados hoje')).toBeOnTheScreen();
+    expect(await getDeviceToken()).toBe('qr-token');
+    const claimCalls = fetchMock.mock.calls.filter((call) =>
+      String(call[0]).includes('/auth/driver/claim'),
+    );
+    expect(claimCalls).toHaveLength(1);
+    expect(JSON.parse(String((claimCalls[0]?.[1] as RequestInit).body)).code).toBe('QRCODE1');
+  });
+
+  it('does not claim twice when the scanner repeats the same callback', async () => {
+    setCameraPermission({ granted: true, status: 'granted', canAskAgain: true });
+    let releaseClaim: (response: Response) => void = () => undefined;
+    fetchMock.mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/auth/driver/claim')) {
+        return new Promise<Response>((resolve) => {
+          releaseClaim = resolve;
+        });
+      }
+      if (url.includes('/auth/driver/me')) return Promise.resolve(jsonResponse({ device: sessionDevice() }));
+      return Promise.resolve(emptyRecords());
+    });
+
+    await renderRouter('./app', { initialUrl: '/' });
+    expect(await screen.findByTestId('invite-qr-camera')).toBeOnTheScreen();
+
+    await act(async () => {
+      emitBarcodeScanned('QRREPEAT');
+      emitBarcodeScanned('QRREPEAT');
+      emitBarcodeScanned('QRREPEAT');
+    });
+
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.filter((call) => String(call[0]).includes('/auth/driver/claim')),
+      ).toHaveLength(1);
+    });
+
+    await act(async () => {
+      releaseClaim(jsonResponse(claimPayload('repeat-token')));
+    });
+    expect(await screen.findByText('Não há pets agendados hoje')).toBeOnTheScreen();
+  });
+
+  it('rejects an invalid QR without calling the API', async () => {
+    setCameraPermission({ granted: true, status: 'granted', canAskAgain: true });
+
+    await renderRouter('./app', { initialUrl: '/' });
+    expect(await screen.findByTestId('invite-qr-camera')).toBeOnTheScreen();
+
+    await act(async () => {
+      emitBarcodeScanned('https://example.test/not-an-invite');
+    });
+
+    expect(
+      await screen.findByText('Este QR não é um convite do PetRoute. Tente de novo ou cole o código.'),
+    ).toBeOnTheScreen();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(screen.getByTestId('invite-input')).toBeOnTheScreen();
+  });
+
+  it('still allows paste when camera permission is denied', async () => {
+    setCameraPermission({ granted: false, status: 'denied', canAskAgain: true });
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/auth/driver/claim')) return jsonResponse(claimPayload('paste-token'));
+      if (url.includes('/auth/driver/me')) return jsonResponse({ device: sessionDevice() });
+      return emptyRecords();
+    });
+
+    await renderRouter('./app', { initialUrl: '/' });
+    expect(
+      await screen.findByText('Sem acesso à câmera. Cole o código ou o link abaixo.'),
+    ).toBeOnTheScreen();
+    expect(screen.getByText('Permitir câmera')).toBeOnTheScreen();
+
+    await submitInvite('PASTEOK');
+
+    expect(await screen.findByText('Não há pets agendados hoje')).toBeOnTheScreen();
+    expect(await getDeviceToken()).toBe('paste-token');
+  });
+
+  it('keeps the QR reader on the revoked bind screen', async () => {
+    await saveDeviceToken('revoked-token');
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/auth/driver/me')) return revoked();
+      return emptyRecords();
+    });
+
+    await renderRouter('./app', { initialUrl: '/' });
+
+    expect(await screen.findByText(REVOKED_MESSAGE)).toBeOnTheScreen();
+    expect(screen.getByTestId('invite-qr-block')).toBeOnTheScreen();
+    expect(screen.getByTestId('invite-input')).toBeOnTheScreen();
+    expect(screen.getByText('ou cole o código')).toBeOnTheScreen();
   });
 });

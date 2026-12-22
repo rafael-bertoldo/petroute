@@ -28,6 +28,7 @@ import {
   loadDeviceToken,
 } from './deviceToken';
 import { extractInviteCode } from './inviteLink';
+import { useDriverSessionRevalidation } from './sessionRevalidation';
 import { REVOKED_MESSAGE, setUnauthorizedHandler } from './unauthorized';
 
 export type AuthStatus = 'loading' | 'unbound' | 'ready';
@@ -180,6 +181,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       subscription.remove();
     };
   }, [acceptInviteCode]);
+
+  useDriverSessionRevalidation(status === 'ready', () => {
+    showUnbound(REVOKED_MESSAGE);
+  });
 
   const value = useMemo<AuthContextValue>(
     () => ({

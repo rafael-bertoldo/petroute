@@ -5,7 +5,8 @@ export type RealtimeEventName =
   | 'realtime.error'
   | 'pet.created'
   | 'pet.return.ready'
-  | 'records.changed';
+  | 'records.changed'
+  | 'driver.device.changed';
 
 export type RealtimeEnvelope<TPayload = Record<string, unknown>> = {
   event: RealtimeEventName;
@@ -27,6 +28,11 @@ export type PetRealtimePayload = {
 export type RecordsChangedPayload = {
   reason: 'created' | 'updated' | 'status' | 'deleted' | 'state' | 'notify';
   recordId?: string;
+};
+
+export type DriverDeviceChangedPayload = {
+  reason: 'claimed' | 'revoked';
+  deviceId: string;
 };
 
 export type RealtimeConnectedPayload = {

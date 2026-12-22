@@ -12,8 +12,15 @@ import { useAppTheme } from '../hooks/useAppTheme';
 import { radii, spacing } from '../theme/tokens';
 
 export const OFFLINE_BANNER_MESSAGE = 'Sem conexão. Tentando reconectar...';
+export const BIND_OFFLINE_BANNER_MESSAGE = 'Sem conexão. O vínculo precisa de internet.';
 
-export function OfflineBanner({ visible }: { visible: boolean }) {
+export function OfflineBanner({
+  visible,
+  message = OFFLINE_BANNER_MESSAGE,
+}: {
+  visible: boolean;
+  message?: string;
+}) {
   const theme = useAppTheme();
 
   if (!visible) {
@@ -34,7 +41,7 @@ export function OfflineBanner({ visible }: { visible: boolean }) {
       ]}
     >
       <Text style={[styles.text, { color: theme.colors.textMuted }]}>
-        {OFFLINE_BANNER_MESSAGE}
+        {message}
       </Text>
     </View>
   );

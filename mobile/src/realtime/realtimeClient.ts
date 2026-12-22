@@ -30,6 +30,7 @@ const handlers: HandlerSets = {
   'records.changed': new Set(),
 };
 const statusHandlers = new Set<StatusHandler>();
+const reconnectHandlers = new Set<() => void>();
 let boundSocket: Socket | null = null;
 let listenersAttached = false;
 let status: RealtimeStatus = 'disconnected';
@@ -93,6 +94,7 @@ function attachListeners(socket: Socket) {
     setStatus('connected');
     if (wasReconnect) {
       onReconnect?.();
+      for (const handler of reconnectHandlers) handler();
     }
   });
   socket.on('disconnect', (reason) => {
@@ -167,11 +169,20 @@ export function subscribeRealtimeStatus(handler: StatusHandler) {
   };
 }
 
+/** Session revalidation and other listeners that must not replace `onReconnect`. */
+export function subscribeRealtimeReconnect(handler: () => void) {
+  reconnectHandlers.add(handler);
+  return () => {
+    reconnectHandlers.delete(handler);
+  };
+}
+
 /** Test/cleanup helper: fully resets singleton socket and listeners. */
 export function resetRealtimeClient() {
   disconnectRealtime();
   for (const set of Object.values(handlers)) set.clear();
   statusHandlers.clear();
+  reconnectHandlers.clear();
   if (boundSocket) {
     boundSocket.removeAllListeners();
     boundSocket.io.removeAllListeners();

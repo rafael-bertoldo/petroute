@@ -77,8 +77,11 @@ jest.mock('@react-native-community/netinfo', () => ({
   ...mockNetInfo,
 }));
 
+jest.mock('expo-camera', () => require('./jest.expoCamera'));
+
 beforeEach(async () => {
   mockNetInfo.__reset();
+  require('./jest.expoCamera').resetExpoCameraMock();
   secureMemory.clear();
   const { clearDeviceToken } = require('./src/auth/deviceToken');
   const { setUnauthorizedHandler } = require('./src/auth/unauthorized');

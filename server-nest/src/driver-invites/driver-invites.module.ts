@@ -5,8 +5,10 @@ import { DriverDevicesController } from './driver-devices.controller';
 import { DriverAuthController } from './driver-auth.controller';
 import { DriverDeviceGuard } from '../auth/driver-device.guard';
 import { RolesGuard } from '../auth/roles.guard';
+import { RealtimeModule } from '../realtime/realtime.module';
 
 @Module({
+  imports: [RealtimeModule],
   controllers: [DriverInvitesController, DriverDevicesController, DriverAuthController],
   providers: [DriverInvitesService, DriverDeviceGuard, RolesGuard],
 })

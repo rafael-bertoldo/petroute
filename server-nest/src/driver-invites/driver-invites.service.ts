@@ -4,6 +4,8 @@ import type { DevicePlatform, Invite } from '@prisma/client';
 import { badRequest } from '../common/errors';
 import { PrismaService } from '../prisma/prisma.service';
 import { generateOpaqueToken, hashOpaqueToken } from '../auth/driver-token';
+import { RealtimeService } from '../realtime/realtime.service';
+import type { DriverDeviceChangedPayload } from '../realtime/realtime.types';
 
 export type InviteStatus = 'pending' | 'used' | 'canceled' | 'expired';
 
@@ -82,7 +84,14 @@ function toPublicInvite(invite: Invite, now: Date): PublicInvite {
 
 @Injectable()
 export class DriverInvitesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly realtime: RealtimeService,
+  ) {}
+
+  private publishDeviceChanged(shopId: string, payload: DriverDeviceChangedPayload) {
+    this.realtime.emitToRole('reception', 'driver.device.changed', payload, shopId);
+  }
 
   validateCreateBody(body: unknown): { label?: string | null } {
     if (body === undefined || body === null) return {};
@@ -227,6 +236,7 @@ export class DriverInvitesService {
     });
 
     if (!result) invalidInvite();
+    this.publishDeviceChanged(result.device.shopId, { reason: 'claimed', deviceId: result.device.id });
     return {
       token: result.token,
       device: {
@@ -292,6 +302,9 @@ export class DriverInvitesService {
       }
       return updated;
     });
+
+    this.publishDeviceChanged(existing.shopId, { reason: 'revoked', deviceId: revoked.id });
+    this.realtime.disconnectDriverDevice(revoked.id);
 
     return {
       device: {
