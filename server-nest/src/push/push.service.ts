@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { isAuthEnforced } from '../auth/auth.config';
 import { PrismaService } from '../prisma/prisma.service';
 import { ShopService } from '../shop/shop.service';
 
@@ -72,10 +73,18 @@ export class PushService {
     let devices: Array<{ token: string }>;
     try {
       const resolvedShopId = await this.resolveShopId(shopId);
-      devices = await this.prisma.pushDevice.findMany({
-        where: { client: 'driver', shopId: resolvedShopId },
-        select: { token: true },
-      });
+      if (isAuthEnforced()) {
+        const rows = await this.prisma.pushDevice.findMany({
+          where: { client: 'driver', shopId: resolvedShopId },
+          select: { token: true, deviceId: true },
+        });
+        devices = await this.filterActiveDriverPushDevices(resolvedShopId, rows);
+      } else {
+        devices = await this.prisma.pushDevice.findMany({
+          where: { client: 'driver', shopId: resolvedShopId },
+          select: { token: true },
+        });
+      }
     } catch (error) {
       if (this.isPrismaMissingTable(error)) {
         this.logger.warn(`Push skipped: push_devices table missing event=${message.data.event ?? 'unknown'}`);
@@ -134,5 +143,23 @@ export class PushService {
 
   isPrismaMissingTable(error: unknown) {
     return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2021';
+  }
+
+  private async filterActiveDriverPushDevices(
+    shopId: string,
+    rows: Array<{ token: string; deviceId: string }>,
+  ): Promise<Array<{ token: string }>> {
+    const deviceIds = [...new Set(rows.map((row) => row.deviceId).filter((id) => typeof id === 'string' && id.length > 0))];
+    if (deviceIds.length === 0) return [];
+    const active = await this.prisma.driverDevice.findMany({
+      where: { shopId, deviceId: { in: deviceIds }, revokedAt: null },
+      select: { deviceId: true },
+    });
+    const activeIds = new Set(
+      active
+        .map((device) => device.deviceId)
+        .filter((id): id is string => typeof id === 'string' && id.length > 0),
+    );
+    return rows.filter((row) => activeIds.has(row.deviceId)).map((row) => ({ token: row.token }));
   }
 }

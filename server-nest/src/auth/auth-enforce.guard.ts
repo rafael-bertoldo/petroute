@@ -5,7 +5,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { isAuthEnforced } from './auth.config';
 import type { Actor, AuthUser } from './auth.types';
 import { AuthService } from './auth.service';
-import { hashOpaqueToken, readBearerToken } from './driver-token';
+import { hashOpaqueToken, looksLikeJwt, readBearerToken } from './driver-token';
 import { unauthorized } from './jwt-auth.guard';
 import { forbidden } from './roles.guard';
 
@@ -14,11 +14,6 @@ export type ActorKind = Actor['type'];
 export const AllowActors = (...actors: ActorKind[]) => SetMetadata(ACTORS_KEY, actors);
 
 type ActorRequest = Request & { actor?: Actor; authUser?: AuthUser };
-
-function looksLikeJwt(token: string): boolean {
-  const parts = token.split('.');
-  return parts.length === 3 && parts.every((part) => part.length > 0);
-}
 
 @Injectable()
 export class AuthEnforceGuard implements CanActivate {

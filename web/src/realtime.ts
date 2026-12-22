@@ -1,4 +1,5 @@
 import { io, type Socket } from 'socket.io-client';
+import { refreshAccessTokenOnce } from './authSession';
 
 function normalizeApiBase(value: string): string {
   const trimmed = value.replace(/\/+$/, '');
@@ -29,6 +30,7 @@ export type RealtimeEnvelope<TPayload = Record<string, unknown>> = {
 type Handler = (envelope: RealtimeEnvelope) => void;
 type StatusHandler = (status: RealtimeStatus) => void;
 type VoidHandler = () => void;
+type AuthAck = (auth: Record<string, string>) => void;
 
 let socket: Socket | null = null;
 const seen: string[] = [];
@@ -37,6 +39,10 @@ const statusHandlers = new Set<StatusHandler>();
 const connectHandlers = new Set<VoidHandler>();
 let currentStatus: RealtimeStatus = 'disconnected';
 let tokenGetter: (() => string | null) | null = null;
+let connectionDesired = false;
+let lastHandshakeUsedAccessJwt = false;
+let unauthorizedRecoveryUsed = false;
+let authRecovery: Promise<void> | null = null;
 
 function setStatus(next: RealtimeStatus) {
   currentStatus = next;
@@ -67,71 +73,195 @@ export function setRealtimeAuthTokenGetter(getter: (() => string | null) | null)
   tokenGetter = getter;
 }
 
+function readAccessToken(): string | undefined {
+  const token = tokenGetter?.()?.trim();
+  return token ? token : undefined;
+}
+
 function buildAuth(): Record<string, string> {
   const envToken = (import.meta.env.VITE_REALTIME_CLIENT_TOKEN as string | undefined)?.trim();
-  const accessToken = tokenGetter?.()?.trim();
+  const accessToken = readAccessToken();
   const token = accessToken || envToken;
+  lastHandshakeUsedAccessJwt = Boolean(accessToken);
   return { client: 'reception', ...(token ? { token } : {}) };
 }
 
-export function connectRealtime() {
-  if (!socket) {
-    socket = io(resolveRealtimeUrl(), {
-      transports: ['websocket', 'polling'],
-      autoConnect: false,
-      reconnection: true,
-      reconnectionDelay: 1000,
-      reconnectionDelayMax: 10000,
-      auth: (cb) => cb(buildAuth()),
-    });
+function applySocketAuth() {
+  if (!socket) return;
+  socket.auth = ((cb: AuthAck) => cb(buildAuth())) as Socket['auth'];
+}
 
-    socket.on('pet.created', (p: RealtimeEnvelope) => dispatch('pet.created', p));
-    socket.on('pet.return.ready', (p: RealtimeEnvelope) => dispatch('pet.return.ready', p));
-    // Additive event emitted by newer backends on record mutations; safe when absent.
-    socket.on('records.changed', (p: RealtimeEnvelope) => dispatch('records.changed', p));
+function isUnauthorizedCode(value: unknown): boolean {
+  return value === 'UNAUTHORIZED';
+}
 
-    socket.on('connect', () => {
-      setStatus('connected');
-      if (import.meta.env.DEV) console.info('[realtime] connected');
-      notifyConnect();
-    });
-    socket.on('disconnect', (reason) => {
-      // "io client disconnect" means we disconnected intentionally.
-      setStatus(reason === 'io client disconnect' ? 'disconnected' : 'reconnecting');
-      if (import.meta.env.DEV) console.info('[realtime] disconnected', reason);
-    });
-    socket.io.on('reconnect_attempt', () => {
-      // Refresh auth before reconnect attempts so a rotated token is used.
-      if (socket) socket.auth = (cb: (auth: Record<string, string>) => void) => cb(buildAuth());
-      setStatus('reconnecting');
-      if (import.meta.env.DEV) console.info('[realtime] reconnecting');
-    });
-    socket.io.on('reconnect_error', (err) => {
-      setStatus('reconnecting');
-      if (import.meta.env.DEV) console.warn('[realtime] reconnect_error', (err as Error)?.message ?? err);
-    });
-    socket.on('connect_error', (err) => {
-      setStatus('error');
-      console.warn('[realtime] connect_error', (err as Error)?.message ?? err);
-    });
+function readUnauthorizedCode(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null) return false;
+  const record = value as Record<string, unknown>;
+  if (isUnauthorizedCode(record.code)) return true;
+  const payload = record.payload;
+  if (typeof payload === 'object' && payload !== null && isUnauthorizedCode((payload as Record<string, unknown>).code)) {
+    return true;
+  }
+  return false;
+}
+
+function isUnauthorizedRealtimeError(envelope: unknown): boolean {
+  return readUnauthorizedCode(envelope);
+}
+
+function isUnauthorizedConnectError(err: unknown): boolean {
+  if (readUnauthorizedCode(err)) return true;
+  if (typeof err !== 'object' || err === null) return false;
+  const error = err as { message?: unknown; data?: unknown; description?: unknown };
+  if (readUnauthorizedCode(error.data) || readUnauthorizedCode(error.description)) return true;
+  const message = typeof error.message === 'string' ? error.message : '';
+  if (/unauthorized|não autorizado/i.test(message)) return true;
+  // Handshake rejection after an access JWT was sent, without a transport-level clue.
+  return lastHandshakeUsedAccessJwt && /jwt|expired|auth/i.test(message);
+}
+
+function haltAfterFailedAuth() {
+  unauthorizedRecoveryUsed = true;
+  if (socket) {
+    socket.io.reconnection(false);
+    if (socket.connected) socket.disconnect();
+  }
+  setStatus('disconnected');
+}
+
+async function recoverUnauthorized(): Promise<void> {
+  if (authRecovery) return authRecovery;
+  if (unauthorizedRecoveryUsed) {
+    haltAfterFailedAuth();
+    return;
   }
 
-  if (!socket.connected) {
-    // Refresh auth for manual connects too (e.g. after login).
-    socket.auth = (cb: (auth: Record<string, string>) => void) => cb(buildAuth());
-    // Only signal "connecting" on the first attempt; reconnect attempts use "reconnecting".
-    if (currentStatus === 'disconnected' || currentStatus === 'error') setStatus('connecting');
-    socket.connect();
-  }
+  unauthorizedRecoveryUsed = true;
+  authRecovery = (async () => {
+    if (socket) socket.io.reconnection(false);
+
+    const newToken = await refreshAccessTokenOnce();
+    if (!connectionDesired) return;
+
+    if (newToken) {
+      applySocketAuth();
+      if (socket) {
+        socket.io.reconnection(true);
+        setStatus('reconnecting');
+        // Server emits realtime.error before disconnect; reconnect once with the new JWT.
+        if (socket.connected) socket.disconnect();
+        socket.connect();
+      }
+      return;
+    }
+
+    haltAfterFailedAuth();
+  })().finally(() => {
+    authRecovery = null;
+  });
+
+  return authRecovery;
+}
+
+function ensureSocket(): Socket {
+  if (socket) return socket;
+
+  socket = io(resolveRealtimeUrl(), {
+    transports: ['websocket', 'polling'],
+    autoConnect: false,
+    reconnection: true,
+    reconnectionDelay: 1000,
+    reconnectionDelayMax: 10000,
+    auth: (cb) => cb(buildAuth()),
+  });
+
+  socket.on('pet.created', (p: RealtimeEnvelope) => dispatch('pet.created', p));
+  socket.on('pet.return.ready', (p: RealtimeEnvelope) => dispatch('pet.return.ready', p));
+  // Additive event emitted by newer backends on record mutations; safe when absent.
+  socket.on('records.changed', (p: RealtimeEnvelope) => dispatch('records.changed', p));
+
+  socket.on('realtime.connected', () => {
+    unauthorizedRecoveryUsed = false;
+  });
+
+  socket.on('realtime.error', (envelope: RealtimeEnvelope) => {
+    if (!isUnauthorizedRealtimeError(envelope)) return;
+    void recoverUnauthorized();
+  });
+
+  socket.on('connect', () => {
+    setStatus('connected');
+    if (import.meta.env.DEV) console.info('[realtime] connected');
+    notifyConnect();
+  });
+  socket.on('disconnect', (reason) => {
+    // "io client disconnect" means we disconnected intentionally.
+    setStatus(reason === 'io client disconnect' ? 'disconnected' : 'reconnecting');
+    if (import.meta.env.DEV) console.info('[realtime] disconnected', reason);
+  });
+  socket.io.on('reconnect_attempt', () => {
+    // Refresh auth before reconnect attempts so a rotated token is used.
+    applySocketAuth();
+    setStatus('reconnecting');
+    if (import.meta.env.DEV) console.info('[realtime] reconnecting');
+  });
+  socket.io.on('reconnect_error', (err) => {
+    setStatus('reconnecting');
+    if (import.meta.env.DEV) console.warn('[realtime] reconnect_error', (err as Error)?.message ?? err);
+  });
+  socket.on('connect_error', (err) => {
+    setStatus('error');
+    console.warn('[realtime] connect_error', (err as Error)?.message ?? err);
+    if (isUnauthorizedConnectError(err)) {
+      void recoverUnauthorized();
+    }
+  });
+
   return socket;
 }
 
+export function connectRealtime() {
+  connectionDesired = true;
+  const current = ensureSocket();
+  applySocketAuth();
+  current.io.reconnection(true);
+
+  if (!current.connected) {
+    // Only signal "connecting" on the first attempt; reconnect attempts use "reconnecting".
+    if (currentStatus === 'disconnected' || currentStatus === 'error') setStatus('connecting');
+    current.connect();
+  }
+  return current;
+}
+
 export function disconnectRealtime() {
+  connectionDesired = false;
+  unauthorizedRecoveryUsed = false;
   if (socket) {
-    // Keep the socket instance so we can reconnect cleanly; just close the connection.
+    applySocketAuth();
+    socket.io.reconnection(false);
     socket.disconnect();
+    socket.io.reconnection(true);
   }
   setStatus('disconnected');
+}
+
+/**
+ * After login or token rotation, send the latest JWT on the next handshake.
+ * Reconnects only when a reception socket is currently supposed to stay up.
+ */
+export function syncRealtimeAuth() {
+  unauthorizedRecoveryUsed = false;
+  if (!socket) return;
+  applySocketAuth();
+  if (!connectionDesired) return;
+
+  socket.io.reconnection(true);
+  if (socket.connected) {
+    socket.disconnect();
+  }
+  connectRealtime();
 }
 
 export function subscribeRealtime(
@@ -160,4 +290,23 @@ export function subscribeRealtimeConnect(handler: VoidHandler) {
   return () => {
     connectHandlers.delete(handler);
   };
+}
+
+/** Test-only: drop the singleton socket so Vitest cases start disconnected. */
+export function resetRealtimeForTests() {
+  disconnectRealtime();
+  if (socket) {
+    socket.removeAllListeners();
+    socket.io.removeAllListeners();
+    socket = null;
+  }
+  seen.length = 0;
+  handlers.clear();
+  statusHandlers.clear();
+  connectHandlers.clear();
+  tokenGetter = null;
+  lastHandshakeUsedAccessJwt = false;
+  unauthorizedRecoveryUsed = false;
+  authRecovery = null;
+  currentStatus = 'disconnected';
 }

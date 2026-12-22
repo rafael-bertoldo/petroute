@@ -25,8 +25,8 @@ export class RecordsService {
     private readonly shop: ShopService,
   ) {}
 
-  private publishRecordsChanged(payload: RecordsChangedPayload) {
-    this.realtime.emitToRoles(['driver', 'reception'], 'records.changed', payload);
+  private publishRecordsChanged(payload: RecordsChangedPayload, shopId: string) {
+    this.realtime.emitToRoles(['driver', 'reception'], 'records.changed', payload, shopId);
   }
 
   private async resolveShopId(shopId?: string): Promise<string> {
@@ -61,7 +61,7 @@ export class RecordsService {
     });
     const serialized = this.serialize(record);
     this.publishPetCreated(serialized, resolvedShopId);
-    this.publishRecordsChanged({ reason: 'created', recordId: serialized.id });
+    this.publishRecordsChanged({ reason: 'created', recordId: serialized.id }, resolvedShopId);
     return serialized;
   }
 
@@ -74,7 +74,7 @@ export class RecordsService {
       pickupTime: record.pickupTime,
       address: record.address,
     };
-    const envelope = this.realtime.emitToRoles(['driver', 'reception'], 'pet.created', payload);
+    const envelope = this.realtime.emitToRoles(['driver', 'reception'], 'pet.created', payload, shopId);
 
     if (!isPickupDateToday(record.pickupDate, this.now())) {
       this.logger.log(`Push skipped (pet.created): pickupDate is not today recordId=${record.id} pickupDate=${record.pickupDate ?? 'null'}`);
@@ -107,7 +107,7 @@ export class RecordsService {
       pickupTime: serialized.pickupTime,
       address: serialized.address,
     };
-    const envelope = this.realtime.emitToRoles(['driver', 'reception'], 'pet.return.ready', payload);
+    const envelope = this.realtime.emitToRoles(['driver', 'reception'], 'pet.return.ready', payload, resolvedShopId);
     void this.push.sendToDrivers({
       title: 'Pet pronto para retorno',
       body: `Tutor: ${serialized.tutor} — Pets: ${(serialized.pets ?? []).join(', ')}`,
@@ -149,7 +149,7 @@ export class RecordsService {
       if (written.count !== 1) notFound();
       const record = { ...existing, ...data };
       const serialized = this.serialize(record);
-      this.publishRecordsChanged({ reason: 'updated', recordId: id });
+      this.publishRecordsChanged({ reason: 'updated', recordId: id }, resolvedShopId);
       return serialized;
     } catch (error: unknown) {
       if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'P2025') notFound();
@@ -194,7 +194,7 @@ export class RecordsService {
       if (written.count !== 1) notFound();
       const record = { ...existing, ...data };
       const serialized = this.serialize(record);
-      this.publishRecordsChanged({ reason: 'status', recordId: id });
+      this.publishRecordsChanged({ reason: 'status', recordId: id }, resolvedShopId);
       return serialized;
     } catch (error: unknown) {
       if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'P2025') notFound();
@@ -285,7 +285,7 @@ export class RecordsService {
       if (!existing) notFound();
       const deleted = await this.prisma.petRecord.deleteMany({ where: { id, shopId: resolvedShopId } });
       if (deleted.count !== 1) notFound();
-      this.publishRecordsChanged({ reason: 'deleted', recordId: id });
+      this.publishRecordsChanged({ reason: 'deleted', recordId: id }, resolvedShopId);
     } catch (error: unknown) {
       if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'P2025') notFound();
       throw error;
@@ -305,7 +305,7 @@ export class RecordsService {
         data: { serviceStatus: 'em_servico' },
       });
     }
-    this.publishRecordsChanged({ reason: 'state' });
+    this.publishRecordsChanged({ reason: 'state' }, resolvedShopId);
     return value;
   }
 }

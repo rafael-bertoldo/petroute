@@ -41,6 +41,7 @@ vi.mock('./realtime', async (importOriginal) => {
     setRealtimeAuthTokenGetter: vi.fn(),
     connectRealtime: vi.fn(),
     disconnectRealtime: vi.fn(),
+    syncRealtimeAuth: vi.fn(),
     subscribeRealtime: vi.fn(() => () => {}),
     subscribeRealtimeStatus: vi.fn((cb: (s: string) => void) => { cb('disconnected'); return () => {}; }),
     subscribeRealtimeConnect: vi.fn(() => () => {}),
