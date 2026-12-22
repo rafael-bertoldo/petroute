@@ -2,6 +2,7 @@ import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { Test } from '@nestjs/testing';
 import type { INestApplication } from '@nestjs/common';
 import { AppModule } from '../src/app.module';
+import { AuthEnforceGuard } from '../src/auth/auth-enforce.guard';
 import { JwtAuthGuard } from '../src/auth/jwt-auth.guard';
 import { RolesGuard } from '../src/auth/roles.guard';
 import { DriverDeviceGuard } from '../src/auth/driver-device.guard';
@@ -41,8 +42,8 @@ describe('Driver invite module wiring (AUTH-03)', () => {
     expect(app.get(RolesGuard)).toBeInstanceOf(RolesGuard);
     expect(app.get(DriverDeviceGuard)).toBeInstanceOf(DriverDeviceGuard);
 
-    expect(Reflect.getMetadata(GUARDS_METADATA, DriverInvitesController)).toEqual([JwtAuthGuard, RolesGuard]);
-    expect(Reflect.getMetadata(GUARDS_METADATA, DriverDevicesController)).toEqual([JwtAuthGuard, RolesGuard]);
+    expect(Reflect.getMetadata(GUARDS_METADATA, DriverInvitesController)).toEqual([AuthEnforceGuard, JwtAuthGuard, RolesGuard]);
+    expect(Reflect.getMetadata(GUARDS_METADATA, DriverDevicesController)).toEqual([AuthEnforceGuard, JwtAuthGuard, RolesGuard]);
     expect(Reflect.getMetadata(GUARDS_METADATA, DriverAuthController.prototype.me)).toEqual([DriverDeviceGuard]);
     expect(Reflect.getMetadata(GUARDS_METADATA, DriverAuthController.prototype.claim)).toBeUndefined();
   });

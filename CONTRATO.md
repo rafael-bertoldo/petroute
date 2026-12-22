@@ -125,10 +125,17 @@ Data is persisted in PostgreSQL configured through `DATABASE_URL`, using Prisma 
 - Refresh token: opaque random token, **only SHA-256 hash** persisted in Postgres (`refresh_sessions`) as source of truth. Rotation on refresh (previous session marked rotated/revoked and linked via `replacedByTokenId`); reuse of rotated/revoked/expired token fails with `401 UNAUTHORIZED`. Revoked on logout. TTL configurable via `JWT_REFRESH_TTL_DAYS` (default `7`).
 - Refresh cookie: `petroute_refresh`, `HttpOnly`, `SameSite=Lax`, `Path=/api/auth`, `Secure` only when `NODE_ENV=production`, not accessible to JS. CORS keeps allowlist and enables `credentials: true`.
 - Login rate limit: `5` failed attempts per `IP+email` in a `15 min` window (in-memory, Nest service). Generic invalid-credentials response does not reveal whether email exists.
-- Feature flag `AUTH_ENFORCE` (default `false`):
-  - `false`: existing business routes (`/api/records*`, `/api/state`, `/api/push/*`) keep current behavior (no auth required) for backward compatibility.
-  - `true`: those business routes require a valid bearer JWT (`401 UNAUTHORIZED` when missing/invalid). `/api/health` remains public. `/api/auth/me` always requires JWT regardless of flag.
-  - AUTH-04 will extend enforcement to device-token auth on driver/mobile business routes and finalize the role matrix. AUTH-02 does not accept a driver device token. AUTH-03 issues that token and checks it only on `GET /api/auth/driver/me`.
+- Feature flag `AUTH_ENFORCE` (default `false`) — enforced by AUTH-04:
+  - `false`: `/api/records*`, `/api/state`, and `/api/push/*` stay unauthenticated. Services still resolve the default shop internally, so the current web app and the previous driver app keep working. `/api/health` stays public.
+  - `true`: every business route accepts one bearer credential and ignores `shopId` from body, query, or path. `/api/health` stays public. `/api/auth/me` still always requires the web JWT, regardless of the flag. Socket.IO handshake, rooms, and the shared realtime client token are unchanged (AUTH-05).
+  - Web JWT (`Authorization: Bearer <accessToken>`): actor `{ type: 'user', id, shopId, role: 'admin'|'reception' }` from the AUTH-02 auth service. An invalid or expired JWT is `401` `{ "error": { "code": "UNAUTHORIZED", "message": "Não autenticado." } }` and is not tried again as a device token.
+  - Otherwise the bearer is the AUTH-03 driver device token: actor `{ type: 'driver', id: device.id, shopId, deviceId, platform }`. Missing, unknown, or revoked token on a business route is the same `401 UNAUTHORIZED`. The token is not logged. `GET /api/auth/driver/me` keeps its own `DEVICE_UNAUTHORIZED` check.
+  - Role matrix when `AUTH_ENFORCE=true`:
+    - Admin and reception may call `GET /api/records`, `POST /api/records`, `PATCH /api/records/:id/details`, `PATCH /api/records/:id`, `DELETE /api/records/:id`, `POST /api/records/:id/notify-return-ready`, `PATCH /api/state`, and the AUTH-03 invite/device management routes (`/api/driver-invites*`, `/api/driver-devices*`).
+    - Driver may call `GET /api/records`, `PATCH /api/records/:id` (pickup/return status only), `PATCH /api/state`, `POST /api/push/register`, and `DELETE /api/push/register` for that same device. Create, details edit, delete, notify-return-ready, invite create/list/cancel, and device list/revoke return `403` `{ "error": { "code": "FORBIDDEN", "message": "Acesso não permitido." } }`.
+    - A reception/admin JWT on push register or unregister returns `403`. Push register `deviceId` must equal the authenticated driver device; a different `deviceId` is `403`. The push row shop comes from that device, never from the body.
+  - Records and push reads/writes use the actor `shopId` (`where: { shopId, ... }`). Create does not accept a client `shopId`. `GET /api/records` keeps the same payload and does not add a today-only filter; the list is only scoped to the actor shop. A record, invite, or device id that exists only in another shop is `404` with that resource's existing not-found code, not `403`. Listing never returns another shop's rows.
+  - When the flag is off, invite and device management routes stay as AUTH-03 (web JWT + role `admin` or `reception`). When the flag is on, a driver device token on those routes is `403` instead of being treated as an anonymous request.
 - Errors remain `{ error: { code, message, fields? } }`. No passwords/tokens/cookies/secrets are logged.
 
 ### AUTH-03 driver invite and device session — implemented
@@ -137,7 +144,7 @@ Data is persisted in PostgreSQL configured through `DATABASE_URL`, using Prisma 
 - Invite TTL is `DRIVER_INVITE_TTL_HOURS` (positive integer hours; default `24`).
 - `deepLink` is `petroute://invite?code=<urlencoded code>`. `webLink` is `${WEB_PUBLIC_URL}/motorista?invite=<urlencoded code>` with a trailing slash stripped from the base. If `WEB_PUBLIC_URL` is empty, `webLink` is the path only.
 - Invite status is derived, not stored: `used` when `usedAt` is set, otherwise `canceled` when `canceledAt` is set, otherwise `expired` when `expiresAt` is in the past, otherwise `pending`.
-- These routes do not change `/api/records*`, `/api/state`, or `/api/push/*`. Requiring a device token on those business routes is still AUTH-04. Push registration auth is unchanged (AUTH-05).
+- These routes keep the AUTH-03 payloads. AUTH-04 does not change them. When `AUTH_ENFORCE=true`, a driver device token on invite or device management routes receives `403` as described in the flag section. Push registration auth is also AUTH-04. Socket.IO auth remains AUTH-05.
 - Endpoints:
   - `POST /api/driver-invites` body `{ "label"?: string | null }` (optional; trimmed; max 80 characters; blank becomes `null`). Unknown fields or an invalid label: `400` `BAD_REQUEST`.
     - `201`: `{ "invite": { "id": string, "label": string | null, "expiresAt": string, "status": "pending", "createdAt": string }, "code": string, "deepLink": string, "webLink": string }`
@@ -320,7 +327,7 @@ Global button: text `Retornando a loja`, `aria-pressed={returningToStore}`, and 
 Contrato detalhado: [`docs/realtime-contract.md`](/home/bertoldo/projects/personal/petroute/docs/realtime-contract.md).
 
 - Transporte: Socket.IO no mesmo servidor/porta da API Nest (`/socket.io`), namespace `/`.
-- Auth de conexão (sem login): handshake `auth/query` `{ client: 'driver' | 'reception', token? }`. Se `REALTIME_CLIENT_TOKEN` estiver definido, `token` é obrigatório.
+- Auth de conexão (sem login de usuário): handshake `auth/query` `{ client: 'driver' | 'reception', token? }`. Se `REALTIME_CLIENT_TOKEN` estiver definido, `token` é obrigatório. AUTH-04 não altera esse handshake, as rooms nem o token compartilhado; autenticar o socket com JWT ou device token fica para AUTH-05.
 - Rooms: `role:driver`, `role:reception`.
 - Envelope padrão (server -> client): `{ event, eventId, occurredAt, version, payload }` (`eventId` UUID para dedupe; `version: 1`).
 - Semântica: entrega at-least-once possível; cliente deve deduplicar por `eventId`; ordem entre tipos não garantida; REST (`GET /api/records`) permanece fonte da verdade/fallback.

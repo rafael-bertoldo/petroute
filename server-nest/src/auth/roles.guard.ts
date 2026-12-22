@@ -6,7 +6,7 @@ import type { AuthUser } from './auth.types';
 export const ROLES_KEY = 'roles';
 export const Roles = (...roles: UserRole[]) => SetMetadata(ROLES_KEY, roles);
 
-function forbidden(): never {
+export function forbidden(): never {
   throw new ForbiddenException({ error: { code: 'FORBIDDEN', message: 'Acesso não permitido.' } });
 }
 
