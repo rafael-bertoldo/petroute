@@ -29,19 +29,24 @@ export class PushService {
     private readonly shop: ShopService,
   ) {}
 
-  async register(input: RegisterPushDeviceInput) {
-    const shopId = await this.shop.getDefaultShopId();
+  private async resolveShopId(shopId?: string): Promise<string> {
+    if (typeof shopId === 'string' && shopId.length > 0) return shopId;
+    return this.shop.getDefaultShopId();
+  }
+
+  async register(input: RegisterPushDeviceInput, shopId?: string) {
+    const resolvedShopId = await this.resolveShopId(shopId);
     await this.prisma.pushDevice.upsert({
       where: { token: input.token },
       update: {
-        shopId,
+        shopId: resolvedShopId,
         platform: input.platform,
         deviceId: input.deviceId,
         client: input.client,
         lastSeenAt: new Date(),
       },
       create: {
-        shopId,
+        shopId: resolvedShopId,
         token: input.token,
         platform: input.platform,
         deviceId: input.deviceId,
@@ -52,18 +57,23 @@ export class PushService {
     return { ok: true as const };
   }
 
-  async unregister(token: string) {
-    const shopId = await this.shop.getDefaultShopId();
-    await this.prisma.pushDevice.deleteMany({ where: { token, shopId } });
+  async unregister(token: string, shopId?: string, deviceId?: string | null) {
+    const resolvedShopId = await this.resolveShopId(shopId);
+    const where: { token: string; shopId: string; deviceId?: string } = {
+      token,
+      shopId: resolvedShopId,
+    };
+    if (deviceId !== undefined) where.deviceId = deviceId ?? '';
+    await this.prisma.pushDevice.deleteMany({ where });
     return { ok: true as const };
   }
 
-  async sendToDrivers(message: PushMessage) {
+  async sendToDrivers(message: PushMessage, shopId?: string) {
     let devices: Array<{ token: string }>;
     try {
-      const shopId = await this.shop.getDefaultShopId();
+      const resolvedShopId = await this.resolveShopId(shopId);
       devices = await this.prisma.pushDevice.findMany({
-        where: { client: 'driver', shopId },
+        where: { client: 'driver', shopId: resolvedShopId },
         select: { token: true },
       });
     } catch (error) {
