@@ -1,4 +1,4 @@
-import { act, fireEvent, screen } from '@testing-library/react-native';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { renderRouter } from 'expo-router/testing-library';
 import { Linking } from 'react-native';
 
@@ -104,6 +104,7 @@ describe('driver device bootstrap and binding', () => {
     expect(await screen.findByText('Vincular aparelho')).toBeOnTheScreen();
     expect(screen.queryByText('Não há pets agendados hoje')).toBeNull();
     expect(screen.queryByText('Senha')).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('stores a valid claim and the next launch opens the daily list', async () => {
@@ -188,6 +189,30 @@ describe('driver device bootstrap and binding', () => {
     expect(await screen.findByText(REVOKED_MESSAGE)).toBeOnTheScreen();
     expect(screen.getByText('Vincular aparelho')).toBeOnTheScreen();
     expect(await getDeviceToken()).toBeNull();
+  });
+
+  it('keeps the bound token when a later request is forbidden', async () => {
+    await saveDeviceToken('stored-token');
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/auth/driver/me')) return jsonResponse({ device: sessionDevice() });
+      return jsonResponse(
+        { error: { code: 'FORBIDDEN', message: 'Acesso não permitido.' } },
+        403,
+      );
+    });
+
+    await renderRouter('./app', { initialUrl: '/' });
+
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.some((call) => String(call[0]).includes('/records')),
+      ).toBe(true);
+    });
+    expect(screen.queryByText(REVOKED_MESSAGE)).toBeNull();
+    expect(screen.queryByText('Vincular aparelho')).toBeNull();
+    expect(screen.queryByTestId('bind-submit')).toBeNull();
+    expect(await getDeviceToken()).toBe('stored-token');
   });
 
   it('returns to the bind screen when a later request is unauthorized', async () => {
