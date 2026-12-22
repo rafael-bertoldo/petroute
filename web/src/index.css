@@ -2798,3 +2798,133 @@ button.month-calendar-cell {
 .realtime-badge-reconnecting .realtime-badge-dot { color: #c47a00; }
 .realtime-badge-disconnected .realtime-badge-dot { color: #8a98a5; }
 .realtime-badge-error .realtime-badge-dot { color: #c0392b; }
+
+/* Auth / login */
+.auth-loading {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  color: #52606d;
+  padding: 1.5rem;
+}
+
+.login-page {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 1.5rem 1rem;
+  background: #f5f7fa;
+}
+
+.login-card {
+  width: min(100%, 420px);
+  background: #ffffff;
+  border: 1px solid #d9e0e7;
+  border-radius: 0.75rem;
+  padding: 1.5rem;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
+}
+
+.login-header {
+  margin-bottom: 1.25rem;
+}
+
+.login-brand {
+  margin: 0 0 0.5rem;
+  font-weight: 700;
+  font-size: 1.15rem;
+  color: #1b4965;
+}
+
+.login-card h1 {
+  margin: 0;
+  font-size: 1.6rem;
+}
+
+.login-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.login-form input {
+  width: 100%;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid #b8c4cf;
+  border-radius: 0.375rem;
+  background: #fff;
+  color: #1f2933;
+}
+
+.login-form input:focus {
+  outline: 2px solid #1b4965;
+  outline-offset: 1px;
+  border-color: #1b4965;
+}
+
+.login-submit {
+  width: 100%;
+  justify-content: center;
+  align-self: stretch;
+  margin-top: 0.25rem;
+}
+
+.sidebar-account {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid #d9e0e7;
+}
+
+.sidebar-account-email {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: #52606d;
+  word-break: break-word;
+}
+
+.sidebar-logout-button {
+  width: 100%;
+  justify-content: center;
+}
+
+[data-theme='dark'] .login-page,
+.dark .login-page {
+  background: #0f172a;
+}
+
+[data-theme='dark'] .login-card,
+.dark .login-card {
+  background: #1e293b;
+  border-color: #334155;
+  box-shadow: none;
+}
+
+[data-theme='dark'] .login-brand,
+.dark .login-brand {
+  color: #93c5fd;
+}
+
+[data-theme='dark'] .login-form input,
+.dark .login-form input {
+  background: #0f172a;
+  border-color: #475569;
+  color: #e5e7eb;
+}
+
+[data-theme='dark'] .auth-loading,
+.dark .auth-loading {
+  color: #cbd5e1;
+  background: #0f172a;
+}
+
+[data-theme='dark'] .sidebar-account,
+.dark .sidebar-account {
+  border-top-color: #334155;
+}
+
+[data-theme='dark'] .sidebar-account-email,
+.dark .sidebar-account-email {
+  color: #cbd5e1;
+}

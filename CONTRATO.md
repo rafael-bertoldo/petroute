@@ -98,6 +98,39 @@ Data is persisted in PostgreSQL configured through `DATABASE_URL`, using Prisma 
 - Migrations must be applied with `npm run prisma:migrate -w server-nest`.
 - There is no local `records.json` file, JSON volume, or legacy Express service.
 
+### AUTH-01 multitenant base (transitional, no auth enforced yet)
+- Schema adds `shops`, `users` (global unique `email`, `passwordHash`, role `admin|reception`), `invites` (`codeHash`, expiry/used metadata), and `driver_devices` (`tokenHash`, platform, revoke metadata). No plaintext password/token fields are stored.
+- `pet_records`, `push_devices`, and `app_state` now belong to a `shop` (`shopId` FK). `app_state` is per-shop (unique `shopId`) instead of a global singleton row.
+- Migration `20261219120000_auth_multitenant_base` is expand/backfill/contract: creates the default shop, backfills existing rows to that shop, then enforces non-null `shopId` + FKs/indexes. Existing data is preserved.
+- Idempotent bootstrap seed: `npm run prisma:seed -w server-nest` (or `prisma db seed` from `server-nest`).
+  - Env: `DATABASE_URL` (required), `SHOP_NAME` (default `Pet Store é o bicho`), `SHOP_ADDRESS` (default store address), `ADMIN_EMAIL` (required to create admin), `ADMIN_PASSWORD_HASH` (preferred, bcrypt hash) or `ADMIN_PASSWORD` (fallback; hashed during seed, never stored plaintext). No secrets are logged.
+- Runtime compatibility (AUTH-01 only): existing public endpoints keep the same contract/behavior and resolve the default shop internally. No login/claim endpoints, no auth guards, no Socket.IO auth, and no web/mobile UI changes in this card.
+
+### AUTH-02 web session auth (reception/admin) — implemented
+- Endpoints:
+  - `POST /api/auth/login` body `{ "email": string, "password": string }`
+    - `200`: `{ "accessToken": string, "user": { "id": string, "email": string, "role": "admin"|"reception", "shopId": string } }` and sets refresh cookie.
+    - `401` (unknown email or wrong password, same response): `{ "error": { "code": "INVALID_CREDENTIALS", "message": "Credenciais inválidas." } }`
+    - `429` (rate limited): `{ "error": { "code": "RATE_LIMITED", "message": "Muitas tentativas. Tente novamente em alguns minutos." } }`
+    - `400`: bad body uses existing `BAD_REQUEST` shape.
+  - `POST /api/auth/refresh` (no body; uses refresh cookie)
+    - `200`: same shape as login (new access token + user) and rotates refresh cookie.
+    - `401`: `{ "error": { "code": "UNAUTHORIZED", "message": "Sessão inválida ou expirada." } }` when missing/invalid/expired/revoked/rotated/reused.
+  - `POST /api/auth/logout` (uses refresh cookie if present)
+    - `204` no content. Revokes current refresh session when valid and clears cookie. Idempotent (returns `204` even when cookie is missing/invalid).
+  - `GET /api/auth/me` header `Authorization: Bearer <accessToken>`
+    - `200`: `{ "user": { "id": string, "email": string, "role": "admin"|"reception", "shopId": string } }`
+    - `401`: `{ "error": { "code": "UNAUTHORIZED", "message": "Não autenticado." } }`
+- Access token: JWT HS256, short-lived (default `900s` / 15 min). Claims: `sub`, `shopId`, `role`, `email`, `iat`, `exp`. Secret: `JWT_ACCESS_SECRET` (required when auth endpoints are used / when `AUTH_ENFORCE=true`).
+- Refresh token: opaque random token, **only SHA-256 hash** persisted in Postgres (`refresh_sessions`) as source of truth. Rotation on refresh (previous session marked rotated/revoked and linked via `replacedByTokenId`); reuse of rotated/revoked/expired token fails with `401 UNAUTHORIZED`. Revoked on logout. TTL configurable via `JWT_REFRESH_TTL_DAYS` (default `7`).
+- Refresh cookie: `petroute_refresh`, `HttpOnly`, `SameSite=Lax`, `Path=/api/auth`, `Secure` only when `NODE_ENV=production`, not accessible to JS. CORS keeps allowlist and enables `credentials: true`.
+- Login rate limit: `5` failed attempts per `IP+email` in a `15 min` window (in-memory, Nest service). Generic invalid-credentials response does not reveal whether email exists.
+- Feature flag `AUTH_ENFORCE` (default `false`):
+  - `false`: existing business routes (`/api/records*`, `/api/state`, `/api/push/*`) keep current behavior (no auth required) for backward compatibility.
+  - `true`: those business routes require a valid bearer JWT (`401 UNAUTHORIZED` when missing/invalid). `/api/health` remains public. `/api/auth/me` always requires JWT regardless of flag.
+  - AUTH-03/AUTH-04 will extend enforcement to device-token auth for driver/mobile and finalize role matrix; do not assume driver token support in AUTH-02.
+- Errors remain `{ error: { code, message, fields? } }`. No passwords/tokens/cookies/secrets are logged.
+
 ## Endpoints
 
 ### `GET /api/records`

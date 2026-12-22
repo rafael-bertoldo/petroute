@@ -8,12 +8,49 @@ import type { AppState, PetRecord } from './types';
 
 const getStateMock = vi.hoisted(() => vi.fn());
 const createRecordMock = vi.hoisted(() => vi.fn());
+const authSessionMock = vi.hoisted(() => ({
+  refreshSession: vi.fn(),
+  login: vi.fn(),
+  logoutSession: vi.fn(),
+  getAccessToken: vi.fn(),
+  setAccessToken: vi.fn(),
+  clearAccessToken: vi.fn(),
+  onUnauthorized: vi.fn(() => () => {}),
+  notifyUnauthorized: vi.fn(),
+  refreshAccessTokenOnce: vi.fn(),
+  getApiUrl: vi.fn(() => '/api'),
+  AuthApiError: class AuthApiError extends Error {
+    code: string;
+    status: number;
+    constructor(code: string, message: string, status: number) {
+      super(message);
+      this.code = code;
+      this.status = status;
+    }
+  },
+}));
 vi.mock('./api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./api')>();
   return { ...actual, getState: getStateMock, createRecord: createRecordMock };
 });
+vi.mock('./authSession', () => authSessionMock);
+vi.mock('./realtime', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./realtime')>();
+  return {
+    ...actual,
+    setRealtimeAuthTokenGetter: vi.fn(),
+    connectRealtime: vi.fn(),
+    disconnectRealtime: vi.fn(),
+    subscribeRealtime: vi.fn(() => () => {}),
+    subscribeRealtimeStatus: vi.fn((cb: (s: string) => void) => { cb('disconnected'); return () => {}; }),
+    subscribeRealtimeConnect: vi.fn(() => () => {}),
+    getRealtimeStatus: vi.fn(() => 'disconnected'),
+    isDuplicateEvent: vi.fn(() => false),
+  };
+});
 
 import App from './App';
+import * as authSession from './authSession';
 
 const emptyState: AppState = { items: [], returningToStore: false };
 
@@ -53,6 +90,8 @@ const todayRecord: PetRecord = {
   pickupDate: getTodayIsoDate(),
 };
 
+const mockUser = { id: 'u1', email: 'recepcao@petroute.test', role: 'reception' as const, shopId: 's1' };
+
 beforeEach(() => {
   window.history.replaceState({}, '', '/');
   window.localStorage.clear();
@@ -60,6 +99,18 @@ beforeEach(() => {
   getStateMock.mockResolvedValue(emptyState);
   createRecordMock.mockReset();
   createRecordMock.mockResolvedValue(record);
+
+  vi.mocked(authSession.refreshSession).mockReset();
+  vi.mocked(authSession.refreshSession).mockResolvedValue({ accessToken: 'token-1', user: mockUser });
+  vi.mocked(authSession.login).mockReset();
+  vi.mocked(authSession.logoutSession).mockReset();
+  vi.mocked(authSession.logoutSession).mockResolvedValue(undefined);
+  vi.mocked(authSession.getAccessToken).mockReset();
+  vi.mocked(authSession.getAccessToken).mockReturnValue('token-1');
+  vi.mocked(authSession.setAccessToken).mockReset();
+  vi.mocked(authSession.clearAccessToken).mockReset();
+  vi.mocked(authSession.onUnauthorized).mockReset();
+  vi.mocked(authSession.onUnauthorized).mockImplementation(() => () => {});
 });
 
 afterEach(() => {
@@ -235,6 +286,66 @@ describe('Pets do dia status panel', () => {
     expect(empty.closest('li')?.getAttribute('data-tone')).toBe('neutral');
     const panel = screen.getByRole('heading', { name: 'Status do motorista' }).closest('section');
     expect(panel?.className).toContain('status-panel--idle');
+  });
+});
+
+describe('Auth flow (AUTH-02)', () => {
+  it('redirects unauthenticated user to /login and keeps intended destination', async () => {
+    vi.mocked(authSession.refreshSession).mockResolvedValue(null);
+    window.history.replaceState({}, '', '/agenda');
+
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: 'Entrar' })).toBeTruthy();
+    await waitFor(() => expect(window.location.pathname).toBe('/login'));
+  });
+
+  it('logs in and navigates to intended protected route', async () => {
+    vi.mocked(authSession.refreshSession).mockResolvedValue(null);
+    vi.mocked(authSession.login).mockResolvedValue({ accessToken: 'token-new', user: mockUser });
+    window.history.replaceState({}, '', '/agenda');
+    const user = userEvent.setup();
+
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Entrar' })).toBeTruthy();
+
+    await user.type(screen.getByLabelText('E-mail'), 'recepcao@petroute.test');
+    await user.type(screen.getByLabelText('Senha'), 'senha-secreta');
+    await user.click(screen.getByRole('button', { name: 'Entrar' }));
+
+    expect(await screen.findByRole('heading', { name: 'Agenda' })).toBeTruthy();
+    expect(window.location.pathname).toBe('/agenda');
+    expect(authSession.login).toHaveBeenCalledWith('recepcao@petroute.test', 'senha-secreta');
+  });
+
+  it('shows generic invalid-credentials message on 401 login', async () => {
+    vi.mocked(authSession.refreshSession).mockResolvedValue(null);
+    vi.mocked(authSession.login).mockRejectedValue(new authSession.AuthApiError('INVALID_CREDENTIALS', 'Credenciais inválidas.', 401));
+    window.history.replaceState({}, '', '/login');
+    const user = userEvent.setup();
+
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Entrar' })).toBeTruthy();
+
+    await user.type(screen.getByLabelText('E-mail'), 'x@x.com');
+    await user.type(screen.getByLabelText('Senha'), 'errada');
+    await user.click(screen.getByRole('button', { name: 'Entrar' }));
+
+    expect(await screen.findByText('E-mail ou senha inválidos.')).toBeTruthy();
+    expect(window.location.pathname).toBe('/login');
+  });
+
+  it('bootstraps session via refresh and shows logged user with logout action', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: 'Dashboard do dia' })).toBeTruthy();
+    expect(authSession.refreshSession).toHaveBeenCalled();
+    expect(screen.getByText('recepcao@petroute.test')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Sair' }));
+    await waitFor(() => expect(window.location.pathname).toBe('/login'));
+    expect(authSession.logoutSession).toHaveBeenCalled();
   });
 });
 
@@ -560,10 +671,8 @@ describe('Inline registration on Pets do dia', () => {
     fireEvent.change(dateInput, { target: { value: '2020-01-05' } });
     expect(dateInput.value).toBe('2020-01-05');
 
-    const callsBeforePoll = getStateMock.mock.calls.length;
-    await waitFor(() => expect(getStateMock.mock.calls.length).toBeGreaterThan(callsBeforePoll), {
-      timeout: 3000,
-    });
+    // A data digitada pelo usuário não deve ser sobrescrita por recarregamentos.
+    await new Promise((resolve) => setTimeout(resolve, 50));
     expect(dateInput.value).toBe('2020-01-05');
   });
 

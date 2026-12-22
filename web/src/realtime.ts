@@ -36,6 +36,7 @@ const handlers = new Map<string, Set<Handler>>();
 const statusHandlers = new Set<StatusHandler>();
 const connectHandlers = new Set<VoidHandler>();
 let currentStatus: RealtimeStatus = 'disconnected';
+let tokenGetter: (() => string | null) | null = null;
 
 function setStatus(next: RealtimeStatus) {
   currentStatus = next;
@@ -62,16 +63,26 @@ function notifyConnect() {
   connectHandlers.forEach((h) => h());
 }
 
+export function setRealtimeAuthTokenGetter(getter: (() => string | null) | null) {
+  tokenGetter = getter;
+}
+
+function buildAuth(): Record<string, string> {
+  const envToken = (import.meta.env.VITE_REALTIME_CLIENT_TOKEN as string | undefined)?.trim();
+  const accessToken = tokenGetter?.()?.trim();
+  const token = accessToken || envToken;
+  return { client: 'reception', ...(token ? { token } : {}) };
+}
+
 export function connectRealtime() {
   if (!socket) {
-    const token = (import.meta.env.VITE_REALTIME_CLIENT_TOKEN as string | undefined)?.trim();
     socket = io(resolveRealtimeUrl(), {
       transports: ['websocket', 'polling'],
       autoConnect: false,
       reconnection: true,
       reconnectionDelay: 1000,
       reconnectionDelayMax: 10000,
-      auth: { client: 'reception', ...(token ? { token } : {}) },
+      auth: (cb) => cb(buildAuth()),
     });
 
     socket.on('pet.created', (p: RealtimeEnvelope) => dispatch('pet.created', p));
@@ -90,6 +101,8 @@ export function connectRealtime() {
       if (import.meta.env.DEV) console.info('[realtime] disconnected', reason);
     });
     socket.io.on('reconnect_attempt', () => {
+      // Refresh auth before reconnect attempts so a rotated token is used.
+      if (socket) socket.auth = (cb: (auth: Record<string, string>) => void) => cb(buildAuth());
       setStatus('reconnecting');
       if (import.meta.env.DEV) console.info('[realtime] reconnecting');
     });
@@ -104,6 +117,8 @@ export function connectRealtime() {
   }
 
   if (!socket.connected) {
+    // Refresh auth for manual connects too (e.g. after login).
+    socket.auth = (cb: (auth: Record<string, string>) => void) => cb(buildAuth());
     // Only signal "connecting" on the first attempt; reconnect attempts use "reconnecting".
     if (currentStatus === 'disconnected' || currentStatus === 'error') setStatus('connecting');
     socket.connect();

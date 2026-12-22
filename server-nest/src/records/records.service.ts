@@ -9,6 +9,7 @@ import { RealtimeService } from '../realtime/realtime.service';
 import { PushService } from '../push/push.service';
 import { isPickupDateToday } from './notification-date';
 import type { RecordsChangedPayload } from '../realtime/realtime.types';
+import { ShopService } from '../shop/shop.service';
 
 @Injectable()
 export class RecordsService {
@@ -21,6 +22,7 @@ export class RecordsService {
     private readonly realtime: RealtimeService,
     private readonly push: PushService,
     private readonly estimator: PickupEstimatorService = new PickupEstimatorService(),
+    private readonly shop: ShopService,
   ) {}
 
   private publishRecordsChanged(payload: RecordsChangedPayload) {
@@ -28,9 +30,10 @@ export class RecordsService {
   }
 
   async getState() {
+    const shopId = await this.shop.getDefaultShopId();
     const [items, state] = await Promise.all([
-      this.prisma.petRecord.findMany({ orderBy: { createdAt: 'desc' } }),
-      this.prisma.appState.findUnique({ where: { id: 1 } }),
+      this.prisma.petRecord.findMany({ where: { shopId }, orderBy: { createdAt: 'desc' } }),
+      this.prisma.appState.findUnique({ where: { shopId } }),
     ]);
     return {
       items: items.map((item) => this.serialize(item)),
@@ -39,10 +42,12 @@ export class RecordsService {
   }
 
   async create(input: CreateInput) {
+    const shopId = await this.shop.getDefaultShopId();
     const estimate = await this.estimateSafely(input.address);
     const record = await this.prisma.petRecord.create({
       data: {
         id: randomUUID(),
+        shopId,
         ...input,
         pickupStatus: 'pendente',
         returnStatus: 'pendente',
@@ -80,7 +85,8 @@ export class RecordsService {
   }
 
   async notifyReturnReady(id: string) {
-    const record = await this.prisma.petRecord.findUnique({ where: { id } });
+    const shopId = await this.shop.getDefaultShopId();
+    const record = await this.prisma.petRecord.findFirst({ where: { id, shopId } });
     if (!record) notFound();
     const serialized = this.serialize(record);
     if (serialized.completed) {
@@ -108,7 +114,8 @@ export class RecordsService {
 
   async updateDetails(id: string, patch: DetailsPatch) {
     try {
-      const existing = await this.prisma.petRecord.findUnique({ where: { id } });
+      const shopId = await this.shop.getDefaultShopId();
+      const existing = await this.prisma.petRecord.findFirst({ where: { id, shopId } });
       if (!existing) notFound();
       if (existing.pickupStatus === 'coletado' && existing.returnStatus === 'entregue') {
         throw new ValidationException('Não foi possível editar o cadastro concluído.', {
@@ -121,7 +128,7 @@ export class RecordsService {
       const estimate = addressChanged ? await this.estimateSafely(patch.address) : null;
 
       const record = await this.prisma.petRecord.update({
-        where: { id },
+        where: { id: existing.id },
         data: {
           address: patch.address,
           pets: patch.pets,
@@ -144,7 +151,8 @@ export class RecordsService {
 
   async updateStatus(id: string, patch: StatusPatch) {
     try {
-      const existing = await this.prisma.petRecord.findUnique({ where: { id } });
+      const shopId = await this.shop.getDefaultShopId();
+      const existing = await this.prisma.petRecord.findFirst({ where: { id, shopId } });
       if (!existing) notFound();
 
       const fields: FieldErrors = {};
@@ -171,7 +179,7 @@ export class RecordsService {
       }
 
       const data = { ...patch, ...((patch.returnStatus === 'a_caminho' || patch.returnStatus === 'entregue') ? { serviceStatus: null } : {}) };
-      const record = await this.prisma.petRecord.update({ where: { id }, data });
+      const record = await this.prisma.petRecord.update({ where: { id: existing.id }, data });
       const serialized = this.serialize(record);
       this.publishRecordsChanged({ reason: 'status', recordId: id });
       return serialized;
@@ -228,6 +236,8 @@ export class RecordsService {
       // legacy/non-persisted fields may exist on old in-memory objects
       estimatedRoundTripDistanceKm: _legacyRoundTripDistanceKm,
       estimatedRoundTripDurationMin: _legacyRoundTripDurationMin,
+      // multitenant internal field (never exposed by public API contract)
+      shopId: _shopId,
       ...serialized
     } = record;
     const estimatedDistanceKm = record.estimatedDistanceKm == null
@@ -257,7 +267,10 @@ export class RecordsService {
 
   async delete(id: string) {
     try {
-      await this.prisma.petRecord.delete({ where: { id } });
+      const shopId = await this.shop.getDefaultShopId();
+      const existing = await this.prisma.petRecord.findFirst({ where: { id, shopId }, select: { id: true } });
+      if (!existing) notFound();
+      await this.prisma.petRecord.delete({ where: { id: existing.id } });
       this.publishRecordsChanged({ reason: 'deleted', recordId: id });
     } catch (error: unknown) {
       if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'P2025') notFound();
@@ -266,14 +279,15 @@ export class RecordsService {
   }
 
   async setState(value: boolean) {
+    const shopId = await this.shop.getDefaultShopId();
     await this.prisma.appState.upsert({
-      where: { id: 1 },
+      where: { shopId },
       update: { returningToStore: value },
-      create: { id: 1, returningToStore: value },
+      create: { shopId, returningToStore: value },
     });
     if (!value) {
       await this.prisma.petRecord.updateMany({
-        where: { pickupStatus: 'coletado', returnStatus: 'pendente' },
+        where: { shopId, pickupStatus: 'coletado', returnStatus: 'pendente' },
         data: { serviceStatus: 'em_servico' },
       });
     }

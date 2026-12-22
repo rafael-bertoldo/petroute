@@ -28,38 +28,129 @@ enum ServiceStatus {
   em_servico
 }
 
+enum UserRole {
+  admin
+  reception
+}
+
+enum DevicePlatform {
+  android
+  ios
+}
+
+model Shop {
+  id        String   @id @default(uuid())
+  name      String
+  address   String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users           User[]
+  invites         Invite[]
+  driverDevices   DriverDevice[]
+  petRecords      PetRecord[]
+  pushDevices     PushDevice[]
+  appStates       AppState[]
+  refreshSessions RefreshSession[]
+
+  @@map("shops")
+}
+
+model User {
+  id           String   @id @default(uuid())
+  shopId       String
+  email        String   @unique
+  passwordHash String
+  role         UserRole
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  shop            Shop             @relation(fields: [shopId], references: [id], onDelete: Restrict)
+  createdInvites  Invite[]         @relation("InviteCreatedBy")
+  refreshSessions RefreshSession[]
+
+  @@index([shopId])
+  @@map("users")
+}
+
+model Invite {
+  id              String    @id @default(uuid())
+  shopId          String
+  codeHash        String    @unique
+  label           String?
+  expiresAt       DateTime
+  usedAt          DateTime?
+  createdByUserId String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  shop      Shop  @relation(fields: [shopId], references: [id], onDelete: Restrict)
+  createdBy User? @relation("InviteCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+
+  @@index([shopId])
+  @@index([shopId, expiresAt])
+  @@map("invites")
+}
+
+model DriverDevice {
+  id         String         @id @default(uuid())
+  shopId     String
+  label      String?
+  tokenHash  String         @unique
+  platform   DevicePlatform
+  lastSeenAt DateTime?
+  revokedAt  DateTime?
+  createdAt  DateTime       @default(now())
+  updatedAt  DateTime       @updatedAt
+
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Restrict)
+
+  @@index([shopId])
+  @@index([shopId, revokedAt])
+  @@map("driver_devices")
+}
+
 model PetRecord {
-  id           String       @id
-  tutor        String
-  address      String
-  pets         String[]
-  pickupDate   DateTime
-  pickupTime   String
-  observations String?
-  paymentStatus PaymentStatus @default(indo_para_banho)
-  outstandingAmount Decimal? @db.Decimal(10, 2)
-  estimatedDistanceKm Float?
+  id                   String        @id
+  shopId               String
+  tutor                String
+  address              String
+  pets                 String[]
+  pickupDate           DateTime
+  pickupTime           String
+  observations         String?
+  paymentStatus        PaymentStatus @default(indo_para_banho)
+  outstandingAmount    Decimal?      @db.Decimal(10, 2)
+  estimatedDistanceKm  Float?
   estimatedDurationMin Float?
   estimatedOriginAddress String?
-  estimatedProvider String?
-  createdAt    DateTime     @default(now())
-  pickupStatus PickupStatus @default(pendente)
-  returnStatus ReturnStatus @default(pendente)
-  serviceStatus ServiceStatus?
+  estimatedProvider    String?
+  createdAt            DateTime      @default(now())
+  pickupStatus         PickupStatus  @default(pendente)
+  returnStatus         ReturnStatus  @default(pendente)
+  serviceStatus        ServiceStatus?
+
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Restrict)
 
   @@index([createdAt])
+  @@index([shopId])
+  @@index([shopId, createdAt])
   @@map("pet_records")
 }
 
 model AppState {
-  id               Int     @id @default(1)
+  id               String  @id @default(uuid())
+  shopId           String  @unique
   returningToStore Boolean @default(false)
+
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Restrict)
 
   @@map("app_state")
 }
 
 model PushDevice {
   id         String   @id @default(uuid())
+  shopId     String
   token      String   @unique
   platform   String
   client     String
@@ -68,6 +159,31 @@ model PushDevice {
   updatedAt  DateTime @updatedAt
   lastSeenAt DateTime @default(now())
 
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Restrict)
+
   @@index([client])
+  @@index([shopId])
   @@map("push_devices")
+}
+
+
+model RefreshSession {
+  id                String    @id @default(uuid())
+  shopId            String
+  userId            String
+  tokenHash         String    @unique
+  expiresAt         DateTime
+  revokedAt         DateTime?
+  rotatedAt         DateTime?
+  replacedByTokenId String?
+  lastUsedAt        DateTime?
+  createdAt         DateTime  @default(now())
+
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Restrict)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([shopId])
+  @@index([expiresAt])
+  @@map("refresh_sessions")
 }

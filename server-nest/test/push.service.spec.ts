@@ -5,6 +5,10 @@ describe('PushService', () => {
     jest.restoreAllMocks();
   });
 
+  function makeShop() {
+    return { getDefaultShopId: jest.fn().mockResolvedValue('shop-1') };
+  }
+
   it('sends high-priority notifications on the matching Android channel', async () => {
     const prisma = {
       pushDevice: {
@@ -14,7 +18,7 @@ describe('PushService', () => {
     const fetchMock = jest.spyOn(global, 'fetch').mockResolvedValue({
       ok: true,
     } as Response);
-    const service = new PushService(prisma as never);
+    const service = new PushService(prisma as never, makeShop() as never);
 
     await service.sendToDrivers({
       title: 'Novo pet na agenda',
@@ -23,6 +27,10 @@ describe('PushService', () => {
       data: { event: 'pet.created', eventId: 'evt-1', recordId: 'rec-1' },
     });
 
+    expect(prisma.pushDevice.findMany).toHaveBeenCalledWith({
+      where: { client: 'driver', shopId: 'shop-1' },
+      select: { token: true },
+    });
     expect(fetchMock).toHaveBeenCalledWith(
       'https://exp.host/--/api/v2/push/send',
       expect.objectContaining({

@@ -1,0 +1,107 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+import {
+  clearAccessToken,
+  getAccessToken,
+  login as loginRequest,
+  logoutSession,
+  onUnauthorized,
+  refreshSession,
+  setAccessToken,
+} from '../authSession';
+import { setRealtimeAuthTokenGetter } from '../realtime';
+import type { AuthUser } from '../types';
+
+type AuthStatus = 'loading' | 'authenticated' | 'anonymous';
+
+type AuthContextValue = {
+  status: AuthStatus;
+  user: AuthUser | null;
+  login: (email: string, password: string) => Promise<void>;
+  logout: () => Promise<void>;
+};
+
+const AuthContext = createContext<AuthContextValue | null>(null);
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [status, setStatus] = useState<AuthStatus>('loading');
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const bootstrappedRef = useRef(false);
+
+  useEffect(() => {
+    setRealtimeAuthTokenGetter(getAccessToken);
+    return () => {
+      setRealtimeAuthTokenGetter(null);
+    };
+  }, []);
+
+  const markAnonymous = useCallback(() => {
+    clearAccessToken();
+    setUser(null);
+    setStatus('anonymous');
+  }, []);
+
+  useEffect(() => {
+    if (bootstrappedRef.current) return;
+    bootstrappedRef.current = true;
+
+    let cancelled = false;
+    (async () => {
+      const refreshed = await refreshSession();
+      if (cancelled) return;
+      if (refreshed) {
+        setUser(refreshed.user);
+        setStatus('authenticated');
+      } else {
+        clearAccessToken();
+        setUser(null);
+        setStatus('anonymous');
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    return onUnauthorized(() => {
+      markAnonymous();
+    });
+  }, [markAnonymous]);
+
+  const login = useCallback(async (email: string, password: string) => {
+    const result = await loginRequest(email, password);
+    setAccessToken(result.accessToken);
+    setUser(result.user);
+    setStatus('authenticated');
+  }, []);
+
+  const logout = useCallback(async () => {
+    await logoutSession();
+    markAnonymous();
+  }, [markAnonymous]);
+
+  const value = useMemo<AuthContextValue>(
+    () => ({ status, user, login, logout }),
+    [status, user, login, logout],
+  );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
+export function useAuth(): AuthContextValue {
+  const value = useContext(AuthContext);
+  if (!value) {
+    throw new Error('useAuth must be used within AuthProvider.');
+  }
+  return value;
+}
