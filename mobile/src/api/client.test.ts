@@ -258,6 +258,30 @@ describe('request', () => {
     expect(await getDeviceToken()).toBe('token-a');
   });
 
+  it('does not clear the token on a 403 forbidden response', async () => {
+    await saveDeviceToken('token-a');
+    const onUnauthorized = jest.fn();
+    setUnauthorizedHandler(onUnauthorized);
+    const fetchImpl = makeFetch(
+      jsonResponse(
+        { error: { code: 'FORBIDDEN', message: 'Acesso não permitido.' } },
+        403,
+      ),
+    );
+
+    await expect(
+      request('/records/1', {
+        method: 'PATCH',
+        body: { pickupStatus: 'a_caminho' },
+        fetchImpl: fetchImpl as unknown as FetchLike,
+        fallbackMessage: FALLBACK,
+      }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN', status: 403 });
+
+    expect(onUnauthorized).not.toHaveBeenCalled();
+    expect(await getDeviceToken()).toBe('token-a');
+  });
+
   it('does not report unauthorized when a 401 arrives with no device token', async () => {
     const onUnauthorized = jest.fn();
     setUnauthorizedHandler(onUnauthorized);
