@@ -10,10 +10,10 @@ A estratégia de compatibilidade é manter `AUTH_ENFORCE=false` até o motorista
 
 | | App antigo (`main`) | App novo (`develop`, AUTH-03+) |
 | --- | --- | --- |
-| Binário | Build de produção atual | Nova build nativa com `expo-secure-store` e `expo-updates` |
+| Binário | Build de produção atual | Nova build nativa com `expo-secure-store`, `expo-updates` e `expo-camera` |
 | Token do aparelho | Não existe | Guardado no SecureStore |
 | Cabeçalho REST | Sem `Authorization` | `Authorization: Bearer <deviceToken>` quando vinculado |
-| Tela de vínculo | Não existe | Colar código ou link do convite |
+| Tela de vínculo | Não existe | Ler o QR do convite, ou colar código/link |
 | Socket.IO | `client: 'driver'` e, se configurado, `token` compartilhado | O mesmo handshake, mais `deviceToken` quando vinculado |
 | Push | `POST /api/push/register` sem Bearer | `POST`/`DELETE /api/push/register` com Bearer |
 | Deep link `petroute` | Esquema nativo existe; o JS antigo não trata convite | Trata `petroute://invite?code=` e `/motorista?invite=` |
@@ -111,7 +111,7 @@ O binário de produção atual foi gerado a partir de `main`. Esse binário:
 - não inclui `expo-updates`, `runtimeVersion` nem `updates.url`, então não recebe EAS Update;
 - não tem tela de vínculo nem envio de `Authorization`.
 
-Por isso um OTA a partir do binário de produção atual **não** é suficiente para AUTH-03+. É preciso gerar e instalar uma nova build nativa (development/preview/production, conforme o canal) que já contenha SecureStore, Updates e o JS de vínculo.
+Por isso um OTA a partir do binário de produção atual **não** é suficiente para AUTH-03+. É preciso gerar e instalar uma nova build nativa (development/preview/production, conforme o canal) que já contenha SecureStore, Updates, o JS de vínculo e o leitor de QR (`expo-camera`).
 
 Se a mudança fosse só JS **e** o binário instalado já tivesse o mesmo runtime e `expo-updates`, o OTA bastaria. A evidência atual diz que isso **não** é verdade para o binário de produção.
 
@@ -122,8 +122,9 @@ Se a mudança fosse só JS **e** o binário instalado já tivesse o mesmo runtim
 - Depois da nova build nativa, o JS novo trata:
   - `petroute://invite?code=`
   - `https://<host>/motorista?invite=`
+  - ler o QR do convite na tela **Vincular aparelho**
   - colar o código ou o link na tela **Vincular aparelho**
-- Não há leitor de QR nativo. Colar código ou link continua sendo o caminho. Não adicionar dependência de câmera/QR.
+- A nova build nativa inclui o leitor de QR no app (`expo-camera`). Colar código ou link continua como alternativa se a câmera for recusada ou estiver indisponível.
 
 A confirmação em aparelho físico (tocar o link e abrir o app) permanece manual.
 

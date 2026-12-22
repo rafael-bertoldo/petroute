@@ -52,6 +52,7 @@ vi.mock('./realtime', async (importOriginal) => {
 
 import App from './App';
 import * as authSession from './authSession';
+import * as realtime from './realtime';
 
 const emptyState: AppState = { items: [], returningToStore: false };
 
@@ -169,6 +170,8 @@ describe('App admin navigation', () => {
     expect(navLink('Motoristas').getAttribute('aria-current')).toBe('page');
     expect(await screen.findByText('Nenhum convite gerado ainda.')).toBeTruthy();
     expect(screen.getByText('Nenhum aparelho vinculado ainda.')).toBeTruthy();
+    expect(realtime.connectRealtime).toHaveBeenCalled();
+    expect(getStateMock).not.toHaveBeenCalled();
   });
 
   it('navigates between areas without a reload and keeps the active item marked', async () => {

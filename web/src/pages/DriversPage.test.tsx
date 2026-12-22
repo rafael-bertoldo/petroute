@@ -33,6 +33,12 @@ vi.mock('../api', () => {
   };
 });
 
+vi.mock('../realtime', () => ({
+  subscribeRealtime: vi.fn(() => () => {}),
+  subscribeRealtimeConnect: vi.fn(() => () => {}),
+  isDuplicateEvent: vi.fn(() => false),
+}));
+
 import {
   ApiError,
   cancelDriverInvite,
@@ -41,11 +47,17 @@ import {
   getDriverInvites,
   revokeDriverDevice,
 } from '../api';
+import {
+  isDuplicateEvent,
+  subscribeRealtime,
+  subscribeRealtimeConnect,
+  type RealtimeEnvelope,
+} from '../realtime';
 import DriversPage from './DriversPage';
 
 const qrToDataUrl = toDataURL as unknown as Mock<(text: string, options?: { width?: number }) => Promise<string>>;
 
-const FUTURE = '2026-12-22T12:00:00.000Z';
+const FUTURE = '2027-12-22T12:00:00.000Z';
 const PAST = '2020-01-01T00:00:00.000Z';
 const SEEN = '2026-12-21T12:00:00.000Z';
 const CODE = 'convite-secreto-uma-vez';
@@ -133,6 +145,12 @@ beforeEach(() => {
   vi.mocked(createDriverInvite).mockReset();
   vi.mocked(cancelDriverInvite).mockReset();
   vi.mocked(revokeDriverDevice).mockReset();
+  vi.mocked(subscribeRealtime).mockReset();
+  vi.mocked(subscribeRealtime).mockReturnValue(() => {});
+  vi.mocked(subscribeRealtimeConnect).mockReset();
+  vi.mocked(subscribeRealtimeConnect).mockReturnValue(() => {});
+  vi.mocked(isDuplicateEvent).mockReset();
+  vi.mocked(isDuplicateEvent).mockReturnValue(false);
   qrToDataUrl.mockReset();
   qrToDataUrl.mockResolvedValue('data:image/png;base64,qr');
   window.localStorage.clear();
@@ -396,5 +414,106 @@ describe('DriversPage', () => {
     expect(await screen.findByText('Você não tem permissão para gerenciar motoristas.')).toBeTruthy();
     expect(screen.queryByText('Revogado')).toBeNull();
     expect(screen.getByRole('button', { name: 'Revogar Aparelho sem rótulo' })).toBeTruthy();
+  });
+
+  it('silently refetches invites and devices when driver.device.changed arrives', async () => {
+    const handlers: Record<string, (envelope: RealtimeEnvelope) => void> = {};
+    vi.mocked(subscribeRealtime).mockImplementation((event, handler) => {
+      handlers[event] = handler;
+      return () => {};
+    });
+    render(<DriversPage />);
+    expect(await screen.findByText('Nenhum convite gerado ainda.')).toBeTruthy();
+    expect(screen.getByText('Nenhum aparelho vinculado ainda.')).toBeTruthy();
+    expect(subscribeRealtime).toHaveBeenCalledWith('driver.device.changed', expect.any(Function));
+
+    const refreshInvites = deferred<DriverInvite[]>();
+    const refreshDevices = deferred<DriverDevice[]>();
+    vi.mocked(getDriverInvites).mockReturnValueOnce(refreshInvites.promise);
+    vi.mocked(getDriverDevices).mockReturnValueOnce(refreshDevices.promise);
+
+    handlers['driver.device.changed']?.({
+      event: 'driver.device.changed',
+      eventId: 'evt-claimed-1',
+      occurredAt: '2026-12-22T23:00:00.000Z',
+      version: 1,
+      payload: { reason: 'claimed', deviceId: 'device-new' },
+    });
+
+    await waitFor(() => {
+      expect(getDriverInvites).toHaveBeenCalledTimes(2);
+      expect(getDriverDevices).toHaveBeenCalledTimes(2);
+    });
+    expect(screen.queryByText('Carregando convites...')).toBeNull();
+    expect(screen.queryByText('Carregando aparelhos...')).toBeNull();
+    expect(screen.getByText('Nenhum convite gerado ainda.')).toBeTruthy();
+
+    refreshInvites.resolve([invite({ id: 'invite-used', label: 'Tarde', status: 'used', usedAt: SEEN })]);
+    refreshDevices.resolve([device({ id: 'device-new', label: 'Novo celular' })]);
+
+    expect(await screen.findByText('Tarde')).toBeTruthy();
+    expect(screen.getByText('Novo celular')).toBeTruthy();
+    expect(screen.getByText('Usado')).toBeTruthy();
+  });
+
+  it('ignores a duplicate driver.device.changed eventId', async () => {
+    const handlers: Record<string, (envelope: RealtimeEnvelope) => void> = {};
+    vi.mocked(subscribeRealtime).mockImplementation((event, handler) => {
+      handlers[event] = handler;
+      return () => {};
+    });
+    vi.mocked(isDuplicateEvent).mockImplementation((eventId) => eventId === 'dup-1');
+
+    render(<DriversPage />);
+    expect(await screen.findByText('Nenhum convite gerado ainda.')).toBeTruthy();
+    expect(getDriverInvites).toHaveBeenCalledTimes(1);
+
+    handlers['driver.device.changed']?.({
+      event: 'driver.device.changed',
+      eventId: 'dup-1',
+      occurredAt: '2026-12-22T23:00:00.000Z',
+      version: 1,
+      payload: { reason: 'claimed', deviceId: 'device-1' },
+    });
+    await Promise.resolve();
+    expect(getDriverInvites).toHaveBeenCalledTimes(1);
+    expect(getDriverDevices).toHaveBeenCalledTimes(1);
+
+    handlers['driver.device.changed']?.({
+      event: 'driver.device.changed',
+      eventId: 'new-1',
+      occurredAt: '2026-12-22T23:00:00.000Z',
+      version: 1,
+      payload: { reason: 'revoked', deviceId: 'device-1' },
+    });
+    await waitFor(() => {
+      expect(getDriverInvites).toHaveBeenCalledTimes(2);
+      expect(getDriverDevices).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it('silently refetches lists after a realtime reconnect', async () => {
+    let connectHandler: (() => void) | undefined;
+    vi.mocked(subscribeRealtimeConnect).mockImplementation((handler) => {
+      connectHandler = handler;
+      return () => {};
+    });
+    vi.mocked(getDriverInvites)
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([invite({ label: 'Reconectado' })]);
+    vi.mocked(getDriverDevices)
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([device({ label: 'Aparelho reconectado' })]);
+
+    render(<DriversPage />);
+    expect(await screen.findByText('Nenhum convite gerado ainda.')).toBeTruthy();
+
+    connectHandler?.();
+
+    expect(await screen.findByText('Reconectado')).toBeTruthy();
+    expect(screen.getByText('Aparelho reconectado')).toBeTruthy();
+    expect(screen.queryByText('Carregando convites...')).toBeNull();
+    expect(getDriverInvites).toHaveBeenCalledTimes(2);
+    expect(getDriverDevices).toHaveBeenCalledTimes(2);
   });
 });

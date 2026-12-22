@@ -1,8 +1,13 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import type { Server } from 'socket.io';
+import type { Server, Socket } from 'socket.io';
 import { isAuthEnforced } from '../auth/auth.config';
 import type { RealtimeClientRole, RealtimeEnvelope, RealtimeErrorPayload } from './realtime.types';
+
+const DRIVER_DEVICE_REVOKED_ERROR: RealtimeErrorPayload = {
+  code: 'UNAUTHORIZED',
+  message: 'Não autorizado para conectar no realtime.',
+};
 
 @Injectable()
 export class RealtimeService {
@@ -64,4 +69,18 @@ export class RealtimeService {
     socket.emit('realtime.error', envelope);
     return envelope;
   }
+
+  disconnectDriverDevice(driverDeviceId: string) {
+    if (!this.server || typeof driverDeviceId !== 'string' || driverDeviceId.length === 0) return;
+    for (const socket of this.server.sockets.sockets.values()) {
+      if (readDriverDeviceId(socket) !== driverDeviceId) continue;
+      this.emitErrorToSocket(socket, DRIVER_DEVICE_REVOKED_ERROR);
+      socket.disconnect(true);
+    }
+  }
+}
+
+function readDriverDeviceId(socket: Socket): string | undefined {
+  const value = socket.data?.driverDeviceId;
+  return typeof value === 'string' && value.length > 0 ? value : undefined;
 }

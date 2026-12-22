@@ -215,3 +215,58 @@ describe('realtime handshake auth', () => {
     expect(fakeSocket.io.reconnection).toHaveBeenCalledWith(false);
   });
 });
+
+describe('realtime domain events', () => {
+  let fakeSocket: FakeSocket;
+
+  beforeEach(() => {
+    fakeSocket = createFakeSocket();
+    ioMock.mockReset();
+    ioMock.mockImplementation((_url: string, options: { auth?: unknown }) => {
+      fakeSocket.auth = options.auth ?? {};
+      return fakeSocket;
+    });
+    refreshAccessTokenOnce.mockReset();
+    refreshAccessTokenOnce.mockResolvedValue(null);
+  });
+
+  afterEach(async () => {
+    const realtime = await loadRealtime();
+    realtime.resetRealtimeForTests();
+  });
+
+  it('listens for driver.device.changed and delivers it to subscribers', async () => {
+    const realtime = await loadRealtime();
+    const handler = vi.fn();
+    realtime.connectRealtime();
+    realtime.subscribeRealtime('driver.device.changed', handler);
+
+    const envelope = {
+      event: 'driver.device.changed',
+      eventId: 'evt-device-1',
+      occurredAt: '2026-12-22T12:00:00.000Z',
+      version: 1,
+      payload: { reason: 'claimed', deviceId: 'device-1' },
+    };
+    fakeSocket.emitEvent('driver.device.changed', envelope);
+
+    expect(handler).toHaveBeenCalledWith(envelope);
+  });
+
+  it('does not deliver unknown events to driver.device.changed subscribers', async () => {
+    const realtime = await loadRealtime();
+    const handler = vi.fn();
+    realtime.connectRealtime();
+    realtime.subscribeRealtime('driver.device.changed', handler);
+
+    fakeSocket.emitEvent('records.changed', {
+      event: 'records.changed',
+      eventId: 'evt-records-1',
+      occurredAt: '2026-12-22T12:00:00.000Z',
+      version: 1,
+      payload: { reason: 'created', recordId: 'record-1' },
+    });
+
+    expect(handler).not.toHaveBeenCalled();
+  });
+});

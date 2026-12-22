@@ -16,6 +16,11 @@ import {
   toPublicDriverDevice,
   toPublicDriverInvite,
 } from '../driverInvites';
+import {
+  isDuplicateEvent,
+  subscribeRealtime,
+  subscribeRealtimeConnect,
+} from '../realtime';
 import type {
   CreateDriverInviteResponse,
   DriverDevice,
@@ -154,6 +159,23 @@ export default function DriversPage() {
 
   useEffect(() => {
     void loadLists();
+  }, [loadLists]);
+
+  useEffect(() => {
+    const onDeviceChanged = (envelope: { eventId?: string }) => {
+      if (isDuplicateEvent(envelope.eventId)) return;
+      void loadLists({ silent: true });
+    };
+    const onReconnect = () => {
+      // Cover events missed while the socket was down.
+      void loadLists({ silent: true });
+    };
+    const unsubChanged = subscribeRealtime('driver.device.changed', onDeviceChanged);
+    const unsubConnect = subscribeRealtimeConnect(onReconnect);
+    return () => {
+      unsubChanged();
+      unsubConnect();
+    };
   }, [loadLists]);
 
   const deepLink = created?.deepLink ?? null;

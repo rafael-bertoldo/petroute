@@ -54,7 +54,10 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
 
     if (!isAuthEnforced()) {
       try {
-        await this.acceptLegacy(socket, client, token);
+        const accepted = await this.acceptLegacy(socket, client, token);
+        if (accepted && client === 'driver') {
+          await this.identifyLegacyDriverDevice(socket, deviceToken);
+        }
       } catch {
         this.reject(socket, 'Não autorizado para conectar no realtime.');
       }
@@ -62,24 +65,22 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
     }
 
     try {
-      const shopId = client === 'reception'
-        ? await this.authenticateReception(token)
-        : await this.authenticateDriver(deviceToken ?? token);
-      if (!shopId) {
-        this.reject(socket, 'Não autorizado para conectar no realtime.');
+      if (client === 'reception') {
+        const shopId = await this.authenticateReception(token);
+        if (!shopId) {
+          this.reject(socket, 'Não autorizado para conectar no realtime.');
+          return;
+        }
+        await this.acceptAuthenticated(socket, client, shopId);
         return;
       }
 
-      const room = this.realtime.roomForShopRole(shopId, client);
-      await socket.join(room);
-      socket.data.shopId = shopId;
-      socket.data.client = client;
-      socket.emit('realtime.connected', this.realtime.buildEnvelope('realtime.connected', {
-        client,
-        rooms: [room],
-        serverTime: new Date().toISOString(),
-      }));
-      this.logger.log(`Realtime connected client=${client} socket=${socket.id}`);
+      const device = await this.authenticateDriver(deviceToken ?? token);
+      if (!device) {
+        this.reject(socket, 'Não autorizado para conectar no realtime.');
+        return;
+      }
+      await this.acceptAuthenticated(socket, client, device.shopId, device.id);
     } catch {
       this.reject(socket, 'Não autorizado para conectar no realtime.');
     }
@@ -89,13 +90,13 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
     this.logger.log(`Realtime disconnected socket=${socket.id}`);
   }
 
-  private async acceptLegacy(socket: Socket, client: RealtimeClientRole, token: string | undefined) {
+  private async acceptLegacy(socket: Socket, client: RealtimeClientRole, token: string | undefined): Promise<boolean> {
     const expectedToken = readAuthString(process.env.REALTIME_CLIENT_TOKEN);
     if (expectedToken && token !== expectedToken) {
       const receptionJwtOk = client === 'reception' && await this.isValidReceptionJwt(token);
       if (!receptionJwtOk) {
         this.reject(socket, 'Não autorizado para conectar no realtime.');
-        return;
+        return false;
       }
     }
 
@@ -105,12 +106,43 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
 
     const room = this.realtime.roomForRole(client);
     void socket.join(room);
+    socket.data.client = client;
     socket.emit('realtime.connected', this.realtime.buildEnvelope('realtime.connected', {
       client,
       rooms: [room],
       serverTime: new Date().toISOString(),
     }));
     this.logger.log(`Realtime connected client=${client} socket=${socket.id}`);
+    return true;
+  }
+
+  private async acceptAuthenticated(
+    socket: Socket,
+    client: RealtimeClientRole,
+    shopId: string,
+    driverDeviceId?: string,
+  ) {
+    const room = this.realtime.roomForShopRole(shopId, client);
+    await socket.join(room);
+    socket.data.shopId = shopId;
+    socket.data.client = client;
+    if (driverDeviceId) socket.data.driverDeviceId = driverDeviceId;
+    socket.emit('realtime.connected', this.realtime.buildEnvelope('realtime.connected', {
+      client,
+      rooms: [room],
+      serverTime: new Date().toISOString(),
+    }));
+    this.logger.log(`Realtime connected client=${client} socket=${socket.id}`);
+  }
+
+  private async identifyLegacyDriverDevice(socket: Socket, deviceToken: string | undefined) {
+    if (!deviceToken) return;
+    try {
+      const device = await this.lookupActiveDriverDevice(deviceToken);
+      if (device) socket.data.driverDeviceId = device.id;
+    } catch {
+      // Identification is best-effort; a missing or invalid token must not reject the legacy handshake.
+    }
   }
 
   private async isValidReceptionJwt(token: string | undefined): Promise<boolean> {
@@ -129,7 +161,11 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
     return user.shopId;
   }
 
-  private async authenticateDriver(credential: string | undefined): Promise<string | null> {
+  private async authenticateDriver(credential: string | undefined): Promise<{ id: string; shopId: string } | null> {
+    return this.lookupActiveDriverDevice(credential);
+  }
+
+  private async lookupActiveDriverDevice(credential: string | undefined): Promise<{ id: string; shopId: string } | null> {
     if (!credential || looksLikeJwt(credential)) return null;
     const tokenHash = hashOpaqueToken(credential);
     const device = await this.prisma.driverDevice.findUnique({
@@ -138,7 +174,7 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
     });
     if (!device || device.revokedAt) return null;
     if (device.platform !== 'android' && device.platform !== 'ios') return null;
-    return device.shopId;
+    return { id: device.id, shopId: device.shopId };
   }
 
   private reject(socket: Socket, message: string) {

@@ -180,6 +180,8 @@ function ensureSocket(): Socket {
   socket.on('pet.return.ready', (p: RealtimeEnvelope) => dispatch('pet.return.ready', p));
   // Additive event emitted by newer backends on record mutations; safe when absent.
   socket.on('records.changed', (p: RealtimeEnvelope) => dispatch('records.changed', p));
+  // AUTH-09: reception Motoristas refetches invites/devices after claim or revoke.
+  socket.on('driver.device.changed', (p: RealtimeEnvelope) => dispatch('driver.device.changed', p));
 
   socket.on('realtime.connected', () => {
     unauthorizedRecoveryUsed = false;
@@ -265,7 +267,7 @@ export function syncRealtimeAuth() {
 }
 
 export function subscribeRealtime(
-  event: 'pet.created' | 'pet.return.ready' | 'records.changed',
+  event: 'pet.created' | 'pet.return.ready' | 'records.changed' | 'driver.device.changed',
   handler: Handler,
 ) {
   const set = handlers.get(event) ?? new Set<Handler>();
