@@ -115,6 +115,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
 });
 
 describe('App admin navigation', () => {
@@ -129,15 +130,44 @@ describe('App admin navigation', () => {
     expect(dashboardLink.className).toContain('primary-nav-link-active');
   });
 
-  it('exposes the five destinations in the primary navigation', async () => {
+  it('exposes the shop destinations in the primary navigation', async () => {
     render(<App />);
     await screen.findByRole('heading', { name: 'Dashboard do dia' });
 
     const nav = screen.getByRole('navigation', { name: 'Navegação principal' });
     expect(nav).toBeTruthy();
-    for (const label of ['Dashboard', 'Pets do dia', 'Agenda', 'Motorista', 'Mapa em tempo real']) {
+    for (const label of ['Dashboard', 'Pets do dia', 'Agenda', 'Motorista', 'Motoristas', 'Mapa em tempo real']) {
       expect(within(nav).getByRole('link', { name: label })).toBeTruthy();
     }
+  });
+
+  it('opens Motoristas for an authenticated reception user', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/driver-invites')) {
+        return new Response(JSON.stringify({ invites: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.endsWith('/driver-devices')) {
+        return new Response(JSON.stringify({ devices: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      throw new Error(`Unexpected request ${url}`);
+    }));
+
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Dashboard do dia' });
+
+    await user.click(navLink('Motoristas'));
+    expect(await screen.findByRole('heading', { name: 'Motoristas' })).toBeTruthy();
+    expect(navLink('Motoristas').getAttribute('aria-current')).toBe('page');
+    expect(await screen.findByText('Nenhum convite gerado ainda.')).toBeTruthy();
+    expect(screen.getByText('Nenhum aparelho vinculado ainda.')).toBeTruthy();
   });
 
   it('navigates between areas without a reload and keeps the active item marked', async () => {
