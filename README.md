@@ -143,6 +143,7 @@ npm run mobile:test          # Jest (mobile)
 - `PLANO.md` — scope, decisions and acceptance criteria
 - `CONTRATO.md` — endpoints, payloads, errors and UI states
 - `docs/realtime-contract.md` — realtime and push contract
+- `docs/auth-rollout.md` — runbook de rollout e rollback da autenticação
 - `MOBILE.md` — driver app notes
 
 ## Roadmap
