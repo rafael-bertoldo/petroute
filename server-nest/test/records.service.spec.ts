@@ -330,7 +330,7 @@ describe('RecordsService', () => {
       pickupDate: '2026-12-03',
       pickupTime: '14:30',
       address: 'Rua A',
-    }));
+    }), 'shop-1');
     expect(push.sendToDrivers).toHaveBeenCalledWith(expect.objectContaining({
       title: 'Novo pet na agenda',
       body: 'Tutor: Ana — Pets: Rex',
@@ -348,7 +348,7 @@ describe('RecordsService', () => {
 
     await service.create({ tutor: 'Bia', address: 'Rua B', pets: ['Luna'], pickupDate: new Date('2026-12-04T00:00:00.000Z'), pickupTime: '09:00', observations: null, paymentStatus: 'pendente', outstandingAmount: null } as never);
 
-    expect(realtime.emitToRoles).toHaveBeenCalledWith(['driver', 'reception'], 'pet.created', expect.objectContaining({ recordId: 'r2', pickupDate: '2026-12-04' }));
+    expect(realtime.emitToRoles).toHaveBeenCalledWith(['driver', 'reception'], 'pet.created', expect.objectContaining({ recordId: 'r2', pickupDate: '2026-12-04' }), 'shop-1');
     expect(push.sendToDrivers).not.toHaveBeenCalled();
   });
 
@@ -361,7 +361,7 @@ describe('RecordsService', () => {
 
     await service.create({ tutor: 'Caio', address: 'Rua C', pets: ['Bob'], pickupDate: new Date('2026-12-02T00:00:00.000Z'), pickupTime: '08:00', observations: null, paymentStatus: 'pendente', outstandingAmount: null } as never);
 
-    expect(realtime.emitToRoles).toHaveBeenCalledWith(['driver', 'reception'], 'pet.created', expect.objectContaining({ recordId: 'r3', pickupDate: '2026-12-02' }));
+    expect(realtime.emitToRoles).toHaveBeenCalledWith(['driver', 'reception'], 'pet.created', expect.objectContaining({ recordId: 'r3', pickupDate: '2026-12-02' }), 'shop-1');
     expect(push.sendToDrivers).not.toHaveBeenCalled();
   });
 
@@ -375,7 +375,7 @@ describe('RecordsService', () => {
 
     await service.create({ tutor: 'Duda', address: 'Rua D', pets: ['Nina'], pickupDate: new Date('2026-12-03T00:00:00.000Z'), pickupTime: '07:00', observations: null, paymentStatus: 'pendente', outstandingAmount: null } as never);
 
-    expect(realtime.emitToRoles).toHaveBeenCalledWith(['driver', 'reception'], 'pet.created', expect.objectContaining({ recordId: 'r4' }));
+    expect(realtime.emitToRoles).toHaveBeenCalledWith(['driver', 'reception'], 'pet.created', expect.objectContaining({ recordId: 'r4' }), 'shop-1');
     expect(push.sendToDrivers).toHaveBeenCalledTimes(1);
   });
 
@@ -388,7 +388,11 @@ describe('RecordsService', () => {
 
     await expect(service.notifyReturnReady('r1')).resolves.toEqual({ ok: true, eventId: 'evt-1' });
     expect(prisma.petRecord.update).not.toHaveBeenCalled();
-    expect(realtime.emitToRoles).toHaveBeenCalledWith(['driver', 'reception'], 'pet.return.ready', expect.objectContaining({ recordId: 'r1' }));
+    expect(realtime.emitToRoles).toHaveBeenCalledWith(['driver', 'reception'], 'pet.return.ready', expect.objectContaining({ recordId: 'r1' }), 'shop-1');
+    expect(push.sendToDrivers).toHaveBeenCalledWith(expect.objectContaining({
+      title: 'Pet pronto para retorno',
+      data: expect.objectContaining({ event: 'pet.return.ready', recordId: 'r1' }),
+    }), 'shop-1');
   });
 
   it('returns 404 when notifying return ready for missing record', async () => {
@@ -424,7 +428,7 @@ describe('RecordsService', () => {
 
     await service.create({ tutor: 'Ana', address: 'Rua A', pets: ['Rex'], pickupDate: new Date('2026-12-03T00:00:00.000Z'), pickupTime: '14:30', observations: null, paymentStatus: 'pendente', outstandingAmount: 25 } as never);
 
-    expect(realtime.emitToRoles).toHaveBeenCalledWith(['driver', 'reception'], 'records.changed', { reason: 'created', recordId: 'r1' });
+    expect(realtime.emitToRoles).toHaveBeenCalledWith(['driver', 'reception'], 'records.changed', { reason: 'created', recordId: 'r1' }, 'shop-1');
   });
 
   it('emits records.changed (updated) on updateDetails', async () => {
@@ -437,7 +441,7 @@ describe('RecordsService', () => {
 
     await service.updateDetails('1', { address: 'Rua Antiga', pets: ['Rex'], observations: null, paymentStatus: 'pago', outstandingAmount: null, pickupDate: new Date('2026-12-10T00:00:00.000Z'), pickupTime: '16:15' });
 
-    expect(realtime.emitToRoles).toHaveBeenCalledWith(['driver', 'reception'], 'records.changed', { reason: 'updated', recordId: '1' });
+    expect(realtime.emitToRoles).toHaveBeenCalledWith(['driver', 'reception'], 'records.changed', { reason: 'updated', recordId: '1' }, 'shop-1');
   });
 
   it('emits records.changed (status) on updateStatus', async () => {
@@ -454,7 +458,7 @@ describe('RecordsService', () => {
 
     await service.updateStatus('1', { pickupStatus: 'a_caminho' });
 
-    expect(realtime.emitToRoles).toHaveBeenCalledWith(['driver', 'reception'], 'records.changed', { reason: 'status', recordId: '1' });
+    expect(realtime.emitToRoles).toHaveBeenCalledWith(['driver', 'reception'], 'records.changed', { reason: 'status', recordId: '1' }, 'shop-1');
   });
 
   it('emits records.changed (deleted) on delete', async () => {
@@ -464,7 +468,7 @@ describe('RecordsService', () => {
 
     await service.delete('1');
 
-    expect(realtime.emitToRoles).toHaveBeenCalledWith(['driver', 'reception'], 'records.changed', { reason: 'deleted', recordId: '1' });
+    expect(realtime.emitToRoles).toHaveBeenCalledWith(['driver', 'reception'], 'records.changed', { reason: 'deleted', recordId: '1' }, 'shop-1');
   });
 
   it('emits records.changed (state) on setState', async () => {
@@ -477,7 +481,7 @@ describe('RecordsService', () => {
 
     await service.setState(true);
 
-    expect(realtime.emitToRoles).toHaveBeenCalledWith(['driver', 'reception'], 'records.changed', { reason: 'state' });
+    expect(realtime.emitToRoles).toHaveBeenCalledWith(['driver', 'reception'], 'records.changed', { reason: 'state' }, 'shop-1');
   });
 
   it('uses the actor shopId and ignores a client shopId', async () => {

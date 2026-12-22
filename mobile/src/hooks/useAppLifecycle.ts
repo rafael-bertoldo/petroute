@@ -146,6 +146,8 @@ export function useAppLifecycle(): void {
       unsubscribeRefetch();
       unsubscribeFocus();
       unsubscribeOnline();
+      // A later bind must register push again with the new device token.
+      pushRegisteredThisSession = false;
     };
   }, [queryClient]);
 }

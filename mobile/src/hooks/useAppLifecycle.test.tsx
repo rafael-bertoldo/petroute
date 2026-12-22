@@ -5,7 +5,10 @@ import { AppState } from 'react-native';
 
 import { recordsQueryKey } from './recordsQuery';
 import { useAppLifecycle } from './useAppLifecycle';
-import { showLocalEventNotification } from '../notifications/notifications';
+import {
+  registerPushDevice,
+  showLocalEventNotification,
+} from '../notifications/notifications';
 
 jest.mock('../notifications/notifications', () => ({
   ensureNotificationSetup: jest.fn(async () => true),
@@ -49,6 +52,7 @@ const realtime = jest.requireMock('../realtime/realtimeClient') as {
 const showLocalMock = showLocalEventNotification as jest.MockedFunction<
   typeof showLocalEventNotification
 >;
+const registerPushMock = registerPushDevice as jest.MockedFunction<typeof registerPushDevice>;
 
 let appStateListeners: Array<Parameters<typeof AppState.addEventListener>[1]> = [];
 let addEventListenerSpy: jest.SpyInstance;
@@ -205,6 +209,30 @@ describe('useAppLifecycle realtime refresh', () => {
 
     unmount();
     client.clear();
+  });
+
+  it('registers push again after the lifecycle remounts with a new session', async () => {
+    const first = await renderHook(() => useAppLifecycle(), {
+      wrapper: createWrapper(createClient()),
+    });
+    await act(async () => {
+      activateApp();
+    });
+    expect(registerPushMock).toHaveBeenCalled();
+    first.unmount();
+    registerPushMock.mockClear();
+    realtime.connectRealtime.mockClear();
+
+    const second = await renderHook(() => useAppLifecycle(), {
+      wrapper: createWrapper(createClient()),
+    });
+    await act(async () => {
+      activateApp();
+    });
+
+    expect(realtime.connectRealtime).toHaveBeenCalled();
+    expect(registerPushMock).toHaveBeenCalled();
+    second.unmount();
   });
 
   it('ignores unknown and malformed events', async () => {

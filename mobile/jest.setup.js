@@ -82,6 +82,8 @@ beforeEach(async () => {
   secureMemory.clear();
   const { clearDeviceToken } = require('./src/auth/deviceToken');
   const { setUnauthorizedHandler } = require('./src/auth/unauthorized');
+  const { resetReconnectHalt } = require('./src/realtime/socket');
   setUnauthorizedHandler(null);
+  resetReconnectHalt();
   await clearDeviceToken();
 });

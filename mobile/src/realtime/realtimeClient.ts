@@ -1,5 +1,12 @@
 import type { Socket } from 'socket.io-client';
-import { getSocket, disconnectSocket } from './socket';
+import { reportUnauthorized } from '../auth/unauthorized';
+import {
+  disconnectSocket,
+  getSocket,
+  isReconnectHalted,
+  resetReconnectHalt,
+  resumeReconnectIfBound,
+} from './socket';
 import type {
   RealtimeEnvelopeByName,
   RealtimeEventName,
@@ -53,12 +60,32 @@ function ensureSocket(): Socket {
   return socket;
 }
 
+function isUnauthorizedRealtimeError(envelope: unknown): boolean {
+  if (!envelope || typeof envelope !== 'object') return false;
+  const value = envelope as { event?: unknown; payload?: unknown; code?: unknown };
+  if (value.code === 'UNAUTHORIZED') return true;
+  if (value.event !== 'realtime.error') return false;
+  const payload = value.payload;
+  return Boolean(
+    payload &&
+      typeof payload === 'object' &&
+      (payload as { code?: unknown }).code === 'UNAUTHORIZED',
+  );
+}
+
 function attachListeners(socket: Socket) {
   if (listenersAttached) return;
 
   socket.on('pet.created', (payload: RealtimeEnvelopeByName['pet.created']) => dispatch('pet.created', payload));
   socket.on('pet.return.ready', (payload: RealtimeEnvelopeByName['pet.return.ready']) => dispatch('pet.return.ready', payload));
   socket.on('records.changed', (payload: RealtimeEnvelopeByName['records.changed']) => dispatch('records.changed', payload));
+  socket.on('realtime.error', (envelope: unknown) => {
+    if (!isUnauthorizedRealtimeError(envelope)) return;
+    onReconnect = null;
+    hasConnectedOnce = false;
+    setStatus('disconnected');
+    void reportUnauthorized();
+  });
 
   socket.on('connect', () => {
     const wasReconnect = hasConnectedOnce;
@@ -93,8 +120,12 @@ function attachListeners(socket: Socket) {
   listenersAttached = true;
 }
 
-export function connectRealtime(options?: { onReconnect?: () => void }) {
+export function connectRealtime(options?: { onReconnect?: () => void }): Socket | null {
   if (options?.onReconnect) onReconnect = options.onReconnect;
+  if (isReconnectHalted() && !resumeReconnectIfBound()) {
+    setStatus('disconnected');
+    return boundSocket;
+  }
   const socket = ensureSocket();
   attachListeners(socket);
   if (!socket.connected) {
@@ -146,6 +177,7 @@ export function resetRealtimeClient() {
     boundSocket.io.removeAllListeners();
   }
   disconnectSocket();
+  resetReconnectHalt();
   boundSocket = null;
   listenersAttached = false;
   hasConnectedOnce = false;

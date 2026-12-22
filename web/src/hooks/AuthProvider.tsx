@@ -16,7 +16,7 @@ import {
   refreshSession,
   setAccessToken,
 } from '../authSession';
-import { setRealtimeAuthTokenGetter } from '../realtime';
+import { disconnectRealtime, setRealtimeAuthTokenGetter, syncRealtimeAuth } from '../realtime';
 import type { AuthUser } from '../types';
 
 type AuthStatus = 'loading' | 'authenticated' | 'anonymous';
@@ -55,6 +55,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const markAnonymous = useCallback(() => {
     clearAccessToken();
+    disconnectRealtime();
     setUser(null);
     setStatus('anonymous');
   }, []);
@@ -90,6 +91,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAccessToken(result.accessToken);
     setUser(result.user);
     setStatus('authenticated');
+    syncRealtimeAuth();
   }, []);
 
   const logout = useCallback(async () => {

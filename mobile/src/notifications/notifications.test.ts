@@ -3,8 +3,17 @@ import type { PetRealtimePayload } from '../realtime/events';
 jest.mock('react-native', () => ({ Platform: { OS: 'ios' } }));
 jest.mock('expo-constants', () => ({ __esModule: true, default: {} }));
 jest.mock('../config/env', () => ({ API_BASE_URL: 'https://example.test' }));
+jest.mock('expo-notifications', () => ({
+  __esModule: true,
+  getPermissionsAsync: jest.fn(async () => ({ status: 'granted' })),
+  getExpoPushTokenAsync: jest.fn(async () => ({ data: 'ExponentPushToken[abc]' })),
+}));
+jest.mock('expo-device', () => ({ __esModule: true, isDevice: true }));
 
-import { shouldShowLocalEventNotification } from './notifications';
+import { getCachedDeviceId } from '../auth/deviceIdentity';
+import { getDeviceToken, saveDeviceToken } from '../auth/deviceToken';
+import { setUnauthorizedHandler } from '../auth/unauthorized';
+import { registerPushDevice, shouldShowLocalEventNotification, unregisterPushDevice } from './notifications';
 
 const basePayload: PetRealtimePayload = {
   recordId: 'rec-1',
@@ -63,5 +72,96 @@ describe('shouldShowLocalEventNotification', () => {
         now,
       ),
     ).toBe(true);
+  });
+});
+
+describe('registerPushDevice', () => {
+  const originalFetch = global.fetch;
+  const fetchMock = jest.fn();
+
+  beforeEach(() => {
+    fetchMock.mockReset();
+    global.fetch = fetchMock as unknown as typeof fetch;
+  });
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+  });
+
+  it('sends the device bearer and the stable device id without shopId', async () => {
+    await saveDeviceToken('device-secret');
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ ok: true }),
+    });
+
+    await expect(registerPushDevice()).resolves.toBe(true);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('https://example.test/push/register');
+    expect(init.method).toBe('POST');
+    expect(init.headers).toEqual({
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+      Authorization: 'Bearer device-secret',
+    });
+    expect(JSON.parse(String(init.body))).toEqual({
+      token: 'ExponentPushToken[abc]',
+      platform: 'ios',
+      deviceId: getCachedDeviceId(),
+      client: 'driver',
+    });
+    expect(JSON.parse(String(init.body))).not.toHaveProperty('shopId');
+  });
+
+  it('uses the centralized 401 path and does not keep a revoked token', async () => {
+    await saveDeviceToken('revoked-token');
+    const onUnauthorized = jest.fn();
+    setUnauthorizedHandler(onUnauthorized);
+    fetchMock.mockResolvedValue({
+      ok: false,
+      status: 401,
+      json: async () => ({
+        error: { code: 'UNAUTHORIZED', message: 'Não autenticado.' },
+      }),
+    });
+
+    await expect(registerPushDevice()).resolves.toBe(false);
+    expect(onUnauthorized).toHaveBeenCalled();
+    expect(await getDeviceToken()).toBeNull();
+  });
+
+  it('skips register on a simulator after lazy-loading expo-device', async () => {
+    const Device = jest.requireMock('expo-device') as { isDevice: boolean };
+    Device.isDevice = false;
+    try {
+      await expect(registerPushDevice()).resolves.toBe(false);
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      Device.isDevice = true;
+    }
+  });
+
+  it('sends the device bearer on unregister', async () => {
+    await saveDeviceToken('device-secret');
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ ok: true }),
+    });
+
+    await expect(unregisterPushDevice()).resolves.toBe(true);
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('https://example.test/push/register');
+    expect(init.method).toBe('DELETE');
+    expect(init.headers).toEqual({
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+      Authorization: 'Bearer device-secret',
+    });
+    expect(JSON.parse(String(init.body))).toEqual({ token: 'ExponentPushToken[abc]' });
   });
 });

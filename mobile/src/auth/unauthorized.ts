@@ -7,6 +7,7 @@
  * binding screen with a clear pt-BR message.
  */
 
+import { haltReconnect } from '../realtime/socket';
 import { clearDeviceToken } from './deviceToken';
 
 export const REVOKED_MESSAGE = 'Acesso revogado. Vincule o aparelho novamente.';
@@ -23,5 +24,7 @@ export async function reportUnauthorized(
   message: string = REVOKED_MESSAGE,
 ): Promise<void> {
   await clearDeviceToken();
+  // Drop the dead handshake immediately so Socket.IO cannot retry with it.
+  haltReconnect();
   handler?.(message);
 }

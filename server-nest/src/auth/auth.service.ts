@@ -227,9 +227,12 @@ export class AuthService {
     return result.ok ? result.payload : null;
   }
 
-  async getMe(req: Request): Promise<AuthUser | null> {
-    const payload = this.verifyAccessTokenFromHeader(req);
-    if (!payload) return null;
+  async getUserFromAccessToken(token: string): Promise<AuthUser | null> {
+    const config = readAuthConfig();
+    if (!config.accessSecret || !token) return null;
+    const result = verifyAccessToken(token, config.accessSecret);
+    if (!result.ok) return null;
+    const payload = result.payload;
     const user = await this.prisma.user.findUnique({
       where: { id: payload.sub },
       select: { id: true, email: true, role: true, shopId: true },
@@ -238,5 +241,15 @@ export class AuthService {
     // Ensure token claims still align with persisted user/shop.
     if (user.shopId !== payload.shopId || user.role !== payload.role) return null;
     return toAuthUser(user);
+  }
+
+  async getMe(req: Request): Promise<AuthUser | null> {
+    const header = req.headers?.authorization;
+    if (typeof header !== 'string') return null;
+    const match = header.match(/^Bearer\s+(.+)$/i);
+    if (!match) return null;
+    const token = match[1].trim();
+    if (!token) return null;
+    return this.getUserFromAccessToken(token);
   }
 }

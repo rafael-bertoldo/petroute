@@ -20,7 +20,7 @@
 - Default Socket.IO path: `/socket.io`.
 - Namespace: default (`/`).
 
-## 3. Connection/auth (no-login model)
+## 3. Connection/auth
 
 Handshake auth (preferred) or query params:
 
@@ -28,25 +28,45 @@ Handshake auth (preferred) or query params:
 {
   client: 'driver' | 'reception'; // required
   deviceId?: string;               // optional, recommended for driver
-  token?: string;                  // required only when REALTIME_CLIENT_TOKEN is configured
+  token?: string;                  // flag off: shared client token when configured; reception may also send a valid AUTH-02 JWT. flag on: reception JWT or driver device token
+  deviceToken?: string;            // flag on + client=driver: preferred driver credential when non-empty
 }
 ```
 
-Rules:
-- `client` is required and must be `driver` or `reception`; otherwise reject.
-- If env `REALTIME_CLIENT_TOKEN` is set, `token` must match; otherwise reject.
+`AUTH_ENFORCE` defaults to `false`. AUTH-08 is the later production cutover; flag-off clients keep the current handshake.
+
+When `AUTH_ENFORCE=false`:
+- `client` is required and must be `driver` or `reception`; otherwise reject with `realtime.error` `{ code: 'UNAUTHORIZED', message: 'Cliente realtime inválido.' }` and disconnect.
 - If `REALTIME_CLIENT_TOKEN` is not set, allow connection (dev/local compatibility) and log a warning.
+- If env `REALTIME_CLIENT_TOKEN` is set, accept the connection when `token` matches that shared secret.
+- Also accept when `client=reception` and `token` is a valid AUTH-02 access JWT for role `admin` or `reception` (`AuthService.getUserFromAccessToken`). Flag-off rooms stay `role:driver` / `role:reception`; do not join shop rooms.
+- A driver handshake still uses `token` as the shared secret when the env is set. A driver `deviceToken` is not enough by itself while the flag is off.
+- An invalid JWT that does not match the shared secret is rejected with `realtime.error` `{ code: 'UNAUTHORIZED', message: 'Não autorizado para conectar no realtime.' }` and disconnect.
+- Ignore `deviceToken`. JWT is not required.
 - No PII/secrets in logs beyond client type and a short socket id.
+
+When `AUTH_ENFORCE=true`:
+- `client` must still be `driver` or `reception`. Invalid client: emit `realtime.error` with `{ code: 'UNAUTHORIZED', message: 'Cliente realtime inválido.' }` and disconnect.
+- `client=reception`: `token` is the AUTH-02 access JWT (role `admin` or `reception`). Invalid, expired, or missing JWT rejects. Do not fall back to a device token. A device token presented as `token` rejects. Message: `{ code: 'UNAUTHORIZED', message: 'Não autorizado para conectar no realtime.' }` then disconnect.
+- `client=driver`: credential is non-empty `deviceToken` if present, otherwise `token`. It must match a non-revoked `driver_devices` row via the existing SHA-256 lookup used by `AuthEnforceGuard`. Missing, unknown, or revoked token rejects with the same unauthorized message. A JWT (three dot-separated parts) used as the driver credential rejects and is not looked up as a device token.
+- `REALTIME_CLIENT_TOKEN` is ignored. The shared token is not a substitute for JWT or device token.
+- On success, put `shopId` and `client` on `socket.data`. Logs may include client and socket id. Do not log the token, shopId, email, or address.
 
 On successful connection server emits `realtime.connected`.
 On auth failure server disconnects with an error payload/event `realtime.error` (and/or connection error) using the standard error shape.
 
 ## 4. Rooms
 
+When `AUTH_ENFORCE=false`:
 - `role:driver` — driver app clients.
 - `role:reception` — web reception clients.
 
-Server joins the room based on validated `client`. Domain events are emitted to the intended room(s) only.
+When `AUTH_ENFORCE=true`:
+- `shop:<shopId>:driver` — driver clients of that shop.
+- `shop:<shopId>:reception` — reception/admin clients of that shop.
+- On success the socket joins only the shop+role room for the authenticated credential. `realtime.connected` payload `rooms` is that single room.
+
+Server joins the room based on the validated handshake. Domain events are emitted to the intended room(s) only. With the flag on, events go only to `shop:<shopId>:<role>` for the mutation shop; a missing shop id skips the emit and does not broadcast to every shop.
 
 ## 5. Event envelope (server -> client)
 
@@ -230,7 +250,7 @@ No secrets stored.
 
 ### 10.3 Dispatch
 
-- On `pet.created` and `pet.return.ready`, backend attempts Expo Push API send to registered driver devices (best effort).
+- On `pet.created` and `pet.return.ready`, backend attempts Expo Push API send to registered driver devices of the event shop (best effort). When `AUTH_ENFORCE=true`, a push row whose matching driver device (`shopId` + `deviceId`) is revoked or missing is excluded. When the flag is off, the send path stays the current default-shop lookup without an extra device join.
 - `pet.created` push is conditional: send **only when `record.pickupDate` (serialized `YYYY-MM-DD`) equals the current business date** in `America/Sao_Paulo` (default). Optional override: env `BUSINESS_TIME_ZONE` (IANA TZ). Future/past pickup dates do **not** trigger push (strict equality). The `pet.created` WebSocket event is still emitted for every created record regardless of `pickupDate`.
 - `pet.return.ready` push behavior is unchanged (always attempted when the event is emitted).
 - Push payload/data includes: `event`, `eventId`, `recordId`, `type`.
@@ -251,7 +271,8 @@ No secrets stored.
 ## 11. Environment/config
 
 Backend:
-- `REALTIME_CLIENT_TOKEN` (optional)
+- `REALTIME_CLIENT_TOKEN` (optional; used only when `AUTH_ENFORCE=false`. Ignored when `AUTH_ENFORCE=true`.)
+- `AUTH_ENFORCE` (optional, default `false`) — when `true`, Socket.IO handshake uses the AUTH-02 JWT or AUTH-03 driver device token as described in sections 3 and 4.
 - `EXPO_PUSH_ACCESS_TOKEN` (optional, Expo push)
 - `BUSINESS_TIME_ZONE` (optional, default `America/Sao_Paulo`) — business-date reference for `pet.created` push dispatch
 - existing `CORS_ORIGIN` / `CORS_ORIGINS` / public URL config reused for Socket.IO CORS
@@ -259,7 +280,7 @@ Backend:
 Mobile:
 - `EXPO_PUBLIC_API_URL` existing (HTTP base `/api`)
 - `EXPO_PUBLIC_REALTIME_URL` optional; defaults to API origin (without `/api`)
-- `EXPO_PUBLIC_REALTIME_CLIENT_TOKEN` optional (matches backend when configured)
+- `EXPO_PUBLIC_REALTIME_CLIENT_TOKEN` optional (matches backend when `AUTH_ENFORCE=false` and `REALTIME_CLIENT_TOKEN` is configured)
 
 Web:
 - `VITE_API_URL` existing; realtime URL derived from API origin.
