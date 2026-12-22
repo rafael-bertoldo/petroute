@@ -2928,3 +2928,208 @@ button.month-calendar-cell {
 .dark .sidebar-account-email {
   color: #cbd5e1;
 }
+
+/* AUTH-03 driver invites and devices */
+.drivers-page {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.drivers-section {
+  gap: 12px;
+}
+
+.drivers-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.driver-invite-form {
+  width: 100%;
+  max-width: none;
+  flex-direction: row;
+  align-items: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.driver-invite-form .form-field {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.driver-invite-form .primary-button {
+  flex: 0 0 auto;
+}
+
+.driver-invite-result {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+
+.driver-invite-warning {
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--warning-bg);
+  border-radius: 8px;
+  background: var(--warning-bg);
+  color: var(--warning-text);
+  font-weight: 600;
+}
+
+.driver-invite-result-grid {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.driver-qr {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.driver-qr h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.driver-qr-image {
+  width: 100%;
+  max-width: 220px;
+  height: auto;
+  padding: 8px;
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.driver-qr-placeholder {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.driver-invite-details,
+.drivers-meta {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 8px 12px;
+  margin: 0;
+}
+
+.driver-invite-details dt,
+.drivers-meta dt {
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.driver-invite-details dd,
+.drivers-meta dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.driver-link-value,
+.driver-id-value {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.85rem;
+}
+
+.driver-copy-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.drivers-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.drivers-list-item {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+
+.drivers-list-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.drivers-device-platform {
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+}
+
+.drivers-status {
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.drivers-status-pending {
+  background: var(--warning-bg);
+  color: var(--warning-text);
+}
+
+.drivers-status-used {
+  background: var(--success-bg);
+  color: var(--success-text);
+}
+
+.drivers-status-expired {
+  background: var(--surface-alt);
+  color: var(--text-secondary);
+}
+
+.drivers-status-canceled,
+.drivers-status-revoked {
+  background: var(--error-bg);
+  color: var(--error-text);
+}
+
+@media (max-width: 640px) {
+  .driver-invite-result-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .driver-invite-form {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .driver-invite-form .primary-button {
+    width: 100%;
+  }
+
+  .drivers-section-header {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

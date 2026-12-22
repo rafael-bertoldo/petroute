@@ -4,7 +4,6 @@ import {
   useContext,
   useEffect,
   useMemo,
-  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -31,10 +30,21 @@ type AuthContextValue = {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+let sessionBootstrap: ReturnType<typeof refreshSession> | null = null;
+
+function loadSession(): ReturnType<typeof refreshSession> {
+  if (!sessionBootstrap) {
+    const pending = refreshSession().finally(() => {
+      if (sessionBootstrap === pending) sessionBootstrap = null;
+    });
+    sessionBootstrap = pending;
+  }
+  return sessionBootstrap;
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AuthStatus>('loading');
   const [user, setUser] = useState<AuthUser | null>(null);
-  const bootstrappedRef = useRef(false);
 
   useEffect(() => {
     setRealtimeAuthTokenGetter(getAccessToken);
@@ -50,12 +60,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (bootstrappedRef.current) return;
-    bootstrappedRef.current = true;
-
     let cancelled = false;
     (async () => {
-      const refreshed = await refreshSession();
+      const refreshed = await loadSession();
       if (cancelled) return;
       if (refreshed) {
         setUser(refreshed.user);

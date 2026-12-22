@@ -10,7 +10,16 @@ vi.mock('./authSession', () => ({
   notifyUnauthorized: vi.fn(),
 }));
 
-import { ApiError, deleteRecord, getState } from './api';
+import {
+  ApiError,
+  cancelDriverInvite,
+  createDriverInvite,
+  deleteRecord,
+  getDriverDevices,
+  getDriverInvites,
+  getState,
+  revokeDriverDevice,
+} from './api';
 import * as authSession from './authSession';
 
 beforeEach(() => {
@@ -99,5 +108,169 @@ describe('api auth handling', () => {
     await expect(getState()).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
     expect(authSession.clearAccessToken).toHaveBeenCalled();
     expect(authSession.notifyUnauthorized).toHaveBeenCalled();
+  });
+});
+
+function jsonResponse(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+const createdInvite = {
+  id: 'inv-1',
+  label: 'Manhã',
+  status: 'pending',
+  expiresAt: '2026-12-22T12:00:00.000Z',
+  createdAt: '2026-12-21T12:00:00.000Z',
+};
+
+const listedInvite = {
+  ...createdInvite,
+  usedAt: null,
+  canceledAt: null,
+};
+
+describe('AUTH-03 driver invites API', () => {
+  it('creates an invite once and does not log the code', async () => {
+    const secret = 'codigo-unico-do-convite';
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => jsonResponse(201, {
+      invite: createdInvite,
+      code: secret,
+      deepLink: `petroute://invite?code=${secret}`,
+      webLink: `https://app.petroute.test/motorista?invite=${secret}`,
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+    const consoleSpies = (['log', 'info', 'debug', 'warn', 'error'] as const).map((method) => vi.spyOn(console, method));
+
+    try {
+      fetchMock.mockImplementationOnce(async () => jsonResponse(201, {
+        invite: { ...createdInvite, label: null },
+        code: secret,
+        deepLink: `petroute://invite?code=${secret}`,
+        webLink: `https://app.petroute.test/motorista?invite=${secret}`,
+      }));
+      await expect(createDriverInvite('   ')).resolves.toMatchObject({ code: secret });
+
+      const result = await createDriverInvite('  Manhã  ');
+      expect(result).toEqual({
+        invite: createdInvite,
+        code: secret,
+        deepLink: `petroute://invite?code=${secret}`,
+        webLink: `https://app.petroute.test/motorista?invite=${secret}`,
+      });
+      expect(result.invite).not.toHaveProperty('code');
+
+      const firstInit = fetchMock.mock.calls[0][1];
+      const secondInit = fetchMock.mock.calls[1][1];
+      expect(JSON.parse(String(firstInit?.body))).toEqual({});
+      expect(JSON.parse(String(secondInit?.body))).toEqual({ label: 'Manhã' });
+      expect(String(fetchMock.mock.calls[1][0])).toBe('/api/driver-invites');
+      expect(secondInit?.method).toBe('POST');
+
+      const logged = JSON.stringify(consoleSpies.map((spy) => spy.mock.calls));
+      expect(logged).not.toContain(secret);
+    } finally {
+      consoleSpies.forEach((spy) => spy.mockRestore());
+    }
+  });
+
+  it('rejects an empty code without echoing it in the error', async () => {
+    const secret = 'codigo-invalido';
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(201, {
+      invite: createdInvite,
+      code: '',
+      deepLink: `petroute://invite?code=${secret}`,
+      webLink: 'https://app.petroute.test/motorista',
+    })));
+
+    await expect(createDriverInvite()).rejects.toMatchObject({
+      code: 'INTERNAL_ERROR',
+      message: 'Não foi possível gerar o convite.',
+    });
+  });
+
+  it('lists invites and devices without secrets and accepts nullable device fields', async () => {
+    const secret = 'codigo-da-lista';
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/driver-invites')) {
+        return jsonResponse(200, {
+          invites: [{ ...listedInvite, code: secret, codeHash: 'hash' }],
+        });
+      }
+      return jsonResponse(200, {
+        devices: [{
+          id: 'dev-1',
+          label: null,
+          platform: 'android',
+          deviceId: null,
+          lastSeenAt: null,
+          revokedAt: null,
+          createdAt: '2026-12-21T11:00:00.000Z',
+          tokenHash: secret,
+        }],
+      });
+    }));
+
+    const invites = await getDriverInvites();
+    expect(invites).toEqual([listedInvite]);
+    expect(invites[0]).not.toHaveProperty('code');
+    expect(JSON.stringify(invites)).not.toContain(secret);
+
+    const devices = await getDriverDevices();
+    expect(devices).toEqual([{
+      id: 'dev-1',
+      label: null,
+      platform: 'android',
+      deviceId: null,
+      lastSeenAt: null,
+      revokedAt: null,
+      createdAt: '2026-12-21T11:00:00.000Z',
+    }]);
+    expect(devices[0]).not.toHaveProperty('tokenHash');
+    expect(JSON.stringify(devices)).not.toContain(secret);
+  });
+
+  it('maps 401, 403 and 404 and drops a code echoed by cancel', async () => {
+    const secret = 'codigo-no-cancelamento';
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(jsonResponse(401, { error: { code: 'UNAUTHORIZED', message: 'Não autenticado.' } }))
+      .mockResolvedValueOnce(jsonResponse(403, { error: { code: 'OTHER', message: 'Acesso não permitido.' } }))
+      .mockResolvedValueOnce(jsonResponse(404, { error: { code: 'NOT_FOUND', message: 'Convite não encontrado.' } }))
+      .mockResolvedValueOnce(jsonResponse(200, {
+        invite: { id: 'inv-1', status: 'canceled', canceledAt: '2026-12-21T12:00:00.000Z', code: secret },
+      })));
+
+    await expect(getDriverInvites()).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+    await expect(getDriverDevices()).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(cancelDriverInvite('missing')).rejects.toMatchObject({ code: 'NOT_FOUND' });
+
+    const canceled = await cancelDriverInvite('inv-1');
+    expect(canceled).toEqual({
+      invite: { id: 'inv-1', status: 'canceled', canceledAt: '2026-12-21T12:00:00.000Z' },
+    });
+    expect(JSON.stringify(canceled)).not.toContain(secret);
+  });
+
+  it('revokes a device and keeps the public shape', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(200, {
+      device: {
+        id: 'dev-1',
+        label: 'Celular',
+        platform: 'ios',
+        deviceId: 'abc',
+        lastSeenAt: '2026-12-21T12:00:00.000Z',
+        revokedAt: '2026-12-21T12:30:00.000Z',
+        createdAt: '2026-12-21T11:00:00.000Z',
+        tokenHash: 'nope',
+      },
+    })));
+
+    const result = await revokeDriverDevice('dev-1');
+    expect(result.device.revokedAt).toBe('2026-12-21T12:30:00.000Z');
+    expect(result.device).not.toHaveProperty('tokenHash');
+    expect(result.device.label).toBe('Celular');
   });
 });

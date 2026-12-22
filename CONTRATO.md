@@ -128,8 +128,40 @@ Data is persisted in PostgreSQL configured through `DATABASE_URL`, using Prisma 
 - Feature flag `AUTH_ENFORCE` (default `false`):
   - `false`: existing business routes (`/api/records*`, `/api/state`, `/api/push/*`) keep current behavior (no auth required) for backward compatibility.
   - `true`: those business routes require a valid bearer JWT (`401 UNAUTHORIZED` when missing/invalid). `/api/health` remains public. `/api/auth/me` always requires JWT regardless of flag.
-  - AUTH-03/AUTH-04 will extend enforcement to device-token auth for driver/mobile and finalize role matrix; do not assume driver token support in AUTH-02.
+  - AUTH-04 will extend enforcement to device-token auth on driver/mobile business routes and finalize the role matrix. AUTH-02 does not accept a driver device token. AUTH-03 issues that token and checks it only on `GET /api/auth/driver/me`.
 - Errors remain `{ error: { code, message, fields? } }`. No passwords/tokens/cookies/secrets are logged.
+
+### AUTH-03 driver invite and device session — implemented
+- Web routes below require the AUTH-02 bearer JWT and role `admin` or `reception`. Missing/invalid JWT: `401` `{ "error": { "code": "UNAUTHORIZED", "message": "Não autenticado." } }`. Other role: `403` `{ "error": { "code": "FORBIDDEN", "message": "Acesso não permitido." } }`. Reads and writes are limited to the JWT `shopId`.
+- The invite code and the device token are opaque random values returned once. Postgres stores only the SHA-256 hex digest (`invites.codeHash`, `driver_devices.tokenHash`). Responses never include `codeHash` or `tokenHash`. Invite codes and device tokens are not logged.
+- Invite TTL is `DRIVER_INVITE_TTL_HOURS` (positive integer hours; default `24`).
+- `deepLink` is `petroute://invite?code=<urlencoded code>`. `webLink` is `${WEB_PUBLIC_URL}/motorista?invite=<urlencoded code>` with a trailing slash stripped from the base. If `WEB_PUBLIC_URL` is empty, `webLink` is the path only.
+- Invite status is derived, not stored: `used` when `usedAt` is set, otherwise `canceled` when `canceledAt` is set, otherwise `expired` when `expiresAt` is in the past, otherwise `pending`.
+- These routes do not change `/api/records*`, `/api/state`, or `/api/push/*`. Requiring a device token on those business routes is still AUTH-04. Push registration auth is unchanged (AUTH-05).
+- Endpoints:
+  - `POST /api/driver-invites` body `{ "label"?: string | null }` (optional; trimmed; max 80 characters; blank becomes `null`). Unknown fields or an invalid label: `400` `BAD_REQUEST`.
+    - `201`: `{ "invite": { "id": string, "label": string | null, "expiresAt": string, "status": "pending", "createdAt": string }, "code": string, "deepLink": string, "webLink": string }`
+    - `code` is returned only here.
+  - `GET /api/driver-invites`
+    - `200`: `{ "invites": [ { "id": string, "label": string | null, "status": "pending"|"used"|"expired"|"canceled", "expiresAt": string, "usedAt": string | null, "canceledAt": string | null, "createdAt": string } ] }` newest first. No `code` and no `codeHash`.
+  - `POST /api/driver-invites/:id/cancel`
+    - `200`: `{ "invite": { "id": string, "status": "pending"|"used"|"expired"|"canceled", "canceledAt": string | null } }`
+    - A pending invite is canceled. Used, expired, or already canceled returns the current status and does not write again.
+    - `404`: `{ "error": { "code": "NOT_FOUND", "message": "Convite não encontrado." } }` when the id is missing or belongs to another shop.
+  - `POST /api/auth/driver/claim` is public. Body `{ "code": string, "platform": "android"|"ios", "deviceId": string, "deviceLabel"?: string | null }`. `deviceId` is required, trimmed, and at most 200 characters. `deviceLabel` is optional, trimmed, at most 120 characters; blank becomes `null`. The stored device label is `deviceLabel` when provided, otherwise the invite label.
+    - `200`: `{ "token": string, "device": { "id": string, "shopId": string, "label": string | null, "platform": "android"|"ios", "deviceId": string, "createdAt": string } }`
+    - Invalid body: `400` `BAD_REQUEST`.
+    - Unknown, expired, used, canceled, or the loser of a concurrent claim: `401` `{ "error": { "code": "DRIVER_INVITE_INVALID", "message": "Convite inválido ou expirado." } }`. The body does not say which case failed.
+    - The claim runs in a transaction. Consumption is `updateMany` where `usedAt` is null, `canceledAt` is null, and `expiresAt` is still in the future. `count !== 1` creates no device and returns the same `401`.
+  - `GET /api/auth/driver/me` header `Authorization: Bearer <device token>` (this is the device token, not the web JWT).
+    - `200`: `{ "device": { "id": string, "shopId": string, "label": string | null, "platform": "android"|"ios", "deviceId": string | null, "lastSeenAt": string | null, "revokedAt": null } }`
+    - A successful check sets `lastSeenAt`. Missing, malformed, unknown, or revoked token, including a revoke that wins the `lastSeenAt` update: `401` `{ "error": { "code": "DEVICE_UNAUTHORIZED", "message": "Aparelho não autorizado." } }`.
+  - `GET /api/driver-devices`
+    - `200`: `{ "devices": [ { "id": string, "label": string | null, "platform": "android"|"ios", "deviceId": string | null, "lastSeenAt": string | null, "revokedAt": string | null, "createdAt": string } ] }` newest first. No token material.
+  - `POST /api/driver-devices/:id/revoke`
+    - `200`: `{ "device": { "id": string, "label": string | null, "platform": "android"|"ios", "deviceId": string | null, "lastSeenAt": string | null, "revokedAt": string | null, "createdAt": string } }`
+    - The first revoke sets `revokedAt` and deletes `push_devices` rows with the same `shopId` and `deviceId`. No push delete when `deviceId` is null. An already revoked device returns the current row and does not delete push rows again.
+    - `404`: `{ "error": { "code": "NOT_FOUND", "message": "Aparelho não encontrado." } }` when the id is missing or belongs to another shop.
 
 ## Endpoints
 

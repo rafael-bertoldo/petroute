@@ -1,12 +1,19 @@
 import type {
   AppState,
+  CancelDriverInviteResponse,
+  CreateDriverInviteResponse,
   CreateRecordInput,
+  DriverDevice,
+  DriverInvite,
+  DriverInviteStatus,
   PetRecord,
   PaymentStatus,
   PickupStatus,
   ReturnStatus,
+  RevokeDriverDeviceResponse,
 } from './types';
 import { getAccessToken, refreshAccessTokenOnce, clearAccessToken, getApiUrl, notifyUnauthorized } from './authSession';
+import { toPublicDriverDevice, toPublicDriverInvite } from './driverInvites';
 
 export const API_URL = getApiUrl();
 
@@ -46,6 +53,13 @@ const CREATE_ERROR_MESSAGE = 'Não foi possível salvar o cadastro.';
 const STATUS_ERROR_MESSAGE = 'Não foi possível atualizar o status.';
 const DETAILS_ERROR_MESSAGE = 'Não foi possível salvar os detalhes.';
 const DELETE_ERROR_MESSAGE = 'Não foi possível excluir o cadastro.';
+const INVITE_LIST_ERROR_MESSAGE = 'Não foi possível carregar os convites.';
+const INVITE_CREATE_ERROR_MESSAGE = 'Não foi possível gerar o convite.';
+const INVITE_CANCEL_ERROR_MESSAGE = 'Não foi possível cancelar o convite.';
+const DEVICE_LIST_ERROR_MESSAGE = 'Não foi possível carregar os aparelhos.';
+const DEVICE_REVOKE_ERROR_MESSAGE = 'Não foi possível revogar o aparelho.';
+
+const DRIVER_INVITE_STATUSES: DriverInviteStatus[] = ['pending', 'used', 'expired', 'canceled'];
 
 export const UNAUTHORIZED_ERROR_CODE = 'UNAUTHORIZED';
 
@@ -433,4 +447,230 @@ export async function setReturningToStore(value: boolean): Promise<boolean> {
   } catch {
     throw new ApiError('INTERNAL_ERROR', STATUS_ERROR_MESSAGE);
   }
+}
+
+function isNullableString(value: unknown): value is string | null {
+  return value === null || typeof value === 'string';
+}
+
+function isInviteStatus(value: unknown): value is DriverInviteStatus {
+  return typeof value === 'string' && (DRIVER_INVITE_STATUSES as string[]).includes(value);
+}
+
+function isDriverInvite(value: unknown): value is DriverInvite {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const invite = value as Record<string, unknown>;
+  return (
+    typeof invite.id === 'string' &&
+    isNullableString(invite.label) &&
+    isInviteStatus(invite.status) &&
+    typeof invite.expiresAt === 'string' &&
+    isNullableString(invite.usedAt) &&
+    isNullableString(invite.canceledAt) &&
+    typeof invite.createdAt === 'string'
+  );
+}
+
+function isCreatedDriverInvite(value: unknown): value is CreateDriverInviteResponse['invite'] {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const invite = value as Record<string, unknown>;
+  return (
+    typeof invite.id === 'string' &&
+    isNullableString(invite.label) &&
+    invite.status === 'pending' &&
+    typeof invite.expiresAt === 'string' &&
+    typeof invite.createdAt === 'string'
+  );
+}
+
+function isDriverDevice(value: unknown): value is DriverDevice {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const device = value as Record<string, unknown>;
+  return (
+    typeof device.id === 'string' &&
+    isNullableString(device.label) &&
+    typeof device.platform === 'string' &&
+    isNullableString(device.deviceId) &&
+    isNullableString(device.lastSeenAt) &&
+    isNullableString(device.revokedAt) &&
+    typeof device.createdAt === 'string'
+  );
+}
+
+function toDriverApiError(error: unknown, fallback: string): ApiError {
+  if (error instanceof ApiError) {
+    return new ApiError(error.code, fallback, error.fields);
+  }
+  return new ApiError('INTERNAL_ERROR', fallback);
+}
+
+async function readDriverApiError(response: Response, fallback: string): Promise<ApiError> {
+  const error = await readApiError(response, fallback);
+  if (response.status === 401) {
+    return new ApiError('UNAUTHORIZED', error.message, error.fields);
+  }
+  if (response.status === 403) {
+    return new ApiError('FORBIDDEN', error.message, error.fields);
+  }
+  if (response.status === 404) {
+    return new ApiError('NOT_FOUND', error.message, error.fields);
+  }
+  return error;
+}
+
+async function readJsonObject(response: Response, fallback: string): Promise<Record<string, unknown>> {
+  try {
+    const payload: unknown = await response.json();
+    if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) {
+      throw new Error('Invalid response payload');
+    }
+    return payload as Record<string, unknown>;
+  } catch {
+    throw new ApiError('INTERNAL_ERROR', fallback);
+  }
+}
+
+export async function createDriverInvite(label?: string): Promise<CreateDriverInviteResponse> {
+  const trimmed = label?.trim();
+  const body: { label?: string } = trimmed ? { label: trimmed } : {};
+  let response: Response;
+  try {
+    response = await request('/driver-invites', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  } catch (error) {
+    throw toDriverApiError(error, INVITE_CREATE_ERROR_MESSAGE);
+  }
+
+  if (!response.ok) {
+    throw await readDriverApiError(response, INVITE_CREATE_ERROR_MESSAGE);
+  }
+
+  const payload = await readJsonObject(response, INVITE_CREATE_ERROR_MESSAGE);
+  if (
+    !isCreatedDriverInvite(payload.invite) ||
+    typeof payload.code !== 'string' ||
+    payload.code.length === 0 ||
+    typeof payload.deepLink !== 'string' ||
+    payload.deepLink.length === 0 ||
+    typeof payload.webLink !== 'string' ||
+    payload.webLink.length === 0
+  ) {
+    throw new ApiError('INTERNAL_ERROR', INVITE_CREATE_ERROR_MESSAGE);
+  }
+
+  const invite = payload.invite;
+  return {
+    invite: {
+      id: invite.id,
+      label: invite.label,
+      status: invite.status,
+      expiresAt: invite.expiresAt,
+      createdAt: invite.createdAt,
+    },
+    code: payload.code,
+    deepLink: payload.deepLink,
+    webLink: payload.webLink,
+  };
+}
+
+export async function getDriverInvites(): Promise<DriverInvite[]> {
+  let response: Response;
+  try {
+    response = await request('/driver-invites');
+  } catch (error) {
+    throw toDriverApiError(error, INVITE_LIST_ERROR_MESSAGE);
+  }
+
+  if (!response.ok) {
+    throw await readDriverApiError(response, INVITE_LIST_ERROR_MESSAGE);
+  }
+
+  const payload = await readJsonObject(response, INVITE_LIST_ERROR_MESSAGE);
+  if (!Array.isArray(payload.invites) || !payload.invites.every(isDriverInvite)) {
+    throw new ApiError('INTERNAL_ERROR', INVITE_LIST_ERROR_MESSAGE);
+  }
+
+  return payload.invites.map((invite) => toPublicDriverInvite(invite));
+}
+
+export async function cancelDriverInvite(id: string): Promise<CancelDriverInviteResponse> {
+  let response: Response;
+  try {
+    response = await request(`/driver-invites/${encodeURIComponent(id)}/cancel`, {
+      method: 'POST',
+    });
+  } catch (error) {
+    throw toDriverApiError(error, INVITE_CANCEL_ERROR_MESSAGE);
+  }
+
+  if (!response.ok) {
+    throw await readDriverApiError(response, INVITE_CANCEL_ERROR_MESSAGE);
+  }
+
+  const payload = await readJsonObject(response, INVITE_CANCEL_ERROR_MESSAGE);
+  const invite = payload.invite;
+  if (
+    typeof invite !== 'object' ||
+    invite === null ||
+    Array.isArray(invite) ||
+    typeof (invite as Record<string, unknown>).id !== 'string' ||
+    !isInviteStatus((invite as Record<string, unknown>).status) ||
+    !isNullableString((invite as Record<string, unknown>).canceledAt)
+  ) {
+    throw new ApiError('INTERNAL_ERROR', INVITE_CANCEL_ERROR_MESSAGE);
+  }
+
+  const raw = invite as Record<string, unknown>;
+  return {
+    invite: {
+      id: raw.id as string,
+      status: raw.status as DriverInviteStatus,
+      canceledAt: raw.canceledAt as string | null,
+    },
+  };
+}
+
+export async function getDriverDevices(): Promise<DriverDevice[]> {
+  let response: Response;
+  try {
+    response = await request('/driver-devices');
+  } catch (error) {
+    throw toDriverApiError(error, DEVICE_LIST_ERROR_MESSAGE);
+  }
+
+  if (!response.ok) {
+    throw await readDriverApiError(response, DEVICE_LIST_ERROR_MESSAGE);
+  }
+
+  const payload = await readJsonObject(response, DEVICE_LIST_ERROR_MESSAGE);
+  if (!Array.isArray(payload.devices) || !payload.devices.every(isDriverDevice)) {
+    throw new ApiError('INTERNAL_ERROR', DEVICE_LIST_ERROR_MESSAGE);
+  }
+
+  return payload.devices.map((device) => toPublicDriverDevice(device));
+}
+
+export async function revokeDriverDevice(id: string): Promise<RevokeDriverDeviceResponse> {
+  let response: Response;
+  try {
+    response = await request(`/driver-devices/${encodeURIComponent(id)}/revoke`, {
+      method: 'POST',
+    });
+  } catch (error) {
+    throw toDriverApiError(error, DEVICE_REVOKE_ERROR_MESSAGE);
+  }
+
+  if (!response.ok) {
+    throw await readDriverApiError(response, DEVICE_REVOKE_ERROR_MESSAGE);
+  }
+
+  const payload = await readJsonObject(response, DEVICE_REVOKE_ERROR_MESSAGE);
+  if (!isDriverDevice(payload.device)) {
+    throw new ApiError('INTERNAL_ERROR', DEVICE_REVOKE_ERROR_MESSAGE);
+  }
+
+  return { device: toPublicDriverDevice(payload.device) };
 }

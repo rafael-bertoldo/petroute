@@ -6,8 +6,14 @@
  */
 
 import { useQuery } from '@tanstack/react-query';
+
+import { useSessionConfirmed } from '../auth/AuthProvider';
 import { recordsQueryOptions } from './recordsQuery';
 
 export function useRecords() {
-  return useQuery(recordsQueryOptions);
+  const sessionConfirmed = useSessionConfirmed();
+  return useQuery({
+    ...recordsQueryOptions,
+    enabled: sessionConfirmed,
+  });
 }

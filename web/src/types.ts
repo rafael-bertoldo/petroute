@@ -60,3 +60,45 @@ export type LoginResponse = {
   accessToken: string;
   user: AuthUser;
 };
+
+export type DriverInviteStatus = 'pending' | 'used' | 'expired' | 'canceled';
+
+export type DriverInvite = {
+  id: string;
+  label: string | null;
+  status: DriverInviteStatus;
+  expiresAt: string;
+  usedAt: string | null;
+  canceledAt: string | null;
+  createdAt: string;
+};
+
+export type CreatedDriverInvite = Pick<
+  DriverInvite,
+  'id' | 'label' | 'expiresAt' | 'status' | 'createdAt'
+>;
+
+export type CreateDriverInviteResponse = {
+  invite: CreatedDriverInvite;
+  code: string;
+  deepLink: string;
+  webLink: string;
+};
+
+export type CancelDriverInviteResponse = {
+  invite: Pick<DriverInvite, 'id' | 'status' | 'canceledAt'>;
+};
+
+export type DriverDevice = {
+  id: string;
+  label: string | null;
+  platform: string;
+  deviceId: string | null;
+  lastSeenAt: string | null;
+  revokedAt: string | null;
+  createdAt: string;
+};
+
+export type RevokeDriverDeviceResponse = {
+  device: DriverDevice;
+};
