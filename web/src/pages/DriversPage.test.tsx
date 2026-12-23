@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { toDataURL } from 'qrcode';
@@ -112,6 +112,16 @@ function section(name: string): HTMLElement {
   return region;
 }
 
+async function expandInvites(user: ReturnType<typeof userEvent.setup>): Promise<HTMLElement> {
+  const invitesSection = section('Convites');
+  const toggle = within(invitesSection).getByRole('button', { name: 'Mostrar convites' });
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  expect(toggle.getAttribute('aria-controls')).toBe('driver-invites-list');
+  await user.click(toggle);
+  expect(within(invitesSection).getByRole('button', { name: 'Ocultar convites' }).getAttribute('aria-expanded')).toBe('true');
+  return invitesSection;
+}
+
 function deferred<T>() {
   let resolve!: (value: T) => void;
   let reject!: (reason?: unknown) => void;
@@ -163,6 +173,7 @@ afterEach(() => {
 
 describe('DriversPage', () => {
   it('shows loading and then the empty states', async () => {
+    const user = userEvent.setup();
     const invites = deferred<DriverInvite[]>();
     const devices = deferred<DriverDevice[]>();
     vi.mocked(getDriverInvites).mockReturnValue(invites.promise);
@@ -170,14 +181,46 @@ describe('DriversPage', () => {
 
     render(<DriversPage />);
 
-    expect(screen.getByText('Carregando convites...')).toBeTruthy();
+    expect(screen.queryByText('Carregando convites...')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Mostrar convites' })).toBeTruthy();
     expect(screen.getByText('Carregando aparelhos...')).toBeTruthy();
+
+    await expandInvites(user);
+    expect(screen.getByText('Carregando convites...')).toBeTruthy();
 
     invites.resolve([]);
     devices.resolve([]);
 
     expect(await screen.findByText('Nenhum convite gerado ainda.')).toBeTruthy();
     expect(screen.getByText('Nenhum aparelho vinculado ainda.')).toBeTruthy();
+    expect(screen.getByText('0 convites')).toBeTruthy();
+  });
+
+  it('starts with invites collapsed and expands the loaded list', async () => {
+    const user = userEvent.setup();
+    vi.mocked(getDriverInvites).mockResolvedValue([invite({ label: 'Manhã' })]);
+
+    render(<DriversPage />);
+
+    const invitesSection = section('Convites');
+    const toggle = await within(invitesSection).findByRole('button', { name: 'Mostrar convites' });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(toggle.getAttribute('aria-controls')).toBe('driver-invites-list');
+    expect(await within(invitesSection).findByText('1 convite')).toBeTruthy();
+    expect(within(invitesSection).queryByText('Manhã')).toBeNull();
+    expect(within(invitesSection).queryByText('Pendente')).toBeNull();
+    expect(document.getElementById('driver-invites-list')).toBeNull();
+
+    toggle.focus();
+    await user.keyboard('{Enter}');
+    expect(within(invitesSection).getByRole('button', { name: 'Ocultar convites' }).getAttribute('aria-expanded')).toBe('true');
+    expect(await within(invitesSection).findByText('Manhã')).toBeTruthy();
+    expect(within(invitesSection).getByText('Pendente')).toBeTruthy();
+    expect(document.getElementById('driver-invites-list')).toBeTruthy();
+
+    await user.keyboard(' ');
+    expect(within(invitesSection).getByRole('button', { name: 'Mostrar convites' }).getAttribute('aria-expanded')).toBe('false');
+    expect(within(invitesSection).queryByText('Manhã')).toBeNull();
   });
 
   it('shows session and permission errors and retries a failed list', async () => {
@@ -188,8 +231,11 @@ describe('DriversPage', () => {
 
     render(<DriversPage />);
 
+    expect(await screen.findByText('Você não tem permissão para gerenciar motoristas.')).toBeTruthy();
+    expect(screen.queryByText('Sua sessão expirou. Entre novamente para continuar.')).toBeNull();
+
+    await expandInvites(user);
     expect(await screen.findByText('Sua sessão expirou. Entre novamente para continuar.')).toBeTruthy();
-    expect(screen.getByText('Você não tem permissão para gerenciar motoristas.')).toBeTruthy();
 
     await user.click(within(section('Aparelhos')).getByRole('button', { name: 'Tentar novamente' }));
     expect(await screen.findByText('Nenhum aparelho vinculado ainda.')).toBeTruthy();
@@ -206,7 +252,8 @@ describe('DriversPage', () => {
 
     try {
       render(<DriversPage />);
-      await screen.findByText('Nenhum convite gerado ainda.');
+      await screen.findByRole('button', { name: 'Mostrar convites' });
+      await screen.findByText('0 convites');
 
       await user.type(screen.getByLabelText('Rótulo (opcional)'), '  Manhã  ');
       await user.click(screen.getByRole('button', { name: 'Gerar convite' }));
@@ -223,7 +270,7 @@ describe('DriversPage', () => {
       });
       expect(screen.getByRole('img', { name: 'QR code do convite para o aplicativo do motorista' })).toBeTruthy();
 
-      const invitesSection = section('Convites');
+      const invitesSection = await expandInvites(user);
       expect(await within(invitesSection).findByText('Manhã')).toBeTruthy();
       expect(invitesSection.textContent).not.toContain(CODE);
       expect(within(invitesSection).queryByText('Código')).toBeNull();
@@ -319,7 +366,7 @@ describe('DriversPage', () => {
 
     render(<DriversPage />);
 
-    const invitesSection = section('Convites');
+    const invitesSection = await expandInvites(user);
     expect(await within(invitesSection).findByText('Pendente')).toBeTruthy();
     expect(within(invitesSection).getByText('Usado')).toBeTruthy();
     expect(within(invitesSection).getByText('Expirado')).toBeTruthy();
@@ -339,7 +386,7 @@ describe('DriversPage', () => {
     vi.mocked(cancelDriverInvite).mockRejectedValueOnce(new ApiError('NOT_FOUND', 'Convite não encontrado.'));
 
     render(<DriversPage />);
-    const invitesSection = section('Convites');
+    const invitesSection = await expandInvites(user);
     await within(invitesSection).findByRole('button', { name: 'Cancelar convite Manhã' });
     await user.click(within(invitesSection).getByRole('button', { name: 'Cancelar convite Manhã' }));
 
@@ -355,7 +402,7 @@ describe('DriversPage', () => {
     expect(getDriverInvites).toHaveBeenCalledTimes(2);
   });
 
-  it('asks before revoking, keeps a revoked device visible, and refreshes on 404', async () => {
+  it('lists only active devices, asks before revoking, and refreshes on 404', async () => {
     const user = userEvent.setup();
     vi.mocked(getDriverDevices).mockResolvedValue([
       device(),
@@ -368,9 +415,11 @@ describe('DriversPage', () => {
 
     render(<DriversPage />);
 
-    expect(await screen.findByText('Antigo')).toBeTruthy();
+    expect(await screen.findByText('Celular')).toBeTruthy();
+    expect(screen.getByText('Reserva')).toBeTruthy();
+    expect(screen.queryByText('Antigo')).toBeNull();
     expect(screen.getAllByText('Android').length).toBeGreaterThan(0);
-    expect(screen.getByText('Revogado')).toBeTruthy();
+    expect(screen.queryByText('Revogado')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Revogar Antigo' })).toBeNull();
     expect(screen.getAllByText('Último acesso').length).toBeGreaterThan(0);
 
@@ -385,15 +434,31 @@ describe('DriversPage', () => {
     await user.click(screen.getByRole('button', { name: 'Confirmar revogação' }));
     expect(revokeDriverDevice).toHaveBeenCalledWith('device-1');
     expect(await screen.findByText('Aparelho revogado.')).toBeTruthy();
-    expect(screen.getByText('Celular')).toBeTruthy();
+    expect(screen.queryByText('Celular')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Revogar Celular' })).toBeNull();
-    expect(screen.getAllByText('Revogado').length).toBeGreaterThan(1);
+    expect(screen.queryByText('Revogado')).toBeNull();
+    expect(screen.getByText('Reserva')).toBeTruthy();
 
     vi.mocked(revokeDriverDevice).mockRejectedValueOnce(new ApiError('NOT_FOUND', 'Aparelho não encontrado.'));
     await user.click(screen.getByRole('button', { name: 'Revogar Reserva' }));
     await user.click(screen.getByRole('button', { name: 'Confirmar revogação' }));
     expect(await screen.findByText('Item não encontrado. A lista foi atualizada.')).toBeTruthy();
     await waitFor(() => expect(vi.mocked(getDriverDevices).mock.calls.length).toBeGreaterThanOrEqual(2));
+  });
+
+  it('shows the empty active-device state when the API returns only revoked devices', async () => {
+    vi.mocked(getDriverDevices).mockResolvedValue([
+      device({ id: 'device-old', label: 'Antigo', revokedAt: SEEN }),
+      device({ id: 'device-older', label: 'Reserva antiga', revokedAt: SEEN }),
+    ]);
+
+    render(<DriversPage />);
+
+    expect(await screen.findByText('Nenhum aparelho vinculado ainda.')).toBeTruthy();
+    expect(screen.queryByText('Antigo')).toBeNull();
+    expect(screen.queryByText('Reserva antiga')).toBeNull();
+    expect(screen.queryByText('Revogado')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Revogar/ })).toBeNull();
   });
 
   it('shows a device without label and asks for confirmation again after a forbidden revoke', async () => {
@@ -423,7 +488,8 @@ describe('DriversPage', () => {
       return () => {};
     });
     render(<DriversPage />);
-    expect(await screen.findByText('Nenhum convite gerado ainda.')).toBeTruthy();
+    expect(await screen.findByText('0 convites')).toBeTruthy();
+    expect(screen.queryByText('Nenhum convite gerado ainda.')).toBeNull();
     expect(screen.getByText('Nenhum aparelho vinculado ainda.')).toBeTruthy();
     expect(subscribeRealtime).toHaveBeenCalledWith('driver.device.changed', expect.any(Function));
 
@@ -446,13 +512,19 @@ describe('DriversPage', () => {
     });
     expect(screen.queryByText('Carregando convites...')).toBeNull();
     expect(screen.queryByText('Carregando aparelhos...')).toBeNull();
-    expect(screen.getByText('Nenhum convite gerado ainda.')).toBeTruthy();
+    expect(screen.getByText('0 convites')).toBeTruthy();
+    expect(screen.queryByText('Nenhum convite gerado ainda.')).toBeNull();
 
     refreshInvites.resolve([invite({ id: 'invite-used', label: 'Tarde', status: 'used', usedAt: SEEN })]);
     refreshDevices.resolve([device({ id: 'device-new', label: 'Novo celular' })]);
 
+    expect(await screen.findByText('Novo celular')).toBeTruthy();
+    expect(screen.getByText('1 convite')).toBeTruthy();
+    expect(screen.queryByText('Tarde')).toBeNull();
+
+    const user = userEvent.setup();
+    await expandInvites(user);
     expect(await screen.findByText('Tarde')).toBeTruthy();
-    expect(screen.getByText('Novo celular')).toBeTruthy();
     expect(screen.getByText('Usado')).toBeTruthy();
   });
 
@@ -465,7 +537,7 @@ describe('DriversPage', () => {
     vi.mocked(isDuplicateEvent).mockImplementation((eventId) => eventId === 'dup-1');
 
     render(<DriversPage />);
-    expect(await screen.findByText('Nenhum convite gerado ainda.')).toBeTruthy();
+    expect(await screen.findByText('0 convites')).toBeTruthy();
     expect(getDriverInvites).toHaveBeenCalledTimes(1);
 
     handlers['driver.device.changed']?.({
@@ -492,6 +564,116 @@ describe('DriversPage', () => {
     });
   });
 
+  it('hides the one-time invite after a silent refresh reports it as used', async () => {
+    const user = userEvent.setup();
+    const handlers: Record<string, (envelope: RealtimeEnvelope) => void> = {};
+    vi.mocked(subscribeRealtime).mockImplementation((event, handler) => {
+      handlers[event] = handler;
+      return () => {};
+    });
+    vi.mocked(getDriverInvites)
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([invite({ id: 'invite-new', label: 'Manhã' })])
+      .mockResolvedValueOnce([invite({ id: 'invite-new', label: 'Manhã', status: 'used', usedAt: SEEN })]);
+    vi.mocked(getDriverDevices)
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([device({ id: 'device-new', label: 'Celular vinculado' })]);
+    vi.mocked(createDriverInvite).mockResolvedValue(createdResponse());
+
+    render(<DriversPage />);
+    await screen.findByText('0 convites');
+    await user.click(screen.getByRole('button', { name: 'Gerar convite' }));
+
+    expect(await screen.findByText(CODE)).toBeTruthy();
+    expect(screen.getByRole('img', { name: 'QR code do convite para o aplicativo do motorista' })).toBeTruthy();
+    expect(screen.getByText(DEEP_LINK)).toBeTruthy();
+
+    handlers['driver.device.changed']?.({
+      event: 'driver.device.changed',
+      eventId: 'evt-claimed-used',
+      occurredAt: '2026-12-22T23:00:00.000Z',
+      version: 1,
+      payload: { reason: 'claimed', deviceId: 'device-new' },
+    });
+
+    expect(await screen.findByText('Aparelho vinculado. O convite foi usado.')).toBeTruthy();
+    expect(screen.queryByText(CODE)).toBeNull();
+    expect(screen.queryByRole('img', { name: 'QR code do convite para o aplicativo do motorista' })).toBeNull();
+    expect(screen.queryByText(DEEP_LINK)).toBeNull();
+    expect(screen.queryByText(WEB_LINK)).toBeNull();
+    expect(screen.getByText('Celular vinculado')).toBeTruthy();
+    expect(screen.queryByText('Carregando convites...')).toBeNull();
+    expect(screen.queryByText('Carregando aparelhos...')).toBeNull();
+  });
+
+  it('silently refetches invites and devices on the fallback poll', async () => {
+    vi.useFakeTimers();
+    try {
+      render(<DriversPage />);
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(getDriverInvites).toHaveBeenCalledTimes(1);
+      expect(getDriverDevices).toHaveBeenCalledTimes(1);
+      expect(screen.getByText('0 convites')).toBeTruthy();
+
+      vi.mocked(getDriverInvites).mockResolvedValueOnce([invite({ label: 'Via poll' })]);
+      vi.mocked(getDriverDevices).mockResolvedValueOnce([device({ label: 'Aparelho poll' })]);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000);
+      });
+
+      expect(getDriverInvites).toHaveBeenCalledTimes(2);
+      expect(getDriverDevices).toHaveBeenCalledTimes(2);
+      expect(screen.queryByText('Carregando convites...')).toBeNull();
+      expect(screen.queryByText('Carregando aparelhos...')).toBeNull();
+      expect(screen.getByText('Aparelho poll')).toBeTruthy();
+      expect(screen.getByText('1 convite')).toBeTruthy();
+      expect(screen.queryByText('Via poll')).toBeNull();
+    } finally {
+      cleanup();
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the last successful lists when a silent poll fails', async () => {
+    vi.useFakeTimers();
+    vi.mocked(getDriverInvites).mockResolvedValue([invite({ label: 'Manhã' })]);
+    vi.mocked(getDriverDevices).mockResolvedValue([device({ label: 'Celular' })]);
+
+    try {
+      render(<DriversPage />);
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(screen.getByText('Celular')).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Mostrar convites' }));
+      expect(screen.getByText('Manhã')).toBeTruthy();
+
+      vi.mocked(getDriverInvites).mockRejectedValueOnce(new Error('network'));
+      vi.mocked(getDriverDevices).mockRejectedValueOnce(new Error('network'));
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000);
+      });
+
+      expect(getDriverInvites).toHaveBeenCalledTimes(2);
+      expect(getDriverDevices).toHaveBeenCalledTimes(2);
+      expect(screen.getByText('Manhã')).toBeTruthy();
+      expect(screen.getByText('Celular')).toBeTruthy();
+      expect(screen.queryByText('Não foi possível carregar os convites.')).toBeNull();
+      expect(screen.queryByText('Não foi possível carregar os aparelhos.')).toBeNull();
+      expect(screen.queryByText('Carregando convites...')).toBeNull();
+      expect(screen.queryByText('Carregando aparelhos...')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Tentar novamente' })).toBeNull();
+    } finally {
+      cleanup();
+      vi.useRealTimers();
+    }
+  });
+
   it('silently refetches lists after a realtime reconnect', async () => {
     let connectHandler: (() => void) | undefined;
     vi.mocked(subscribeRealtimeConnect).mockImplementation((handler) => {
@@ -506,13 +688,19 @@ describe('DriversPage', () => {
       .mockResolvedValueOnce([device({ label: 'Aparelho reconectado' })]);
 
     render(<DriversPage />);
-    expect(await screen.findByText('Nenhum convite gerado ainda.')).toBeTruthy();
+    expect(await screen.findByText('0 convites')).toBeTruthy();
+    expect(screen.queryByText('Nenhum convite gerado ainda.')).toBeNull();
 
     connectHandler?.();
 
-    expect(await screen.findByText('Reconectado')).toBeTruthy();
-    expect(screen.getByText('Aparelho reconectado')).toBeTruthy();
+    expect(await screen.findByText('Aparelho reconectado')).toBeTruthy();
+    expect(screen.getByText('1 convite')).toBeTruthy();
+    expect(screen.queryByText('Reconectado')).toBeNull();
     expect(screen.queryByText('Carregando convites...')).toBeNull();
+
+    const user = userEvent.setup();
+    await expandInvites(user);
+    expect(await screen.findByText('Reconectado')).toBeTruthy();
     expect(getDriverInvites).toHaveBeenCalledTimes(2);
     expect(getDriverDevices).toHaveBeenCalledTimes(2);
   });

@@ -168,8 +168,11 @@ describe('App admin navigation', () => {
     await user.click(navLink('Motoristas'));
     expect(await screen.findByRole('heading', { name: 'Motoristas' })).toBeTruthy();
     expect(navLink('Motoristas').getAttribute('aria-current')).toBe('page');
-    expect(await screen.findByText('Nenhum convite gerado ainda.')).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Mostrar convites' })).toBeTruthy();
+    expect(screen.queryByText('Nenhum convite gerado ainda.')).toBeNull();
     expect(screen.getByText('Nenhum aparelho vinculado ainda.')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Mostrar convites' }));
+    expect(await screen.findByText('Nenhum convite gerado ainda.')).toBeTruthy();
     expect(realtime.connectRealtime).toHaveBeenCalled();
     expect(getStateMock).not.toHaveBeenCalled();
   });
