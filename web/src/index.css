@@ -2948,6 +2948,26 @@ button.month-calendar-cell {
   flex-wrap: wrap;
 }
 
+.drivers-section-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.drivers-invite-count {
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.drivers-section-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .driver-invite-form {
   width: 100%;
   max-width: none;
@@ -3131,5 +3151,13 @@ button.month-calendar-cell {
   .drivers-section-header {
     flex-direction: column;
     align-items: flex-start;
+  }
+
+  .drivers-section-actions {
+    width: 100%;
+  }
+
+  .drivers-section-actions .secondary-button {
+    flex: 1 1 auto;
   }
 }

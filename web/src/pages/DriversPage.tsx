@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { toDataURL } from 'qrcode';
 import {
   ApiError,
@@ -29,6 +29,7 @@ import type {
 } from '../types';
 
 const INVITE_LABEL_MAX = 80;
+const LIST_POLL_INTERVAL_MS = 5000;
 
 const INVITE_STATUS_LABELS: Record<DriverInviteStatus, string> = {
   pending: 'Pendente',
@@ -99,6 +100,13 @@ function copyNoticeFor(name: string, copied: boolean): string {
   return copied ? `${capitalized} copiado.` : `Não foi possível copiar o ${name}.`;
 }
 
+function noticeForConsumedInvite(status: DriverInviteStatus): string {
+  if (status === 'used') return 'Aparelho vinculado. O convite foi usado.';
+  if (status === 'canceled') return 'O convite foi cancelado.';
+  if (status === 'expired') return 'O convite expirou.';
+  return 'O convite não está mais pendente.';
+}
+
 export default function DriversPage() {
   const [label, setLabel] = useState('');
   const [creating, setCreating] = useState(false);
@@ -114,6 +122,7 @@ export default function DriversPage() {
   const [devicesLoading, setDevicesLoading] = useState(true);
   const [devicesError, setDevicesError] = useState<string | null>(null);
 
+  const [invitesExpanded, setInvitesExpanded] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [confirmRevokeId, setConfirmRevokeId] = useState<string | null>(null);
   const [createNotice, setCreateNotice] = useState<string | null>(null);
@@ -122,6 +131,27 @@ export default function DriversPage() {
   const [inviteActionError, setInviteActionError] = useState<string | null>(null);
   const [deviceNotice, setDeviceNotice] = useState<string | null>(null);
   const [deviceActionError, setDeviceActionError] = useState<string | null>(null);
+  const createdRef = useRef<CreateDriverInviteResponse | null>(null);
+  createdRef.current = created;
+
+  const clearCreatedInvite = useCallback((status: DriverInviteStatus) => {
+    createdRef.current = null;
+    setCreated(null);
+    setCopyNotice(null);
+    setCreateError(null);
+    setCreateNotice(noticeForConsumedInvite(status));
+  }, []);
+
+  const syncCreatedInvite = useCallback((nextInvites: DriverInvite[]) => {
+    const current = createdRef.current;
+    if (!current) return;
+
+    const listed = nextInvites.find((invite) => invite.id === current.invite.id);
+    if (!listed) return;
+
+    const status = getDriverInviteStatus(listed);
+    if (status !== 'pending') clearCreatedInvite(status);
+  }, [clearCreatedInvite]);
 
   const loadLists = useCallback(async (options?: { silent?: boolean }) => {
     const silent = options?.silent === true;
@@ -138,24 +168,26 @@ export default function DriversPage() {
     ]);
 
     if (inviteResult.status === 'fulfilled') {
-      setInvites(inviteResult.value.map((invite) => toPublicDriverInvite(invite)));
+      const publicInvites = inviteResult.value.map((invite) => toPublicDriverInvite(invite));
+      setInvites(publicInvites);
       setInvitesError(null);
-    } else {
-      if (!silent) setInvites(null);
+      syncCreatedInvite(publicInvites);
+    } else if (!silent) {
+      setInvites(null);
       setInvitesError(messageFor(inviteResult.reason, 'Não foi possível carregar os convites.'));
     }
 
     if (deviceResult.status === 'fulfilled') {
       setDevices(deviceResult.value.map((device) => toPublicDriverDevice(device)));
       setDevicesError(null);
-    } else {
-      if (!silent) setDevices(null);
+    } else if (!silent) {
+      setDevices(null);
       setDevicesError(messageFor(deviceResult.reason, 'Não foi possível carregar os aparelhos.'));
     }
 
     setInvitesLoading(false);
     setDevicesLoading(false);
-  }, []);
+  }, [syncCreatedInvite]);
 
   useEffect(() => {
     void loadLists();
@@ -175,6 +207,24 @@ export default function DriversPage() {
     return () => {
       unsubChanged();
       unsubConnect();
+    };
+  }, [loadLists]);
+
+  useEffect(() => {
+    const intervalId = window.setInterval(() => {
+      void loadLists({ silent: true });
+    }, LIST_POLL_INTERVAL_MS);
+
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void loadLists({ silent: true });
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', onVisible);
     };
   }, [loadLists]);
 
@@ -218,13 +268,14 @@ export default function DriversPage() {
     setCreating(true);
     setCreateError(null);
     setCreateNotice(null);
+    createdRef.current = null;
     setCreated(null);
     setCopyNotice(null);
 
     try {
       const result = await createDriverInvite(normalizedLabel || undefined);
       // Shown once in this view. Do not log or store the code outside this state.
-      setCreated({
+      const nextCreated = {
         invite: {
           id: result.invite.id,
           label: result.invite.label,
@@ -235,7 +286,9 @@ export default function DriversPage() {
         code: result.code,
         deepLink: result.deepLink,
         webLink: result.webLink,
-      });
+      };
+      createdRef.current = nextCreated;
+      setCreated(nextCreated);
       setLabel('');
       setCreateNotice('Convite criado. Envie o código, o QR code ou o link ao motorista agora.');
       await loadLists({ silent: true });
@@ -269,6 +322,9 @@ export default function DriversPage() {
         ) ?? current,
       );
       setInviteNotice('Convite cancelado.');
+      if (createdRef.current?.invite.id === invite.id) {
+        clearCreatedInvite('canceled');
+      }
     } catch (error) {
       setInviteActionError(messageFor(error, 'Não foi possível cancelar o convite.', NOT_FOUND_REFRESHED_MESSAGE));
       if (isNotFound(error)) await loadLists({ silent: true });
@@ -300,6 +356,9 @@ export default function DriversPage() {
       setConfirmRevokeId(null);
     }
   }
+
+  const invitesLoaded = invites !== null && !invitesError;
+  const activeDevices = devices?.filter((device) => device.revokedAt == null) ?? null;
 
   return (
     <section className="page drivers-page">
@@ -415,74 +474,96 @@ export default function DriversPage() {
 
       <section className="record-section drivers-section" aria-labelledby="driver-invites-title">
         <div className="drivers-section-header">
-          <h2 id="driver-invites-title">Convites</h2>
-          <button
-            type="button"
-            className="secondary-button"
-            onClick={() => void loadLists()}
-            disabled={invitesLoading}
-          >
-            Atualizar convites
-          </button>
+          <div className="drivers-section-heading">
+            <h2 id="driver-invites-title">Convites</h2>
+            {invitesLoaded && invites && (
+              <span className="drivers-invite-count">
+                {invites.length} {invites.length === 1 ? 'convite' : 'convites'}
+              </span>
+            )}
+          </div>
+          <div className="drivers-section-actions">
+            <button
+              type="button"
+              className="secondary-button"
+              aria-expanded={invitesExpanded}
+              aria-controls="driver-invites-list"
+              onClick={() => setInvitesExpanded((current) => !current)}
+            >
+              {invitesExpanded ? 'Ocultar convites' : 'Mostrar convites'}
+            </button>
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={() => void loadLists()}
+              disabled={invitesLoading}
+            >
+              Atualizar convites
+            </button>
+          </div>
         </div>
 
-        {inviteActionError && <StateMessage message={inviteActionError} tone="error" />}
-        {inviteNotice && <p className="form-success" role="status">{inviteNotice}</p>}
+        {invitesExpanded && (
+          <div id="driver-invites-list">
+            {inviteActionError && <StateMessage message={inviteActionError} tone="error" />}
+            {inviteNotice && <p className="form-success" role="status">{inviteNotice}</p>}
 
-        {invitesLoading && <StateMessage message="Carregando convites..." />}
+            {invitesLoading && <StateMessage message="Carregando convites..." />}
 
-        {!invitesLoading && invitesError && (
-          <StateMessage
-            message={invitesError}
-            tone="error"
-            action={{ label: 'Tentar novamente', onClick: () => void loadLists() }}
-          />
-        )}
+            {!invitesLoading && invitesError && (
+              <StateMessage
+                message={invitesError}
+                tone="error"
+                action={{ label: 'Tentar novamente', onClick: () => void loadLists() }}
+              />
+            )}
 
-        {!invitesLoading && !invitesError && invites?.length === 0 && (
-          <StateMessage message="Nenhum convite gerado ainda." />
-        )}
+            {!invitesLoading && !invitesError && invites?.length === 0 && (
+              <StateMessage message="Nenhum convite gerado ainda." />
+            )}
 
-        {!invitesLoading && !invitesError && invites && invites.length > 0 && (
-          <ul className="drivers-list" aria-busy={busyAction !== null}>
-            {invites.map((invite) => {
-              const status = getDriverInviteStatus(invite);
-              const name = displayLabel(invite.label, 'Convite sem rótulo');
-              return (
-                <li key={invite.id} className="drivers-list-item">
-                  <div className="drivers-list-main">
-                    <strong>{name}</strong>
-                    <span className={`drivers-status drivers-status-${status}`}>
-                      {INVITE_STATUS_LABELS[status]}
-                    </span>
-                  </div>
-                  <dl className="drivers-meta">
-                    <dt>ID</dt>
-                    <dd className="driver-id-value">{invite.id}</dd>
-                    <dt>Expira em</dt>
-                    <dd>{formatDateTime(invite.expiresAt)}</dd>
-                    <dt>Usado em</dt>
-                    <dd>{formatDateTime(invite.usedAt)}</dd>
-                    <dt>Cancelado em</dt>
-                    <dd>{formatDateTime(invite.canceledAt)}</dd>
-                    <dt>Criado em</dt>
-                    <dd>{formatDateTime(invite.createdAt)}</dd>
-                  </dl>
-                  {status === 'pending' && (
-                    <button
-                      type="button"
-                      className="secondary-button"
-                      aria-label={`Cancelar convite ${name}`}
-                      onClick={() => void handleCancelInvite(invite)}
-                      disabled={busyAction !== null}
-                    >
-                      Cancelar convite
-                    </button>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
+            {!invitesLoading && !invitesError && invites && invites.length > 0 && (
+              <ul className="drivers-list" aria-busy={busyAction !== null}>
+                {invites.map((invite) => {
+                  const status = getDriverInviteStatus(invite);
+                  const name = displayLabel(invite.label, 'Convite sem rótulo');
+                  return (
+                    <li key={invite.id} className="drivers-list-item">
+                      <div className="drivers-list-main">
+                        <strong>{name}</strong>
+                        <span className={`drivers-status drivers-status-${status}`}>
+                          {INVITE_STATUS_LABELS[status]}
+                        </span>
+                      </div>
+                      <dl className="drivers-meta">
+                        <dt>ID</dt>
+                        <dd className="driver-id-value">{invite.id}</dd>
+                        <dt>Expira em</dt>
+                        <dd>{formatDateTime(invite.expiresAt)}</dd>
+                        <dt>Usado em</dt>
+                        <dd>{formatDateTime(invite.usedAt)}</dd>
+                        <dt>Cancelado em</dt>
+                        <dd>{formatDateTime(invite.canceledAt)}</dd>
+                        <dt>Criado em</dt>
+                        <dd>{formatDateTime(invite.createdAt)}</dd>
+                      </dl>
+                      {status === 'pending' && (
+                        <button
+                          type="button"
+                          className="secondary-button"
+                          aria-label={`Cancelar convite ${name}`}
+                          onClick={() => void handleCancelInvite(invite)}
+                          disabled={busyAction !== null}
+                        >
+                          Cancelar convite
+                        </button>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
         )}
       </section>
 
@@ -512,13 +593,13 @@ export default function DriversPage() {
           />
         )}
 
-        {!devicesLoading && !devicesError && devices?.length === 0 && (
+        {!devicesLoading && !devicesError && activeDevices?.length === 0 && (
           <StateMessage message="Nenhum aparelho vinculado ainda." />
         )}
 
-        {!devicesLoading && !devicesError && devices && devices.length > 0 && (
+        {!devicesLoading && !devicesError && activeDevices && activeDevices.length > 0 && (
           <ul className="drivers-list" aria-busy={busyAction !== null}>
-            {devices.map((device) => {
+            {activeDevices.map((device) => {
               const name = displayLabel(device.label, 'Aparelho sem rótulo');
               const confirming = confirmRevokeId === device.id;
               return (
@@ -526,21 +607,16 @@ export default function DriversPage() {
                   <div className="drivers-list-main">
                     <strong>{name}</strong>
                     <span className="drivers-device-platform">{formatDevicePlatform(device.platform)}</span>
-                    {device.revokedAt && (
-                      <span className="drivers-status drivers-status-revoked">Revogado</span>
-                    )}
                   </div>
                   <dl className="drivers-meta">
                     <dt>ID do aparelho</dt>
                     <dd className="driver-id-value">{device.deviceId || '—'}</dd>
                     <dt>Último acesso</dt>
                     <dd>{formatDateTime(device.lastSeenAt)}</dd>
-                    <dt>Revogado em</dt>
-                    <dd>{formatDateTime(device.revokedAt)}</dd>
                     <dt>Vinculado em</dt>
                     <dd>{formatDateTime(device.createdAt)}</dd>
                   </dl>
-                  {device.revokedAt ? null : confirming ? (
+                  {confirming ? (
                     <div
                       className="delete-confirmation"
                       role="dialog"
