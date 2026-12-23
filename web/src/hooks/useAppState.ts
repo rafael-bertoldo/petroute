@@ -33,6 +33,13 @@ type UseAppStateOptions = {
    * without losing the shared state.
    */
   enabled?: boolean;
+  /**
+   * When true, keep the reception socket connected even if records polling
+   * is off. Defaults to `enabled` so Dashboard and similar screens still
+   * disconnect. Motoristas uses this to receive driver.device.changed
+   * without becoming an operational polling route.
+   */
+  realtimeEnabled?: boolean;
 };
 
 /**
@@ -41,7 +48,10 @@ type UseAppStateOptions = {
  * successful data during transient failures. Real-time WS events are the
  * primary update mechanism and trigger an immediate refetch.
  */
-export function useAppState({ enabled = true }: UseAppStateOptions = {}): UseAppStateResult {
+export function useAppState({
+  enabled = true,
+  realtimeEnabled = enabled,
+}: UseAppStateOptions = {}): UseAppStateResult {
   const [state, setState] = useState<AppState | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -86,17 +96,38 @@ export function useAppState({ enabled = true }: UseAppStateOptions = {}): UseApp
   }, []);
 
   useEffect(() => {
-    if (!enabled) {
-      activeControllerRef.current?.abort();
-      activeControllerRef.current = null;
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!realtimeEnabled) {
       disconnectRealtime();
       setRealtimeStatus('disconnected');
       return;
     }
 
-    mountedRef.current = true;
-    void load();
     connectRealtime();
+    const unsubStatus = subscribeRealtimeStatus((next) => {
+      if (mountedRef.current) setRealtimeStatus(next);
+    });
+
+    return () => {
+      unsubStatus();
+      disconnectRealtime();
+    };
+  }, [realtimeEnabled]);
+
+  useEffect(() => {
+    if (!enabled) {
+      activeControllerRef.current?.abort();
+      activeControllerRef.current = null;
+      return;
+    }
+
+    void load();
 
     const onRealtimeEvent = (envelope: { eventId?: string }) => {
       if (isDuplicateEvent(envelope.eventId)) return;
@@ -111,9 +142,6 @@ export function useAppState({ enabled = true }: UseAppStateOptions = {}): UseApp
     // Additive mutation event (newer backends). Older backends simply never emit it.
     const unsubChanged = subscribeRealtime('records.changed', onRealtimeEvent);
     const unsubConnect = subscribeRealtimeConnect(onReconnect);
-    const unsubStatus = subscribeRealtimeStatus((next) => {
-      if (mountedRef.current) setRealtimeStatus(next);
-    });
 
     const intervalId = window.setInterval(() => {
       // Let a slow response finish instead of aborting it on every tick.
@@ -123,7 +151,6 @@ export function useAppState({ enabled = true }: UseAppStateOptions = {}): UseApp
     }, POLL_INTERVAL_MS);
 
     return () => {
-      mountedRef.current = false;
       requestSequenceRef.current += 1;
       activeControllerRef.current?.abort();
       activeControllerRef.current = null;
@@ -132,8 +159,6 @@ export function useAppState({ enabled = true }: UseAppStateOptions = {}): UseApp
       unsubReady();
       unsubChanged();
       unsubConnect();
-      unsubStatus();
-      disconnectRealtime();
     };
   }, [enabled, load]);
 

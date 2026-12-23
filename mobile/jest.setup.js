@@ -1,5 +1,26 @@
 /* eslint-env jest */
 
+const SecureStore = require('expo-secure-store');
+
+/**
+ * In-memory SecureStore so device token tests survive a remount the way a
+ * cold start survives a process restart. jest-expo's native mock does not
+ * persist values.
+ */
+const secureMemory = new Map();
+
+jest.spyOn(SecureStore, 'getItemAsync').mockImplementation(async (key) => {
+  return secureMemory.has(key) ? secureMemory.get(key) : null;
+});
+
+jest.spyOn(SecureStore, 'setItemAsync').mockImplementation(async (key, value) => {
+  secureMemory.set(key, value);
+});
+
+jest.spyOn(SecureStore, 'deleteItemAsync').mockImplementation(async (key) => {
+  secureMemory.delete(key);
+});
+
 /**
  * Global NetInfo mock for the Jest environment.
  *
@@ -56,6 +77,16 @@ jest.mock('@react-native-community/netinfo', () => ({
   ...mockNetInfo,
 }));
 
-beforeEach(() => {
+jest.mock('expo-camera', () => require('./jest.expoCamera'));
+
+beforeEach(async () => {
   mockNetInfo.__reset();
+  require('./jest.expoCamera').resetExpoCameraMock();
+  secureMemory.clear();
+  const { clearDeviceToken } = require('./src/auth/deviceToken');
+  const { setUnauthorizedHandler } = require('./src/auth/unauthorized');
+  const { resetReconnectHalt } = require('./src/realtime/socket');
+  setUnauthorizedHandler(null);
+  resetReconnectHalt();
+  await clearDeviceToken();
 });

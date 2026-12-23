@@ -7,6 +7,23 @@ export type AuthUser = {
   shopId: string;
 };
 
+export type UserActor = {
+  type: 'user';
+  id: string;
+  shopId: string;
+  role: UserRole;
+};
+
+export type DriverActor = {
+  type: 'driver';
+  id: string;
+  shopId: string;
+  deviceId: string | null;
+  platform: 'android' | 'ios';
+};
+
+export type Actor = UserActor | DriverActor;
+
 export type AuthTokenPayload = {
   sub: string;
   shopId: string;

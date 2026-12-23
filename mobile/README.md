@@ -90,6 +90,7 @@ file routes, so the path shape is:
 | `petroute://`                    | `/` (`app/index.tsx`)        |
 | `petroute://record/<id>`         | `/record/:id` (`app/record/[id].tsx`) |
 | `petroute://settings`            | `/settings` (`app/settings.tsx`) |
+| `petroute://invite?code=`        | `/invite` (`app/invite.tsx`); the code is handed to binding |
 | `petroute://<qualquer-outra>`    | `+not-found`                 |
 
 `<id>` is passed through as the route param and rendered on the detail
@@ -97,6 +98,11 @@ placeholder. Notification handling and push-token registration are out of
 scope for this card. Deep links were validated through the route configuration
 and Router tests; no physical device/emulator was available to tap the links in
 A3.
+
+The web invite path `/motorista?invite=` is also accepted when the URL is
+opened or pasted. Compatibility during the authentication cutover, including
+the native-build requirement, is documented in
+[docs/auth-mobile-compat.md](../docs/auth-mobile-compat.md).
 
 ## API base URL
 

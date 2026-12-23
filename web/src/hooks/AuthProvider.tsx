@@ -4,7 +4,6 @@ import {
   useContext,
   useEffect,
   useMemo,
-  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -17,7 +16,7 @@ import {
   refreshSession,
   setAccessToken,
 } from '../authSession';
-import { setRealtimeAuthTokenGetter } from '../realtime';
+import { disconnectRealtime, setRealtimeAuthTokenGetter, syncRealtimeAuth } from '../realtime';
 import type { AuthUser } from '../types';
 
 type AuthStatus = 'loading' | 'authenticated' | 'anonymous';
@@ -31,10 +30,21 @@ type AuthContextValue = {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+let sessionBootstrap: ReturnType<typeof refreshSession> | null = null;
+
+function loadSession(): ReturnType<typeof refreshSession> {
+  if (!sessionBootstrap) {
+    const pending = refreshSession().finally(() => {
+      if (sessionBootstrap === pending) sessionBootstrap = null;
+    });
+    sessionBootstrap = pending;
+  }
+  return sessionBootstrap;
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AuthStatus>('loading');
   const [user, setUser] = useState<AuthUser | null>(null);
-  const bootstrappedRef = useRef(false);
 
   useEffect(() => {
     setRealtimeAuthTokenGetter(getAccessToken);
@@ -45,17 +55,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const markAnonymous = useCallback(() => {
     clearAccessToken();
+    disconnectRealtime();
     setUser(null);
     setStatus('anonymous');
   }, []);
 
   useEffect(() => {
-    if (bootstrappedRef.current) return;
-    bootstrappedRef.current = true;
-
     let cancelled = false;
     (async () => {
-      const refreshed = await refreshSession();
+      const refreshed = await loadSession();
       if (cancelled) return;
       if (refreshed) {
         setUser(refreshed.user);
@@ -83,6 +91,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAccessToken(result.accessToken);
     setUser(result.user);
     setStatus('authenticated');
+    syncRealtimeAuth();
   }, []);
 
   const logout = useCallback(async () => {

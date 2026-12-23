@@ -125,11 +125,79 @@ Data is persisted in PostgreSQL configured through `DATABASE_URL`, using Prisma 
 - Refresh token: opaque random token, **only SHA-256 hash** persisted in Postgres (`refresh_sessions`) as source of truth. Rotation on refresh (previous session marked rotated/revoked and linked via `replacedByTokenId`); reuse of rotated/revoked/expired token fails with `401 UNAUTHORIZED`. Revoked on logout. TTL configurable via `JWT_REFRESH_TTL_DAYS` (default `7`).
 - Refresh cookie: `petroute_refresh`, `HttpOnly`, `SameSite=Lax`, `Path=/api/auth`, `Secure` only when `NODE_ENV=production`, not accessible to JS. CORS keeps allowlist and enables `credentials: true`.
 - Login rate limit: `5` failed attempts per `IP+email` in a `15 min` window (in-memory, Nest service). Generic invalid-credentials response does not reveal whether email exists.
-- Feature flag `AUTH_ENFORCE` (default `false`):
-  - `false`: existing business routes (`/api/records*`, `/api/state`, `/api/push/*`) keep current behavior (no auth required) for backward compatibility.
-  - `true`: those business routes require a valid bearer JWT (`401 UNAUTHORIZED` when missing/invalid). `/api/health` remains public. `/api/auth/me` always requires JWT regardless of flag.
-  - AUTH-03/AUTH-04 will extend enforcement to device-token auth for driver/mobile and finalize role matrix; do not assume driver token support in AUTH-02.
+- Feature flag `AUTH_ENFORCE` (default `false`) — enforced by AUTH-04:
+  - `false`: `/api/records*`, `/api/state`, and `/api/push/*` stay unauthenticated. Services still resolve the default shop internally, so the current web app and the previous driver app keep working. `/api/health` stays public.
+  - `true`: every business route accepts one bearer credential and ignores `shopId` from body, query, or path. `/api/health` stays public. `/api/auth/me` still always requires the web JWT, regardless of the flag. Socket.IO handshake and rooms follow AUTH-05.
+  - Web JWT (`Authorization: Bearer <accessToken>`): actor `{ type: 'user', id, shopId, role: 'admin'|'reception' }` from the AUTH-02 auth service. An invalid or expired JWT is `401` `{ "error": { "code": "UNAUTHORIZED", "message": "Não autenticado." } }` and is not tried again as a device token.
+  - Otherwise the bearer is the AUTH-03 driver device token: actor `{ type: 'driver', id: device.id, shopId, deviceId, platform }`. Missing, unknown, or revoked token on a business route is the same `401 UNAUTHORIZED`. The token is not logged. `GET /api/auth/driver/me` keeps its own `DEVICE_UNAUTHORIZED` check.
+  - Role matrix when `AUTH_ENFORCE=true`:
+    - Admin and reception may call `GET /api/records`, `POST /api/records`, `PATCH /api/records/:id/details`, `PATCH /api/records/:id`, `DELETE /api/records/:id`, `POST /api/records/:id/notify-return-ready`, `PATCH /api/state`, and the AUTH-03 invite/device management routes (`/api/driver-invites*`, `/api/driver-devices*`).
+    - Driver may call `GET /api/records`, `PATCH /api/records/:id` (pickup/return status only), `PATCH /api/state`, `POST /api/push/register`, and `DELETE /api/push/register` for that same device. Create, details edit, delete, notify-return-ready, invite create/list/cancel, and device list/revoke return `403` `{ "error": { "code": "FORBIDDEN", "message": "Acesso não permitido." } }`.
+    - A reception/admin JWT on push register or unregister returns `403`. Push register `deviceId` must equal the authenticated driver device; a different `deviceId` is `403`. The push row shop comes from that device, never from the body.
+  - Records and push reads/writes use the actor `shopId` (`where: { shopId, ... }`). Create does not accept a client `shopId`. `GET /api/records` keeps the same payload and does not add a today-only filter; the list is only scoped to the actor shop. A record, invite, or device id that exists only in another shop is `404` with that resource's existing not-found code, not `403`. Listing never returns another shop's rows.
+  - When the flag is off, invite and device management routes stay as AUTH-03 (web JWT + role `admin` or `reception`). When the flag is on, a driver device token on those routes is `403` instead of being treated as an anonymous request.
 - Errors remain `{ error: { code, message, fields? } }`. No passwords/tokens/cookies/secrets are logged.
+
+### AUTH-03 driver invite and device session — implemented
+- Web routes below require the AUTH-02 bearer JWT and role `admin` or `reception`. Missing/invalid JWT: `401` `{ "error": { "code": "UNAUTHORIZED", "message": "Não autenticado." } }`. Other role: `403` `{ "error": { "code": "FORBIDDEN", "message": "Acesso não permitido." } }`. Reads and writes are limited to the JWT `shopId`.
+- The invite code and the device token are opaque random values returned once. Postgres stores only the SHA-256 hex digest (`invites.codeHash`, `driver_devices.tokenHash`). Responses never include `codeHash` or `tokenHash`. Invite codes and device tokens are not logged.
+- Invite TTL is `DRIVER_INVITE_TTL_HOURS` (positive integer hours; default `24`).
+- `deepLink` is `petroute://invite?code=<urlencoded code>`. `webLink` is `${WEB_PUBLIC_URL}/motorista?invite=<urlencoded code>` with a trailing slash stripped from the base. If `WEB_PUBLIC_URL` is empty, `webLink` is the path only.
+- Invite status is derived, not stored: `used` when `usedAt` is set, otherwise `canceled` when `canceledAt` is set, otherwise `expired` when `expiresAt` is in the past, otherwise `pending`.
+- These routes keep the AUTH-03 payloads. AUTH-04 does not change them. When `AUTH_ENFORCE=true`, a driver device token on invite or device management routes receives `403` as described in the flag section. Push registration auth is also AUTH-04. Socket.IO auth is AUTH-05.
+- Endpoints:
+  - `POST /api/driver-invites` body `{ "label"?: string | null }` (optional; trimmed; max 80 characters; blank becomes `null`). Unknown fields or an invalid label: `400` `BAD_REQUEST`.
+    - `201`: `{ "invite": { "id": string, "label": string | null, "expiresAt": string, "status": "pending", "createdAt": string }, "code": string, "deepLink": string, "webLink": string }`
+    - `code` is returned only here.
+  - `GET /api/driver-invites`
+    - `200`: `{ "invites": [ { "id": string, "label": string | null, "status": "pending"|"used"|"expired"|"canceled", "expiresAt": string, "usedAt": string | null, "canceledAt": string | null, "createdAt": string } ] }` newest first. No `code` and no `codeHash`.
+  - `POST /api/driver-invites/:id/cancel`
+    - `200`: `{ "invite": { "id": string, "status": "pending"|"used"|"expired"|"canceled", "canceledAt": string | null } }`
+    - A pending invite is canceled. Used, expired, or already canceled returns the current status and does not write again.
+    - `404`: `{ "error": { "code": "NOT_FOUND", "message": "Convite não encontrado." } }` when the id is missing or belongs to another shop.
+  - `POST /api/auth/driver/claim` is public. Body `{ "code": string, "platform": "android"|"ios", "deviceId": string, "deviceLabel"?: string | null }`. `deviceId` is required, trimmed, and at most 200 characters. `deviceLabel` is optional, trimmed, at most 120 characters; blank becomes `null`. The stored device label is `deviceLabel` when provided, otherwise the invite label.
+    - `200`: `{ "token": string, "device": { "id": string, "shopId": string, "label": string | null, "platform": "android"|"ios", "deviceId": string, "createdAt": string } }`
+    - Invalid body: `400` `BAD_REQUEST`.
+    - Unknown, expired, used, canceled, or the loser of a concurrent claim: `401` `{ "error": { "code": "DRIVER_INVITE_INVALID", "message": "Convite inválido ou expirado." } }`. The body does not say which case failed.
+    - The claim runs in a transaction. Consumption is `updateMany` where `usedAt` is null, `canceledAt` is null, and `expiresAt` is still in the future. `count !== 1` creates no device and returns the same `401`.
+  - `GET /api/auth/driver/me` header `Authorization: Bearer <device token>` (this is the device token, not the web JWT).
+    - `200`: `{ "device": { "id": string, "shopId": string, "label": string | null, "platform": "android"|"ios", "deviceId": string | null, "lastSeenAt": string | null, "revokedAt": null } }`
+    - A successful check sets `lastSeenAt`. Missing, malformed, unknown, or revoked token, including a revoke that wins the `lastSeenAt` update: `401` `{ "error": { "code": "DEVICE_UNAUTHORIZED", "message": "Aparelho não autorizado." } }`.
+  - `GET /api/driver-devices`
+    - `200`: `{ "devices": [ { "id": string, "label": string | null, "platform": "android"|"ios", "deviceId": string | null, "lastSeenAt": string | null, "revokedAt": string | null, "createdAt": string } ] }` newest first. No token material.
+  - `POST /api/driver-devices/:id/revoke`
+    - `200`: `{ "device": { "id": string, "label": string | null, "platform": "android"|"ios", "deviceId": string | null, "lastSeenAt": string | null, "revokedAt": string | null, "createdAt": string } }`
+    - The first revoke sets `revokedAt` and deletes `push_devices` rows with the same `shopId` and `deviceId`. No push delete when `deviceId` is null. An already revoked device returns the current row and does not delete push rows again.
+    - `404`: `{ "error": { "code": "NOT_FOUND", "message": "Aparelho não encontrado." } }` when the id is missing or belongs to another shop.
+
+### AUTH-09 staging findings — bind QR, reception live update, revoke without restart
+
+These rules close the three staging findings from AUTH-09. REST payloads of AUTH-03 stay unchanged. Realtime remains additive. `AUTH_ENFORCE` stays `false` until the production cutover.
+
+#### Driver bind QR
+- The driver bind screen shows an in-app QR reader. Reception already encodes `deepLink` (`petroute://invite?code=<urlencoded code>`) in the invite QR. The reader must accept that value, the `webLink`, and a raw invite code, using the same normalization already used for paste and deep link.
+- Paste and deep link remain available on the same screen. Camera permission denied or unavailable must not block paste.
+- Use Expo SDK 58 `expo-camera` `CameraView` with `barcodeScannerSettings.barcodeTypes = ["qr"]` and `onBarcodeScanned`. Do not rely on `launchScanner()` as the only path.
+- Adding the camera module requires a new native build. Paste fallback stays in that build.
+- The invite code and device token are never logged.
+
+#### Reception live update after claim or revoke
+- After a successful `POST /api/auth/driver/claim`, the server emits `driver.device.changed` to reception of that shop.
+- After the first successful `POST /api/driver-devices/:id/revoke`, the server emits the same event to reception of that shop. An already revoked device does not emit again.
+- Envelope is the standard realtime envelope. Payload: `{ "reason": "claimed" | "revoked", "deviceId": string }`. `deviceId` is the `driver_devices.id`. No invite code, device token, token hash, or other secret.
+- With `AUTH_ENFORCE=false`, emit to `role:reception`. With `AUTH_ENFORCE=true`, emit only to `shop:<shopId>:reception`. Missing shop id skips the emit.
+- Reception **Motoristas** subscribes while the page is mounted, dedupes by `eventId`, and silently refetches `GET /api/driver-invites` and `GET /api/driver-devices`. REST remains the source of truth. Unknown events are ignored. If the socket is down, a manual refresh still works.
+
+#### Revoke takes effect while the driver app stays open
+- `GET /api/auth/driver/me` already rejects a revoked token with `401 DEVICE_UNAUTHORIZED` whether `AUTH_ENFORCE` is on or off. The driver app must use that check while the session is `ready`, without requiring the user to close the app:
+  - when the app returns to the foreground;
+  - on a 15-second interval while the app is active;
+  - after a realtime reconnect.
+- A `DEVICE_UNAUTHORIZED` result clears the stored token and returns to **Vincular aparelho** with the existing revoked message. A network failure must not unbind the device.
+- When the handshake can identify a driver device, the server stores that `driver_devices.id` on `socket.data` and does not log the token. On the first revoke, every identified socket of that device receives `realtime.error` `{ code: "UNAUTHORIZED", message: "Não autorizado para conectar no realtime." }` and is disconnected.
+- `AUTH_ENFORCE=true`: driver handshake already requires a valid non-revoked device token; store the device id on success.
+- `AUTH_ENFORCE=false`: accept/reject rules stay the same. `deviceToken` is still not required and an invalid `deviceToken` still does not reject the legacy handshake. If a presented `deviceToken` matches a non-revoked device, store that device id so revoke can disconnect the socket. If it is absent or invalid, the socket stays unidentified and the mobile `/me` revalidation is the path that returns the driver to bind.
+- With the flag off, business REST may still succeed without a device token. The new driver app still leaves the operational screens when `/me` reports the revoke.
 
 ## Endpoints
 
@@ -288,14 +356,17 @@ Global button: text `Retornando a loja`, `aria-pressed={returningToStore}`, and 
 Contrato detalhado: [`docs/realtime-contract.md`](/home/bertoldo/projects/personal/petroute/docs/realtime-contract.md).
 
 - Transporte: Socket.IO no mesmo servidor/porta da API Nest (`/socket.io`), namespace `/`.
-- Auth de conexão (sem login): handshake `auth/query` `{ client: 'driver' | 'reception', token? }`. Se `REALTIME_CLIENT_TOKEN` estiver definido, `token` é obrigatório.
-- Rooms: `role:driver`, `role:reception`.
+- Auth de conexão: handshake `auth/query` `{ client: 'driver' | 'reception', token?, deviceToken? }`.
+  - `AUTH_ENFORCE=false` (padrão): `client` deve ser `driver` ou `reception`. Se `REALTIME_CLIENT_TOKEN` não estiver definido, a conexão é aceita com aviso. Se estiver definido, `token` deve coincidir com o segredo compartilhado; `client=reception` também é aceito quando `token` é um JWT de acesso AUTH-02 válido com role `admin` ou `reception`. Um JWT inválido que não coincide com o segredo compartilhado é rejeitado. Handshake de motorista continua usando `token` como o segredo compartilhado quando o env está definido; `deviceToken` sozinho não basta. JWT não é exigido. Rooms: `role:driver`, `role:reception` (sem rooms de loja). AUTH-09: `deviceToken` continua sem decidir aceite ou recusa; se estiver presente e corresponder a um aparelho não revogado, o servidor guarda `driver_devices.id` em `socket.data` para desconectar esse socket na revogação. `deviceToken` ausente ou inválido não rejeita o handshake legado.
+  - `AUTH_ENFORCE=true`: `client` inválido emite `realtime.error` `{ code: 'UNAUTHORIZED', message: 'Cliente realtime inválido.' }` e desconecta. `client=reception` exige o JWT de acesso AUTH-02 (`admin` ou `reception`) em `token`; JWT ausente, inválido ou expirado, e device token apresentado como `token`, rejeitam com `{ code: 'UNAUTHORIZED', message: 'Não autorizado para conectar no realtime.' }` e não caem para device token. `client=driver` usa `deviceToken` não vazio se presente, senão `token`; o valor deve corresponder a um `driver_devices` não revogado pelo mesmo SHA-256 do `AuthEnforceGuard`. Token ausente, desconhecido ou revogado, e JWT (três partes separadas por ponto) usado como credencial de motorista, rejeitam com a mesma mensagem. `REALTIME_CLIENT_TOKEN` é ignorado. Rooms: `shop:<shopId>:driver` ou `shop:<shopId>:reception`. `realtime.connected.rooms` contém só essa room. O token não é logado.
+- Rooms com flag desligada: `role:driver`, `role:reception`. Com flag ligada, eventos de domínio saem só para `shop:<shopId>:<role>` da mutação; shop id ausente não faz broadcast.
 - Envelope padrão (server -> client): `{ event, eventId, occurredAt, version, payload }` (`eventId` UUID para dedupe; `version: 1`).
 - Semântica: entrega at-least-once possível; cliente deve deduplicar por `eventId`; ordem entre tipos não garantida; REST (`GET /api/records`) permanece fonte da verdade/fallback.
-- Eventos MVP: `pet.created` (após `POST /api/records`, para `role:driver` e `role:reception`) e `pet.return.ready` (após `POST /api/records/:id/notify-return-ready`, para `role:driver` e `role:reception`, sem alterar status). Endpoint notify-return-ready: `200 { "ok": true, "eventId": "..." }`; `404/422` envelope padrão.
-- Evento aditivo de sync: `records.changed` (para `role:driver` e `role:reception`) emitido em mutações que podem alterar o estado de `GET /api/records` (`create/updateDetails/updateStatus/delete/setState`), payload `{ reason: 'created'|'updated'|'status'|'deleted'|'state'|'notify', recordId?: string }`; clientes devem deduplicar por `eventId` e refazer `GET /api/records`.
+- Eventos MVP: `pet.created` (após `POST /api/records`, para driver e reception da loja da mutação) e `pet.return.ready` (após `POST /api/records/:id/notify-return-ready`, para driver e reception da loja da mutação, sem alterar status). Endpoint notify-return-ready: `200 { "ok": true, "eventId": "..." }`; `404/422` envelope padrão.
+- Evento aditivo de sync: `records.changed` (para driver e reception da loja da mutação) emitido em mutações que podem alterar o estado de `GET /api/records` (`create/updateDetails/updateStatus/delete/setState`), payload `{ reason: 'created'|'updated'|'status'|'deleted'|'state'|'notify', recordId?: string }`; clientes devem deduplicar por `eventId` e refazer `GET /api/records`.
+- Evento aditivo AUTH-09: `driver.device.changed` (somente reception da loja) após claim bem-sucedido ou primeira revogação, payload `{ reason: 'claimed'|'revoked', deviceId: string }` sem código, token ou hash. A página Motoristas refaz `GET /api/driver-invites` e `GET /api/driver-devices`. Na primeira revogação, sockets identificados daquele aparelho recebem `realtime.error` `UNAUTHORIZED` e são desconectados.
 - Eventos futuros (somente contrato, sem implementação): `driver.location.updated`, `driver.tracking.started`, `driver.tracking.stopped`.
-- Push foundation (best-effort): `POST/DELETE /api/push/register` registra token Expo (`ExponentPushToken...`) para `client=driver`; envio via Expo Push API em `pet.created`/`pet.return.ready`; falha de push não quebra REST.
+- Push foundation (best-effort): `POST/DELETE /api/push/register` registra token Expo (`ExponentPushToken...`) para `client=driver`; AUTH-04 já protege essas rotas e, com a flag ligada, grava a loja do ator (o cliente não envia `shopId`). Envio via Expo Push API em `pet.created`/`pet.return.ready` usa o shop id do evento. Com `AUTH_ENFORCE=true`, um push cuja linha de `driver_devices` (`shopId` + `deviceId`) está revogada ou ausente não recebe o envio. Com a flag desligada, o envio permanece o caminho atual (loja padrão, sem join extra de device). Falha de push não quebra REST.
 
 ## Out of Scope
 Authentication/login completo, edição/exclusão por perfil, status por pet individual, GPS/location streaming em tempo real (apenas contrato reservado), push para cliente final, garantia de entrega com app fechado além do push best-effort suportado pelo SO/provedor, offline completo, filtros e paginação.

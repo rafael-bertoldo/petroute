@@ -7,6 +7,7 @@ import { AuthProvider } from './hooks/AuthProvider';
 import AgendaPage from './pages/AgendaPage';
 import DashboardPage from './pages/DashboardPage';
 import DriverPage from './pages/DriverPage';
+import DriversPage from './pages/DriversPage';
 import LoginPage from './pages/LoginPage';
 import MapPage from './pages/MapPage';
 import PetsDoDiaPage from './pages/PetsDoDiaPage';
@@ -31,6 +32,7 @@ function ProtectedApp() {
             <Route path="/pets-do-dia" element={<PetsDoDiaPage />} />
             <Route path="/agenda" element={<AgendaPage />} />
             <Route path="/motorista" element={<DriverPage />} />
+            <Route path="/motoristas" element={<DriversPage />} />
             <Route path="/mapa" element={<MapPage />} />
             <Route path="/recepcao" element={<Navigate to="/pets-do-dia" replace />} />
             <Route path="/futuro" element={<Navigate to="/mapa" replace />} />

@@ -43,5 +43,6 @@ yarn-error.*
 /ios
 /android
 
+# Firebase config is local and must not be committed.
 google-services.json
 GoogleService-Info.plist

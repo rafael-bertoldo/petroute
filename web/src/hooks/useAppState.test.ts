@@ -244,6 +244,26 @@ describe('useAppState', () => {
     expect(realtime.disconnectRealtime).toHaveBeenCalled();
   });
 
+  it('disconnects realtime and skips records polling when both flags are off', async () => {
+    getStateMock.mockResolvedValue(firstState);
+    renderHook(() => useAppState({ enabled: false }));
+    await act(async () => { await Promise.resolve(); });
+
+    expect(getStateMock).not.toHaveBeenCalled();
+    expect(realtime.connectRealtime).not.toHaveBeenCalled();
+    expect(realtime.disconnectRealtime).toHaveBeenCalled();
+  });
+
+  it('keeps realtime connected without polling records when only realtimeEnabled is on', async () => {
+    getStateMock.mockResolvedValue(firstState);
+    renderHook(() => useAppState({ enabled: false, realtimeEnabled: true }));
+    await act(async () => { await Promise.resolve(); });
+
+    expect(realtime.connectRealtime).toHaveBeenCalled();
+    expect(getStateMock).not.toHaveBeenCalled();
+    expect(realtime.subscribeRealtime).not.toHaveBeenCalled();
+  });
+
   it('exposes realtimeStatus from the realtime module', async () => {
     (realtime.getRealtimeStatus as ReturnType<typeof vi.fn>).mockReturnValue('connected');
     (realtime.subscribeRealtimeStatus as ReturnType<typeof vi.fn>).mockImplementation((cb: (s: string) => void) => {

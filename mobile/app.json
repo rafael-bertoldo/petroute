@@ -30,6 +30,14 @@
       "expo-router",
       "expo-status-bar",
       [
+        "expo-camera",
+        {
+          "cameraPermission": "O PetRoute Motorista usa a câmera para ler o QR do convite e vincular o aparelho.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
+      [
         "expo-notifications",
         {
           "color": "#ffffff"

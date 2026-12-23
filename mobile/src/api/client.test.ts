@@ -1,3 +1,5 @@
+import { getDeviceToken, saveDeviceToken } from '../auth/deviceToken';
+import { setUnauthorizedHandler } from '../auth/unauthorized';
 import { REQUEST_TIMEOUT_MS, request, type FetchLike } from './client';
 import { API_BASE_URL } from '../config/env';
 
@@ -179,5 +181,124 @@ describe('request', () => {
 
     controller.abort();
     await assertion;
+  });
+
+  it('sends the device token and clears it on a 401 for that same token', async () => {
+    await saveDeviceToken('token-a');
+    const onUnauthorized = jest.fn();
+    setUnauthorizedHandler(onUnauthorized);
+    const fetchImpl = makeFetch(
+      jsonResponse(
+        { error: { code: 'DEVICE_UNAUTHORIZED', message: 'Aparelho não autorizado.' } },
+        401,
+      ),
+    );
+
+    await expect(
+      request('/records', {
+        fetchImpl: fetchImpl as unknown as FetchLike,
+        fallbackMessage: FALLBACK,
+      }),
+    ).rejects.toMatchObject({ code: 'DEVICE_UNAUTHORIZED', status: 401 });
+
+    const [, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
+    expect(init.headers).toEqual({
+      Accept: 'application/json',
+      Authorization: 'Bearer token-a',
+    });
+    expect(onUnauthorized).toHaveBeenCalledWith('Acesso revogado. Vincule o aparelho novamente.');
+    expect(await getDeviceToken()).toBeNull();
+  });
+
+  it('does not clear a token saved while a 401 for the previous token is in flight', async () => {
+    await saveDeviceToken('token-a');
+    const onUnauthorized = jest.fn();
+    setUnauthorizedHandler(onUnauthorized);
+    const fetchImpl = jest.fn(async () => {
+      await saveDeviceToken('token-b');
+      return jsonResponse(
+        { error: { code: 'DEVICE_UNAUTHORIZED', message: 'Aparelho não autorizado.' } },
+        401,
+      );
+    });
+
+    await expect(
+      request('/records', {
+        fetchImpl: fetchImpl as unknown as FetchLike,
+        fallbackMessage: FALLBACK,
+      }),
+    ).rejects.toMatchObject({ status: 401 });
+
+    expect(onUnauthorized).not.toHaveBeenCalled();
+    expect(await getDeviceToken()).toBe('token-b');
+  });
+
+  it('does not treat a claim 401 as a revoked device', async () => {
+    await saveDeviceToken('token-a');
+    const onUnauthorized = jest.fn();
+    setUnauthorizedHandler(onUnauthorized);
+    const fetchImpl = makeFetch(
+      jsonResponse(
+        { error: { code: 'DRIVER_INVITE_INVALID', message: 'Convite inválido ou expirado.' } },
+        401,
+      ),
+    );
+
+    await expect(
+      request('/auth/driver/claim', {
+        method: 'POST',
+        body: { code: 'usado', platform: 'android', deviceId: 'device-1' },
+        handleUnauthorized: false,
+        fetchImpl: fetchImpl as unknown as FetchLike,
+        fallbackMessage: 'Convite inválido ou expirado.',
+      }),
+    ).rejects.toMatchObject({ code: 'DRIVER_INVITE_INVALID', status: 401 });
+
+    expect(onUnauthorized).not.toHaveBeenCalled();
+    expect(await getDeviceToken()).toBe('token-a');
+  });
+
+  it('does not clear the token on a 403 forbidden response', async () => {
+    await saveDeviceToken('token-a');
+    const onUnauthorized = jest.fn();
+    setUnauthorizedHandler(onUnauthorized);
+    const fetchImpl = makeFetch(
+      jsonResponse(
+        { error: { code: 'FORBIDDEN', message: 'Acesso não permitido.' } },
+        403,
+      ),
+    );
+
+    await expect(
+      request('/records/1', {
+        method: 'PATCH',
+        body: { pickupStatus: 'a_caminho' },
+        fetchImpl: fetchImpl as unknown as FetchLike,
+        fallbackMessage: FALLBACK,
+      }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN', status: 403 });
+
+    expect(onUnauthorized).not.toHaveBeenCalled();
+    expect(await getDeviceToken()).toBe('token-a');
+  });
+
+  it('does not report unauthorized when a 401 arrives with no device token', async () => {
+    const onUnauthorized = jest.fn();
+    setUnauthorizedHandler(onUnauthorized);
+    const fetchImpl = makeFetch(
+      jsonResponse(
+        { error: { code: 'DEVICE_UNAUTHORIZED', message: 'Aparelho não autorizado.' } },
+        401,
+      ),
+    );
+
+    await expect(
+      request('/records', {
+        fetchImpl: fetchImpl as unknown as FetchLike,
+        fallbackMessage: FALLBACK,
+      }),
+    ).rejects.toMatchObject({ status: 401 });
+
+    expect(onUnauthorized).not.toHaveBeenCalled();
   });
 });

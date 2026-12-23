@@ -80,6 +80,7 @@ model Invite {
   label           String?
   expiresAt       DateTime
   usedAt          DateTime?
+  canceledAt      DateTime?
   createdByUserId String?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
@@ -98,6 +99,7 @@ model DriverDevice {
   label      String?
   tokenHash  String         @unique
   platform   DevicePlatform
+  deviceId   String?
   lastSeenAt DateTime?
   revokedAt  DateTime?
   createdAt  DateTime       @default(now())
@@ -107,6 +109,7 @@ model DriverDevice {
 
   @@index([shopId])
   @@index([shopId, revokedAt])
+  @@index([shopId, deviceId])
   @@map("driver_devices")
 }
 

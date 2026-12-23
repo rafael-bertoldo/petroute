@@ -1,8 +1,15 @@
 import { Controller, Delete, Get, HttpCode, HttpStatus, Patch, Post, Req, UseGuards } from '@nestjs/common';
 import type { Request } from 'express';
+import { AllowActors, AuthEnforceGuard } from '../auth/auth-enforce.guard';
+import type { Actor } from '../auth/auth.types';
+import { CurrentActor } from '../auth/current-actor.decorator';
 import { RecordsService } from './records.service';
 import { validateCreate, validateDetails, validateState, validateStatus } from './validation';
-import { AuthEnforceGuard } from '../auth/auth-enforce.guard';
+
+function routeId(value: string | string[] | undefined): string {
+  if (Array.isArray(value)) return value[0] ?? '';
+  return value ?? '';
+}
 
 @Controller('api')
 @UseGuards(AuthEnforceGuard)
@@ -10,56 +17,55 @@ export class RecordsController {
   constructor(private readonly records: RecordsService) {}
 
   @Get('records')
-  async getRecords() {
-    return this.records.getState();
+  @AllowActors('user', 'driver')
+  async getRecords(@CurrentActor() actor?: Actor) {
+    return this.records.getState(actor?.shopId);
   }
 
   @Post('records')
+  @AllowActors('user')
   @HttpCode(HttpStatus.CREATED)
-  async createRecord(@Req() req: Request) {
+  async createRecord(@Req() req: Request, @CurrentActor() actor?: Actor) {
     const input = validateCreate(req.body);
-    const record = await this.records.create(input);
+    const record = await this.records.create(input, actor?.shopId);
     return { record };
   }
 
   @Patch('records/:id/details')
-  async patchRecordDetails(@Req() req: Request) {
+  @AllowActors('user')
+  async patchRecordDetails(@Req() req: Request, @CurrentActor() actor?: Actor) {
     const patch = validateDetails(req.body);
-    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-    const record = await this.records.updateDetails(id, patch);
+    const record = await this.records.updateDetails(routeId(req.params.id), patch, actor?.shopId);
     return { record };
   }
 
   @Patch('records/:id')
-  async patchRecord(@Req() req: Request) {
+  @AllowActors('user', 'driver')
+  async patchRecord(@Req() req: Request, @CurrentActor() actor?: Actor) {
     const patch = validateStatus(req.body);
-    try {
-      const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-      const record = await this.records.updateStatus(id, patch);
-      return { record };
-    } catch (error) {
-      throw error;
-    }
+    const record = await this.records.updateStatus(routeId(req.params.id), patch, actor?.shopId);
+    return { record };
   }
 
   @Delete('records/:id')
+  @AllowActors('user')
   @HttpCode(HttpStatus.NO_CONTENT)
-  async deleteRecord(@Req() req: Request) {
-    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-    await this.records.delete(id);
+  async deleteRecord(@Req() req: Request, @CurrentActor() actor?: Actor) {
+    await this.records.delete(routeId(req.params.id), actor?.shopId);
   }
 
   @Post('records/:id/notify-return-ready')
+  @AllowActors('user')
   @HttpCode(HttpStatus.OK)
-  async notifyReturnReady(@Req() req: Request) {
-    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-    return this.records.notifyReturnReady(id);
+  async notifyReturnReady(@Req() req: Request, @CurrentActor() actor?: Actor) {
+    return this.records.notifyReturnReady(routeId(req.params.id), actor?.shopId);
   }
 
   @Patch('state')
-  async patchState(@Req() req: Request) {
+  @AllowActors('user', 'driver')
+  async patchState(@Req() req: Request, @CurrentActor() actor?: Actor) {
     const value = validateState(req.body);
-    const returningToStore = await this.records.setState(value);
+    const returningToStore = await this.records.setState(value, actor?.shopId);
     return { returningToStore };
   }
 }

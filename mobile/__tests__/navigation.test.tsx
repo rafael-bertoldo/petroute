@@ -2,6 +2,7 @@ import { act, fireEvent } from '@testing-library/react-native';
 import { renderRouter, screen } from 'expo-router/testing-library';
 
 import type { AppState, PetRecord } from '../src/api/types';
+import { saveDeviceToken } from '../src/auth/deviceToken';
 import { queryClient } from '../src/query/queryClient';
 
 /**
@@ -38,7 +39,7 @@ function makeRecord(overrides: Partial<PetRecord> = {}): PetRecord {
   };
 }
 
-function jsonResponse(payload: AppState): Response {
+function jsonResponse(payload: unknown): Response {
   return {
     ok: true,
     status: 200,
@@ -46,15 +47,38 @@ function jsonResponse(payload: AppState): Response {
   } as unknown as Response;
 }
 
+function driverMeResponse(): Response {
+  return jsonResponse({
+    device: {
+      id: 'dev-nav',
+      shopId: 'shop-nav',
+      label: null,
+      platform: 'android',
+      deviceId: 'device-nav',
+      lastSeenAt: '2026-12-03T12:00:00.000Z',
+      revokedAt: null,
+    },
+  });
+}
+
+function mockDriverApi(records: AppState) {
+  fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes('/auth/driver/me')) return driverMeResponse();
+    return jsonResponse(records);
+  });
+}
+
 const originalFetch = global.fetch;
 const fetchMock = jest.fn();
 
-beforeEach(() => {
+beforeEach(async () => {
   jest.useFakeTimers();
   jest.setSystemTime(new Date(2026, 11, 3, 12, 0, 0));
   fetchMock.mockReset();
-  fetchMock.mockResolvedValue(jsonResponse({ items: [], returningToStore: false }));
+  mockDriverApi({ items: [], returningToStore: false });
   global.fetch = fetchMock as unknown as typeof fetch;
+  await saveDeviceToken('navigation-device-token');
 });
 
 afterEach(() => {
@@ -77,9 +101,7 @@ describe('base navigation', () => {
   });
 
   it('navigates from a daily-list card to the record detail', async () => {
-    fetchMock.mockResolvedValue(
-      jsonResponse({ items: [makeRecord()], returningToStore: false }),
-    );
+    mockDriverApi({ items: [makeRecord()], returningToStore: false });
     await renderRouter('./app', { initialUrl: '/' });
 
     await pressButton(await screen.findByTestId('record-card-rec-1'));
@@ -99,9 +121,7 @@ describe('base navigation', () => {
   });
 
   it('returns home from the detail screen using the back action', async () => {
-    fetchMock.mockResolvedValue(
-      jsonResponse({ items: [makeRecord()], returningToStore: false }),
-    );
+    mockDriverApi({ items: [makeRecord()], returningToStore: false });
     await renderRouter('./app', { initialUrl: '/' });
 
     await pressButton(await screen.findByTestId('record-card-rec-1'));
@@ -120,12 +140,10 @@ describe('base navigation', () => {
   });
 
   it('resolves the /record/:id deep-link path directly', async () => {
-    fetchMock.mockResolvedValue(
-      jsonResponse({
-        items: [makeRecord({ id: 'deep-link-42' })],
-        returningToStore: false,
-      }),
-    );
+    mockDriverApi({
+      items: [makeRecord({ id: 'deep-link-42' })],
+      returningToStore: false,
+    });
 
     await renderRouter('./app', { initialUrl: '/record/deep-link-42' });
 

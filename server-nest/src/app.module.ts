@@ -8,9 +8,10 @@ import { PushModule } from './push/push.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { ShopModule } from './shop/shop.module';
 import { AuthModule } from './auth/auth.module';
+import { DriverInvitesModule } from './driver-invites/driver-invites.module';
 
 @Module({
-  imports: [PrismaModule, ShopModule, AuthModule, RealtimeModule, PushModule],
+  imports: [PrismaModule, ShopModule, AuthModule, DriverInvitesModule, RealtimeModule, PushModule],
   controllers: [RecordsController, HealthController],
   providers: [PickupEstimatorService, RecordsService],
 })

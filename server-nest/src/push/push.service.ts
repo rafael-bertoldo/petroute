@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { isAuthEnforced } from '../auth/auth.config';
 import { PrismaService } from '../prisma/prisma.service';
 import { ShopService } from '../shop/shop.service';
 
@@ -29,19 +30,24 @@ export class PushService {
     private readonly shop: ShopService,
   ) {}
 
-  async register(input: RegisterPushDeviceInput) {
-    const shopId = await this.shop.getDefaultShopId();
+  private async resolveShopId(shopId?: string): Promise<string> {
+    if (typeof shopId === 'string' && shopId.length > 0) return shopId;
+    return this.shop.getDefaultShopId();
+  }
+
+  async register(input: RegisterPushDeviceInput, shopId?: string) {
+    const resolvedShopId = await this.resolveShopId(shopId);
     await this.prisma.pushDevice.upsert({
       where: { token: input.token },
       update: {
-        shopId,
+        shopId: resolvedShopId,
         platform: input.platform,
         deviceId: input.deviceId,
         client: input.client,
         lastSeenAt: new Date(),
       },
       create: {
-        shopId,
+        shopId: resolvedShopId,
         token: input.token,
         platform: input.platform,
         deviceId: input.deviceId,
@@ -52,20 +58,33 @@ export class PushService {
     return { ok: true as const };
   }
 
-  async unregister(token: string) {
-    const shopId = await this.shop.getDefaultShopId();
-    await this.prisma.pushDevice.deleteMany({ where: { token, shopId } });
+  async unregister(token: string, shopId?: string, deviceId?: string | null) {
+    const resolvedShopId = await this.resolveShopId(shopId);
+    const where: { token: string; shopId: string; deviceId?: string } = {
+      token,
+      shopId: resolvedShopId,
+    };
+    if (deviceId !== undefined) where.deviceId = deviceId ?? '';
+    await this.prisma.pushDevice.deleteMany({ where });
     return { ok: true as const };
   }
 
-  async sendToDrivers(message: PushMessage) {
+  async sendToDrivers(message: PushMessage, shopId?: string) {
     let devices: Array<{ token: string }>;
     try {
-      const shopId = await this.shop.getDefaultShopId();
-      devices = await this.prisma.pushDevice.findMany({
-        where: { client: 'driver', shopId },
-        select: { token: true },
-      });
+      const resolvedShopId = await this.resolveShopId(shopId);
+      if (isAuthEnforced()) {
+        const rows = await this.prisma.pushDevice.findMany({
+          where: { client: 'driver', shopId: resolvedShopId },
+          select: { token: true, deviceId: true },
+        });
+        devices = await this.filterActiveDriverPushDevices(resolvedShopId, rows);
+      } else {
+        devices = await this.prisma.pushDevice.findMany({
+          where: { client: 'driver', shopId: resolvedShopId },
+          select: { token: true },
+        });
+      }
     } catch (error) {
       if (this.isPrismaMissingTable(error)) {
         this.logger.warn(`Push skipped: push_devices table missing event=${message.data.event ?? 'unknown'}`);
@@ -124,5 +143,23 @@ export class PushService {
 
   isPrismaMissingTable(error: unknown) {
     return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2021';
+  }
+
+  private async filterActiveDriverPushDevices(
+    shopId: string,
+    rows: Array<{ token: string; deviceId: string }>,
+  ): Promise<Array<{ token: string }>> {
+    const deviceIds = [...new Set(rows.map((row) => row.deviceId).filter((id) => typeof id === 'string' && id.length > 0))];
+    if (deviceIds.length === 0) return [];
+    const active = await this.prisma.driverDevice.findMany({
+      where: { shopId, deviceId: { in: deviceIds }, revokedAt: null },
+      select: { deviceId: true },
+    });
+    const activeIds = new Set(
+      active
+        .map((device) => device.deviceId)
+        .filter((id): id is string => typeof id === 'string' && id.length > 0),
+    );
+    return rows.filter((row) => activeIds.has(row.deviceId)).map((row) => ({ token: row.token }));
   }
 }

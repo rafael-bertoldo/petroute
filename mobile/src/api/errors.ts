@@ -48,18 +48,22 @@ export class ApiError extends Error {
    * and are not network errors.
    */
   readonly isNetworkError: boolean;
+  /** HTTP status, when a response was received. Used to detect 401 revokes. */
+  readonly status?: number;
 
   constructor(
     code: string,
     message: string,
     fields: RecordFieldErrors = {},
     isNetworkError = false,
+    status?: number,
   ) {
     super(message);
     this.name = 'ApiError';
     this.code = code;
     this.fields = fields;
     this.isNetworkError = isNetworkError;
+    this.status = status;
   }
 }
 
@@ -118,5 +122,5 @@ export async function readApiError(
     ? error.message
     : fallbackMessage;
 
-  return new ApiError(code, message, readFields(error.fields));
+  return new ApiError(code, message, readFields(error.fields), false, response.status);
 }
