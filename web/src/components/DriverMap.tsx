@@ -1,22 +1,21 @@
 import { useEffect, useMemo } from 'react';
 import L from 'leaflet';
-import { MapContainer, Marker, Popup, useMap } from 'react-leaflet';
-import { maplibreGL } from '@maplibre/maplibre-gl-leaflet';
-import { setWorkerUrl } from 'maplibre-gl';
-import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
+import { MapContainer, Marker, Popup, TileLayer, useMap } from 'react-leaflet';
 import markerIcon2x from 'leaflet/dist/images/marker-icon-2x.png';
 import markerIcon from 'leaflet/dist/images/marker-icon.png';
 import markerShadow from 'leaflet/dist/images/marker-shadow.png';
 import 'leaflet/dist/leaflet.css';
-import 'maplibre-gl/dist/maplibre-gl.css';
 import type { DriverLocationSnapshot, PetRecord } from '../types';
-
-setWorkerUrl(workerUrl);
 
 const DEFAULT_CENTER: [number, number] = [-30.0346, -51.2177];
 
-const OPENFREEMAP_ATTRIBUTION =
-  '&copy; <a href="https://openfreemap.org/">OpenFreeMap</a> &copy; <a href="https://www.openmaptiles.org/">OpenMapTiles</a> &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
+const CARTO_ATTRIBUTION =
+  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>';
+
+const OSM_ATTRIBUTION =
+  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+
+const cartoApiKey = (import.meta.env.VITE_CARTO_API_KEY as string | undefined)?.trim() ?? '';
 
 delete (L.Icon.Default.prototype as unknown as { _getIconUrl?: unknown })._getIconUrl;
 L.Icon.Default.mergeOptions({
@@ -69,27 +68,6 @@ function FitBounds({
   return null;
 }
 
-/** OpenFreeMap Positron vector tiles via MapLibre (no API key). */
-function OpenFreeMapPositronLayer() {
-  const map = useMap();
-
-  useEffect(() => {
-    // pane defaults to tilePane so markers/popups stay above the basemap
-    const layer = maplibreGL({
-      style: 'https://tiles.openfreemap.org/styles/positron',
-      attributionControl: {
-        customAttribution: OPENFREEMAP_ATTRIBUTION,
-      },
-    }).addTo(map);
-
-    return () => {
-      map.removeLayer(layer);
-    };
-  }, [map]);
-
-  return null;
-}
-
 export default function DriverMap({ location, tracking, stops }: DriverMapProps) {
   const points = useMemo(() => {
     const stopPoints = stops
@@ -111,7 +89,19 @@ export default function DriverMap({ location, tracking, stops }: DriverMapProps)
       scrollWheelZoom
       aria-label={tracking ? 'Mapa com localização em tempo real do motorista' : 'Mapa com a última localização ativa do motorista'}
     >
-      <OpenFreeMapPositronLayer />
+      {cartoApiKey ? (
+        <TileLayer
+          attribution={CARTO_ATTRIBUTION}
+          url={`https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png?key=${encodeURIComponent(cartoApiKey)}`}
+          subdomains="abcd"
+          maxZoom={20}
+        />
+      ) : (
+        <TileLayer
+          attribution={OSM_ATTRIBUTION}
+          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+        />
+      )}
       <FitBounds points={points} follow={follow} />
       {location && (
         <Marker
