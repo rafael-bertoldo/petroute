@@ -3284,6 +3284,16 @@ button.month-calendar-cell {
   color: var(--primary-hover);
 }
 
+.record-card--compact .record-notify-button {
+  flex: 0 1 auto;
+  max-width: 7.5rem;
+  min-height: 36px;
+  padding: 6px 8px;
+  font-size: 12px;
+  line-height: 16px;
+  white-space: normal;
+}
+
 .icon-button.record-delete-button {
   flex: 0 0 36px;
   width: 36px;

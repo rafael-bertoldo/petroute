@@ -419,6 +419,38 @@ export default function PetRecordCard({
     if (discardDetailsOpen) keepEditingDetailsRef.current?.focus();
   }, [discardDetailsOpen]);
 
+  const canNotifyDriver =
+    editable &&
+    !readOnly &&
+    !isConcluded &&
+    (pickupStatus === 'coletado' || hasValidInServiceStatus) &&
+    returnStatus !== 'a_caminho' &&
+    returnStatus !== 'entregue';
+
+  function renderNotifyButton(variant: 'full' | 'compact' = 'full') {
+    if (!canNotifyDriver) return null;
+
+    return (
+      <button
+        type="button"
+        className={
+          variant === 'compact'
+            ? 'status-button status-button-secondary record-notify-button'
+            : 'status-button status-button-secondary'
+        }
+        onClick={() => void handleNotifyReturnReady()}
+        disabled={notifying || savingDetails}
+        aria-busy={notifying}
+      >
+        {notifying
+          ? 'Notificando...'
+          : variant === 'compact'
+            ? 'Avisar motorista'
+            : 'Avisar motorista: pronto para retorno'}
+      </button>
+    );
+  }
+
   function renderDeleteButton() {
     if (!onDelete || deleteConfirmOpen) return null;
 
@@ -546,17 +578,7 @@ export default function PetRecordCard({
         <div className="record-card-statuses">
           {isActiveTrip && <span className="active-trip-badge">Em rota</span>}
           <span className={`operational-status operational-status-${operationalStatusTone}`}>Status: {operationalStatus}</span>
-          {editable && !readOnly && !isConcluded && (pickupStatus === 'coletado' || hasValidInServiceStatus) && returnStatus !== 'a_caminho' && returnStatus !== 'entregue' && (
-            <button
-              type="button"
-              className="status-button status-button-secondary"
-              onClick={() => void handleNotifyReturnReady()}
-              disabled={notifying || savingDetails}
-              aria-busy={notifying}
-            >
-              {notifying ? 'Notificando...' : 'Avisar motorista: pronto para retorno'}
-            </button>
-          )}
+          {renderNotifyButton('full')}
           {!compact && renderDeleteButton()}
         </div>
       </div>
@@ -842,9 +864,10 @@ export default function PetRecordCard({
             <h2 className="record-pet-name">{record.pets.join(' · ')}</h2>
             <p className="record-compact-address"><span className="sr-only">Endereço: </span>{record.address}</p>
           </div>
-          {!detailsOpen && renderDeleteButton()}
+          {!detailsOpen && renderNotifyButton('compact')}
         </div>
-        {!detailsOpen && renderDeleteConfirmation()}
+        {!detailsOpen && notifyMessage && <p className="form-success" role="status">{notifyMessage}</p>}
+        {!detailsOpen && notifyError && <p className="status-error" role="alert">{notifyError}</p>}
         <button
           ref={detailsToggleRef}
           type="button"
