@@ -3,6 +3,9 @@ import type {
   CancelDriverInviteResponse,
   CreateDriverInviteResponse,
   CreateRecordInput,
+  DashboardDayMetrics,
+  DashboardMetrics,
+  DashboardPeriodTotals,
   DeliveryFeeTier,
   DeliveryFeeTierInput,
   DriverDevice,
@@ -72,6 +75,7 @@ const SETTINGS_LOAD_ERROR_MESSAGE = 'Não foi possível carregar as configuraç�
 const SETTINGS_ADDRESS_ERROR_MESSAGE = 'Não foi possível salvar o endereço da loja.';
 const SETTINGS_TIERS_ERROR_MESSAGE = 'Não foi possível salvar as faixas de taxa.';
 const SETTINGS_TIER_DELETE_ERROR_MESSAGE = 'Não foi possível remover a faixa de taxa.';
+const DASHBOARD_LOAD_ERROR_MESSAGE = 'Não foi possível carregar o dashboard.';
 
 const DRIVER_INVITE_STATUSES: DriverInviteStatus[] = ['pending', 'used', 'expired', 'canceled'];
 
@@ -920,4 +924,84 @@ export async function deleteDeliveryFeeTier(id: string): Promise<void> {
   if (!response.ok) {
     throw await readDriverApiError(response, SETTINGS_TIER_DELETE_ERROR_MESSAGE);
   }
+}
+
+function isDashboardPeriodTotals(value: unknown): value is DashboardPeriodTotals {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const row = value as Record<string, unknown>;
+  return (
+    typeof row.petsCount === 'number' &&
+    Number.isFinite(row.petsCount) &&
+    typeof row.kmDriven === 'number' &&
+    Number.isFinite(row.kmDriven) &&
+    typeof row.deliveryFeesTotal === 'number' &&
+    Number.isFinite(row.deliveryFeesTotal) &&
+    typeof row.petsMissingDistance === 'number' &&
+    Number.isFinite(row.petsMissingDistance) &&
+    typeof row.petsOutOfFeeRange === 'number' &&
+    Number.isFinite(row.petsOutOfFeeRange) &&
+    typeof row.petsUnresolvedFee === 'number' &&
+    Number.isFinite(row.petsUnresolvedFee)
+  );
+}
+
+function isDashboardDayMetrics(value: unknown): value is DashboardDayMetrics {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const row = value as Record<string, unknown>;
+  return (
+    typeof row.date === 'string' &&
+    typeof row.weekdayLabel === 'string' &&
+    typeof row.isToday === 'boolean' &&
+    typeof row.petsCount === 'number' &&
+    Number.isFinite(row.petsCount) &&
+    typeof row.kmDriven === 'number' &&
+    Number.isFinite(row.kmDriven) &&
+    typeof row.deliveryFeesTotal === 'number' &&
+    Number.isFinite(row.deliveryFeesTotal) &&
+    typeof row.petsMissingDistance === 'number' &&
+    Number.isFinite(row.petsMissingDistance) &&
+    typeof row.petsOutOfFeeRange === 'number' &&
+    Number.isFinite(row.petsOutOfFeeRange) &&
+    typeof row.petsUnresolvedFee === 'number' &&
+    Number.isFinite(row.petsUnresolvedFee)
+  );
+}
+
+function isDashboardMetrics(value: unknown): value is DashboardMetrics {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const payload = value as Record<string, unknown>;
+  return (
+    typeof payload.timeZone === 'string' &&
+    payload.weekDefinition === 'monday_sunday' &&
+    typeof payload.today === 'string' &&
+    typeof payload.weekStart === 'string' &&
+    typeof payload.weekEnd === 'string' &&
+    typeof payload.hasDeliveryFeeTiers === 'boolean' &&
+    payload.kmBasis === 'estimated_round_trip' &&
+    payload.feeDistanceBasis === 'estimated_one_way' &&
+    isDashboardPeriodTotals(payload.todayTotals) &&
+    isDashboardPeriodTotals(payload.weekTotals) &&
+    Array.isArray(payload.daily) &&
+    payload.daily.length === 7 &&
+    payload.daily.every(isDashboardDayMetrics)
+  );
+}
+
+export async function getDashboardMetrics(): Promise<DashboardMetrics> {
+  let response: Response;
+  try {
+    response = await request('/dashboard');
+  } catch (error) {
+    throw toDriverApiError(error, DASHBOARD_LOAD_ERROR_MESSAGE);
+  }
+
+  if (!response.ok) {
+    throw await readDriverApiError(response, DASHBOARD_LOAD_ERROR_MESSAGE);
+  }
+
+  const payload = await readJsonObject(response, DASHBOARD_LOAD_ERROR_MESSAGE);
+  if (!isDashboardMetrics(payload)) {
+    throw new ApiError('INTERNAL_ERROR', DASHBOARD_LOAD_ERROR_MESSAGE);
+  }
+  return payload;
 }

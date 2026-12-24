@@ -11,6 +11,7 @@ import { AuthModule } from './auth/auth.module';
 import { DriverInvitesModule } from './driver-invites/driver-invites.module';
 import { DriverLocationModule } from './driver-location/driver-location.module';
 import { ShopSettingsModule } from './shop-settings/shop-settings.module';
+import { DashboardModule } from './dashboard/dashboard.module';
 
 @Module({
   imports: [
@@ -22,6 +23,7 @@ import { ShopSettingsModule } from './shop-settings/shop-settings.module';
     PushModule,
     DriverLocationModule,
     ShopSettingsModule,
+    DashboardModule,
   ],
   controllers: [RecordsController, HealthController],
   providers: [PickupEstimatorService, RecordsService],

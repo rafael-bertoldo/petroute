@@ -9,6 +9,7 @@ import type { AppState, PetRecord } from './types';
 const getStateMock = vi.hoisted(() => vi.fn());
 const createRecordMock = vi.hoisted(() => vi.fn());
 const notifyReturnReadyMock = vi.hoisted(() => vi.fn());
+const getDashboardMetricsMock = vi.hoisted(() => vi.fn());
 const authSessionMock = vi.hoisted(() => ({
   refreshSession: vi.fn(),
   login: vi.fn(),
@@ -39,6 +40,7 @@ vi.mock('./api', async (importOriginal) => {
     createRecord: createRecordMock,
     getDriverLocation: getDriverLocationMock,
     notifyReturnReady: notifyReturnReadyMock,
+    getDashboardMetrics: getDashboardMetricsMock,
   };
 });
 vi.mock('./components/DriverMap', () => ({
@@ -125,6 +127,44 @@ beforeEach(() => {
   notifyReturnReadyMock.mockResolvedValue(undefined);
   getDriverLocationMock.mockReset();
   getDriverLocationMock.mockResolvedValue({ tracking: false, location: null });
+  getDashboardMetricsMock.mockReset();
+  getDashboardMetricsMock.mockResolvedValue({
+    timeZone: 'America/Sao_Paulo',
+    weekDefinition: 'monday_sunday',
+    today: getTodayIsoDate(),
+    weekStart: getTodayIsoDate(),
+    weekEnd: getTodayIsoDate(),
+    hasDeliveryFeeTiers: false,
+    kmBasis: 'estimated_round_trip',
+    feeDistanceBasis: 'estimated_one_way',
+    todayTotals: {
+      petsCount: 0,
+      kmDriven: 0,
+      deliveryFeesTotal: 0,
+      petsMissingDistance: 0,
+      petsOutOfFeeRange: 0,
+      petsUnresolvedFee: 0,
+    },
+    weekTotals: {
+      petsCount: 0,
+      kmDriven: 0,
+      deliveryFeesTotal: 0,
+      petsMissingDistance: 0,
+      petsOutOfFeeRange: 0,
+      petsUnresolvedFee: 0,
+    },
+    daily: Array.from({ length: 7 }, (_, index) => ({
+      date: getTodayIsoDate(),
+      weekdayLabel: ['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'][index],
+      isToday: index === 0,
+      petsCount: 0,
+      kmDriven: 0,
+      deliveryFeesTotal: 0,
+      petsMissingDistance: 0,
+      petsOutOfFeeRange: 0,
+      petsUnresolvedFee: 0,
+    })),
+  });
 
   vi.mocked(authSession.refreshSession).mockReset();
   vi.mocked(authSession.refreshSession).mockResolvedValue({ accessToken: 'token-1', user: mockUser });
@@ -156,16 +196,18 @@ describe('App admin navigation', () => {
     expect(agendaLink.className).toContain('primary-nav-link-active');
   });
 
-  it('exposes the shop destinations in the primary navigation without Pets do dia', async () => {
+  it('exposes the shop destinations in the primary navigation without Pets do dia or Motorista', async () => {
     render(<App />);
     await screen.findByRole('heading', { name: 'Agenda' });
 
     const nav = screen.getByRole('navigation', { name: 'Navegação principal' });
     expect(nav).toBeTruthy();
-    for (const label of ['Dashboard', 'Agenda', 'Motorista', 'Motoristas', 'Mapa em tempo real', 'Configurações']) {
+    for (const label of ['Dashboard', 'Agenda', 'Motoristas', 'Mapa em tempo real', 'Configurações']) {
       expect(within(nav).getByRole('link', { name: label })).toBeTruthy();
     }
     expect(within(nav).queryByRole('link', { name: 'Pets do dia' })).toBeNull();
+    expect(within(nav).queryByRole('link', { name: 'Motorista' })).toBeNull();
+    expect(within(nav).getByRole('link', { name: 'Motoristas' })).toBeTruthy();
   });
 
   it('keeps the Pets do dia page available by direct URL', async () => {
@@ -174,6 +216,17 @@ describe('App admin navigation', () => {
 
     expect(await screen.findByRole('heading', { name: 'Pets do dia' })).toBeTruthy();
     await waitFor(() => expect(window.location.pathname).toBe('/pets-do-dia'));
+  });
+
+  it('keeps the Motorista operations page available by direct URL while hiding it from the sidebar', async () => {
+    window.history.replaceState({}, '', '/motorista');
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: 'Motorista' })).toBeTruthy();
+    await waitFor(() => expect(window.location.pathname).toBe('/motorista'));
+    const nav = screen.getByRole('navigation', { name: 'Navegação principal' });
+    expect(within(nav).queryByRole('link', { name: 'Motorista' })).toBeNull();
+    expect(within(nav).getByRole('link', { name: 'Motoristas' })).toBeTruthy();
   });
 
   it('opens Motoristas for an authenticated reception user', async () => {
@@ -197,7 +250,7 @@ describe('App admin navigation', () => {
     const user = userEvent.setup();
     window.history.replaceState({}, '', '/dashboard');
     render(<App />);
-    await screen.findByRole('heading', { name: 'Dashboard do dia' });
+    await screen.findByRole('heading', { name: 'Dashboard' });
 
     await user.click(navLink('Motoristas'));
     expect(await screen.findByRole('heading', { name: 'Motoristas' })).toBeTruthy();
@@ -217,16 +270,12 @@ describe('App admin navigation', () => {
     await screen.findByRole('heading', { name: 'Agenda' });
     expect(navLink('Agenda').getAttribute('aria-current')).toBe('page');
 
-    await user.click(navLink('Motorista'));
-    expect(await screen.findByRole('heading', { name: 'Motorista' })).toBeTruthy();
-    expect(navLink('Motorista').getAttribute('aria-current')).toBe('page');
-
     await user.click(navLink('Mapa em tempo real'));
     expect(await screen.findByRole('heading', { name: 'Mapa em tempo real' })).toBeTruthy();
     expect(navLink('Mapa em tempo real').getAttribute('aria-current')).toBe('page');
 
     await user.click(navLink('Dashboard'));
-    expect(await screen.findByRole('heading', { name: 'Dashboard do dia' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeTruthy();
     expect(navLink('Dashboard').getAttribute('aria-current')).toBe('page');
     expect(navLink('Mapa em tempo real').getAttribute('aria-current')).toBeNull();
 
@@ -272,7 +321,8 @@ describe('App operational data sharing', () => {
     const callsAfterAgendaLoad = getStateMock.mock.calls.length;
     expect(callsAfterAgendaLoad).toBeGreaterThanOrEqual(1);
 
-    await user.click(navLink('Motorista'));
+    window.history.pushState({}, '', '/motorista');
+    fireEvent.popState(window);
     expect(await screen.findByRole('heading', { name: 'Motorista' })).toBeTruthy();
     expect(screen.getAllByText('Rex').length).toBeGreaterThanOrEqual(1);
     expect(getStateMock.mock.calls.length).toBe(callsAfterAgendaLoad);
@@ -292,7 +342,7 @@ describe('App operational data sharing', () => {
     const callsAfterLoad = getStateMock.mock.calls.length;
 
     await user.click(navLink('Dashboard'));
-    expect(await screen.findByRole('heading', { name: 'Dashboard do dia' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeTruthy();
     expect(screen.queryAllByText('Rex')).toHaveLength(0);
     expect(getStateMock.mock.calls.length).toBe(callsAfterLoad);
 
@@ -309,8 +359,8 @@ describe('App operational data sharing', () => {
     await user.click(screen.getByRole('button', { name: 'Ativar modo escuro' }));
     expect(document.documentElement.dataset.theme).toBe('dark');
 
-    await user.click(navLink('Motorista'));
-    expect(await screen.findByRole('heading', { name: 'Motorista' })).toBeTruthy();
+    await user.click(navLink('Mapa em tempo real'));
+    expect(await screen.findByRole('heading', { name: 'Mapa em tempo real' })).toBeTruthy();
     expect(document.documentElement.dataset.theme).toBe('dark');
     expect(screen.getByRole('button', { name: 'Ativar modo claro' })).toBeTruthy();
   });
@@ -1113,7 +1163,7 @@ describe('Inline registration on Pets do dia', () => {
     window.history.replaceState({}, '', '/dashboard');
     const user = userEvent.setup();
     render(<App />);
-    await screen.findByRole('heading', { name: 'Dashboard do dia' });
+    await screen.findByRole('heading', { name: 'Dashboard' });
 
     await user.click(screen.getByRole('button', { name: 'Cadastrar' }));
     const dialog = screen.getByRole('dialog', { name: 'Novo cadastro' });
