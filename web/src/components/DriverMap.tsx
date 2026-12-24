@@ -105,7 +105,8 @@ export default function DriverMap({ location, tracking, stops }: DriverMapProps)
       <FitBounds points={points} follow={follow} />
       {location && (
         <Marker
-          key={`driver-${location.updatedAt}`}
+          // Stable key: remounting on every updatedAt made the pin "jump" instead of move.
+          key="driver-live"
           position={[location.lat, location.lng]}
           icon={driverIcon}
         >
