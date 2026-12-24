@@ -177,6 +177,23 @@ export function subscribeRealtimeReconnect(handler: () => void) {
   };
 }
 
+export type DriverLocationUpdatePayload = {
+  lat: number;
+  lng: number;
+  accuracy?: number;
+  heading?: number;
+  speed?: number;
+  timestamp: string;
+};
+
+/** Best-effort location emit. Returns false when the socket is not connected. */
+export function emitDriverLocation(payload: DriverLocationUpdatePayload): boolean {
+  const socket = boundSocket ?? getSocket();
+  if (!socket.connected) return false;
+  socket.emit('driver.location.update', payload);
+  return true;
+}
+
 /** Test/cleanup helper: fully resets singleton socket and listeners. */
 export function resetRealtimeClient() {
   disconnectRealtime();

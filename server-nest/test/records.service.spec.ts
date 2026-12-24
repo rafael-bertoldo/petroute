@@ -35,7 +35,7 @@ describe('RecordsService', () => {
     const service = new RecordsService(prisma as never, realtime as never, push as never, estimator as never, shop as never);
     (service as any).now = now;
     await expect(service.getState()).resolves.toEqual({
-      items: [{ id: '1', tutor: 'Ana', address: 'Rua', pets: ['Rex'], pickupDate: '2026-12-03', pickupTime: '14:30', observations: null, paymentStatus: 'pago', paid: true, outstandingAmount: null, estimatedRoundTripDistanceKm: null, estimatedRoundTripDurationMin: null, createdAt: date.toISOString(), pickupStatus: 'coletado', returnStatus: 'pendente', serviceStatus: 'em_servico', completed: false }],
+      items: [{ id: '1', tutor: 'Ana', address: 'Rua', pets: ['Rex'], pickupDate: '2026-12-03', pickupTime: '14:30', observations: null, paymentStatus: 'pago', paid: true, outstandingAmount: null, estimatedRoundTripDistanceKm: null, estimatedRoundTripDurationMin: null, createdAt: date.toISOString(), pickupStatus: 'coletado', returnStatus: 'pendente', serviceStatus: 'em_servico', completed: false, latitude: null, longitude: null, geocodedAt: null }],
       returningToStore: false,
     });
     expect(prisma.petRecord.findMany).toHaveBeenCalledWith({ where: { shopId: 'shop-1' }, orderBy: { createdAt: 'desc' } });
@@ -84,6 +84,9 @@ describe('RecordsService', () => {
         estimatedDurationMin: 25,
         estimatedOriginAddress: 'Loja PetRoute',
         estimatedProvider: 'osrm-nominatim',
+        latitude: null,
+        longitude: null,
+        geocodedAt: null,
       },
     });
   });

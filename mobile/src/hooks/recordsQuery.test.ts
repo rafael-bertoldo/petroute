@@ -6,8 +6,8 @@ describe('recordsQueryOptions', () => {
     expect(recordsQueryOptions.queryKey).toEqual(recordsQueryKey);
   });
 
-  it('falls back to polling every 5 minutes and only while the app is active', () => {
-    expect(recordsQueryOptions.refetchInterval).toBe(300000);
+  it('falls back to polling every 1 hour and only while the app is active', () => {
+    expect(recordsQueryOptions.refetchInterval).toBe(3600000);
     expect(recordsQueryOptions.refetchIntervalInBackground).toBe(false);
   });
 

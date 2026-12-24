@@ -50,7 +50,7 @@ Todas as rotas abaixo usam os payloads já definidos em `CONTRATO.md`. O app nã
 | --- | --- | --- |
 | `POST /api/auth/driver/claim` | Vincular aparelho | Pública; sem Bearer. `401` aqui é convite inválido, não aparelho revogado |
 | `GET /api/auth/driver/me` | Bootstrap com token salvo | Bearer do aparelho |
-| `GET /api/records` | Lista, detalhe (a partir do cache da lista), poll de 5 min | Bearer quando vinculado; a query fica desligada sem sessão confirmada |
+| `GET /api/records` | Lista, detalhe (a partir do cache da lista), poll de 1 h | Bearer quando vinculado; a query fica desligada sem sessão confirmada |
 | `PATCH /api/records/:id` | Status de coleta/retorno | Bearer |
 | `PATCH /api/state` | `Retornando a loja` | Bearer |
 | `POST /api/push/register` | Registro de push após sessão confirmada | Bearer |

@@ -4,7 +4,7 @@
 
 The mobile app **consumes the existing API unchanged**. No new endpoint, field, or transition is introduced here. Anything missing is listed as a gap in [section 10](#10-gaps-for-later-cards-do-not-implement).
 
-> **Current refresh behavior (B-series):** sections 4, 10 and 13–19 record the original A-series decisions, including 2000 ms polling. That is now superseded by [section 20](#20-realtime-primary-refresh-b-series): WebSocket events are the primary refresh trigger and the active-only fallback poll is 300000 ms (5 minutes). REST remains the source of truth.
+> **Current refresh behavior (B-series):** sections 4, 10 and 13–19 record the original A-series decisions, including 2000 ms polling. That is now superseded by [section 20](#20-realtime-primary-refresh-b-series): WebSocket events are the primary refresh trigger and the active-only fallback poll is 3600000 ms (1 hour). REST remains the source of truth.
 
 ## 1. Objective and Scope
 
@@ -880,7 +880,7 @@ Card: **Perf: reduzir polling para 5 min e usar WebSocket como atualização pri
 
 ### 20.1 Refresh rules
 
-- `recordsQueryOptions.refetchInterval` is `300000` ms (5 minutes). It is an active-only fallback: `refetchIntervalInBackground` stays `false`, so the app does not poll while inactive/backgrounded.
+- `recordsQueryOptions.refetchInterval` is `3600000` ms (1 hour). It is an active-only fallback: `refetchIntervalInBackground` stays `false`, so the app does not poll while inactive/backgrounded.
 - `retry: 2`, `placeholderData: keepPreviousData` and `recordsQueryKey = ['records']` are unchanged. Mutation/optimistic flows and the single explicit foreground refetch are unchanged.
 - WebSocket is the primary update mechanism. REST `GET /api/records` remains the source of truth: events only accelerate invalidation/refetch; they never become cached state.
 
@@ -898,11 +898,11 @@ All events use the standard envelope (`event`, `eventId`, `occurredAt`, `version
 
 ### 20.3 Reconnect and lifecycle
 
-`connectRealtime({ onReconnect })` still invalidates records after a connection is re-established, so a missed event is repaired by a full REST resync. Socket.IO still connects only while the app is active; app resume keeps its explicit one-shot refetch, and the fallback interval remains paused in the background. No location, background-task or permission behavior changed, and no dependencies were added.
+`connectRealtime({ onReconnect })` still invalidates records after a connection is re-established, so a missed event is repaired by a full REST resync. Socket.IO still connects only while the app is active; app resume keeps its explicit one-shot refetch, and the fallback interval remains paused in the background. Foreground location sharing (`expo-location`) runs only while a trip is active (`a_caminho` or returning to the store).
 
 ### 20.4 Files and tests
 
-- `src/hooks/recordsQuery.ts`: 300000 ms fallback interval; options otherwise unchanged.
+- `src/hooks/recordsQuery.ts`: 3600000 ms fallback interval; options otherwise unchanged.
 - `src/realtime/events.ts`: shared envelope validation plus `records.changed` type/validator.
 - `src/realtime/realtimeClient.ts`: typed subscriptions for all three events.
 - `src/hooks/useAppLifecycle.ts`: `records.changed` invalidation without notification; pet events and reconnect resync preserved.

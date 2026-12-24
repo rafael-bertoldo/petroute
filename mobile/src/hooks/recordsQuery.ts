@@ -21,7 +21,7 @@ export const recordsQueryOptions = queryOptions({
   queryFn: ({ signal }) => getState(signal),
   // Realtime events are the primary refresh trigger; this is the active-only
   // fallback when an event is missed (MOBILE.md §20).
-  refetchInterval: 300000,
+  refetchInterval: 3600000,
   refetchIntervalInBackground: false,
   retry: 2,
   // Keep the last successful list visible across refetches: polling must not

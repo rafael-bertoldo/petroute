@@ -76,6 +76,16 @@ export class PickupEstimatorService {
     };
   }
 
+  async geocodeAddress(address: string): Promise<{ latitude: number; longitude: number } | null> {
+    const result = await this.geocode(address);
+    if (!result) return null;
+    const latitude = Number(result.lat);
+    const longitude = Number(result.lon);
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+    if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) return null;
+    return { latitude, longitude };
+  }
+
   private async geocode(address: string): Promise<{ lat: string; lon: string } | null> {
     const normalized = (address ?? '').trim().replace(/\s+/g, ' ');
     if (!normalized) return null;

@@ -79,6 +79,15 @@ jest.mock('@react-native-community/netinfo', () => ({
 
 jest.mock('expo-camera', () => require('./jest.expoCamera'));
 
+jest.mock('expo-location', () => ({
+  Accuracy: { Balanced: 3 },
+  PermissionStatus: { GRANTED: 'granted', DENIED: 'denied', UNDETERMINED: 'undetermined' },
+  getForegroundPermissionsAsync: jest.fn(async () => ({ status: 'granted' })),
+  requestForegroundPermissionsAsync: jest.fn(async () => ({ status: 'granted' })),
+  hasServicesEnabledAsync: jest.fn(async () => true),
+  watchPositionAsync: jest.fn(async () => ({ remove: jest.fn() })),
+}));
+
 beforeEach(async () => {
   mockNetInfo.__reset();
   require('./jest.expoCamera').resetExpoCameraMock();
