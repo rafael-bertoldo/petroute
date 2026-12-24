@@ -9,9 +9,14 @@ function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
 }
 
-function optionalFinite(value: unknown): number | null | undefined {
+/**
+ * Optional GPS metrics from mobile SDKs often use sentinels such as `-1`
+ * (Expo/iOS heading & speed when unknown). Those must not invalidate an
+ * otherwise good lat/lng fix — coerce out-of-range or non-finite values to null.
+ */
+function optionalMetric(value: unknown, isValid: (n: number) => boolean): number | null {
   if (value === undefined || value === null) return null;
-  if (!isFiniteNumber(value)) return undefined;
+  if (!isFiniteNumber(value) || !isValid(value)) return null;
   return value;
 }
 
@@ -22,13 +27,9 @@ export function validateDriverLocationUpdate(payload: unknown): DriverLocationUp
   if (!isFiniteNumber(value.lat) || value.lat < MIN_LAT || value.lat > MAX_LAT) return null;
   if (!isFiniteNumber(value.lng) || value.lng < MIN_LNG || value.lng > MAX_LNG) return null;
 
-  const accuracy = optionalFinite(value.accuracy ?? value.accuracyM);
-  const heading = optionalFinite(value.heading);
-  const speed = optionalFinite(value.speed ?? value.speedMps);
-  if (accuracy === undefined || heading === undefined || speed === undefined) return null;
-  if (accuracy !== null && accuracy < 0) return null;
-  if (heading !== null && (heading < 0 || heading > 360)) return null;
-  if (speed !== null && speed < 0) return null;
+  const accuracy = optionalMetric(value.accuracy ?? value.accuracyM, (n) => n >= 0);
+  const heading = optionalMetric(value.heading, (n) => n >= 0 && n <= 360);
+  const speed = optionalMetric(value.speed ?? value.speedMps, (n) => n >= 0);
 
   const timestamp = typeof value.timestamp === 'string' ? value.timestamp : '';
   if (!timestamp || Number.isNaN(Date.parse(timestamp))) return null;
