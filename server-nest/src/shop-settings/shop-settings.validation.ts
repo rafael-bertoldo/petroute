@@ -237,8 +237,8 @@ export type DeliveryFeeResolution = {
  *   should set a manual/custom fee.
  * - No tiers configured → no_tiers.
  *
- * This helper is intentionally unused by dashboard/delivery flows today; it exists so a
- * future pricing UI can reuse the same rules without inventing new ones.
+ * Shared by Settings previews and the per-store Dashboard tele totals so fee rules stay
+ * consistent across surfaces.
  */
 export function resolveDeliveryFee(
   distanceKm: number,

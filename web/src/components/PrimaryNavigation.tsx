@@ -6,7 +6,8 @@ const DESTINATIONS = [
   // Keep the destination entry so /pets-do-dia can be re-enabled in the sidebar later.
   { to: '/pets-do-dia', label: 'Pets do dia', Icon: PetsIcon, hidden: true },
   { to: '/agenda', label: 'Agenda', Icon: AgendaIcon },
-  { to: '/motorista', label: 'Motorista', Icon: DriverIcon },
+  // Keep the destination entry so /motorista can be re-enabled in the sidebar later.
+  { to: '/motorista', label: 'Motorista', Icon: DriverIcon, hidden: true },
   { to: '/motoristas', label: 'Motoristas', Icon: ReceptionIcon },
   { to: '/mapa', label: 'Mapa em tempo real', Icon: MapIcon },
   { to: '/configuracoes', label: 'Configurações', Icon: SettingsIcon },

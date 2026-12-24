@@ -23,7 +23,7 @@ The reception web app has five sections and a global **+ Cadastrar** (register) 
 - **Agenda (Schedule)** — monthly calendar of all registrations by date, with per-day counters; selecting a day lists that day's pickups with the same editable cards.
 - **Motorista (Driver)** — pickups from the driver's perspective, grouped by day, with large status buttons and the **"Retornando a loja"** (returning to the shop) toggle that reception sees reflected in realtime.
 - **Mapa em tempo real (Live map)** — reception map with the driver marker. Live GPS is shown while the driver is on pickup, return, or returning to the store; otherwise the last active location is shown.
-- **Dashboard** — placeholder for operational metrics, planned for a future iteration.
+- **Dashboard** — per-store KPIs for pets, km driven, and tele fees (today and current week), plus compact daily bar charts for the week.
 
 Registration is per pickup, not per pet: one form captures the owner, address, pickup date and time, notes, payment status (**Pago** / **Pendente** / **Indo para banho** — paid, pending, or heading to the bath; choosing pending reveals a required pending-amount field) and a dynamic list of pets, so a household with three dogs is a single registration. The same form is available embedded in Pets do dia and as a global modal from any screen, with inline validation messages per field.
 
@@ -151,7 +151,7 @@ npm run mobile:test          # Jest (mobile)
 - [ ] **Role-based authentication** (the app currently runs without login for a single trusted shop)
   - Reception: email and password login
   - Driver: shop invite via QR code or link, binding the device directly to the pet shop — no standalone sign-up, since the app only makes sense connected to a shop
-- [ ] Dashboard with operational metrics (screen exists as placeholder)
+- [x] Dashboard with operational metrics (pets, km, teles — day/week + daily charts)
 - [ ] Live driver GPS location on the map (status panel exists; location integration pending)
 - [ ] Shared web/mobile package (statuses, dates, driver priority)
 - [ ] GitHub Actions CI (tests + typecheck on every PR)
