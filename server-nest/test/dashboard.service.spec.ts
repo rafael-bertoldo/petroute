@@ -13,46 +13,35 @@ describe('DashboardService', () => {
     else process.env.BUSINESS_TIME_ZONE = originalTz;
   });
 
-  const tiersA = [
-    {
-      minKm: 1,
-      maxKm: 10,
-      feeAmount: new Prisma.Decimal('15.00'),
-      createdAt: new Date('2026-12-01T00:00:00.000Z'),
-    },
-    {
-      minKm: 10,
-      maxKm: 20,
-      feeAmount: new Prisma.Decimal('25.00'),
-      createdAt: new Date('2026-12-01T00:00:00.000Z'),
-    },
-  ];
-
-  const tiersB = [
-    {
-      minKm: 1,
-      maxKm: 15,
-      feeAmount: new Prisma.Decimal('99.00'),
-      createdAt: new Date('2026-12-01T00:00:00.000Z'),
-    },
-  ];
-
   function record(partial: {
     shopId: string;
     pickupDate: string;
     estimatedDistanceKm: number | null;
+    deliveryFeeAmount?: number | null;
   }) {
     return {
       shopId: partial.shopId,
       pickupDate: new Date(`${partial.pickupDate}T00:00:00.000Z`),
       estimatedDistanceKm: partial.estimatedDistanceKm,
+      deliveryFeeAmount:
+        partial.deliveryFeeAmount === undefined || partial.deliveryFeeAmount === null
+          ? partial.deliveryFeeAmount === null
+            ? null
+            : null
+          : new Prisma.Decimal(partial.deliveryFeeAmount.toFixed(2)),
     };
   }
 
-  function makePrisma(allRecords: ReturnType<typeof record>[], tiersByShop: Record<string, typeof tiersA>) {
+  function makePrisma(
+    allRecords: ReturnType<typeof record>[],
+    tierCountByShop: Record<string, number>,
+  ) {
     return {
       deliveryFeeTier: {
-        findMany: jest.fn(async ({ where }: { where: { shopId: string } }) => tiersByShop[where.shopId] ?? []),
+        count: jest.fn(async ({ where }: { where: { shopId: string } }) => tierCountByShop[where.shopId] ?? 0),
+        findMany: jest.fn(async () => {
+          throw new Error('Dashboard must not recompute fees from delivery_fee_tiers');
+        }),
       },
       petRecord: {
         findMany: jest.fn(
@@ -77,18 +66,18 @@ describe('DashboardService', () => {
     expect(roundTripKmFromOneWay(5)).toBe(10);
   });
 
-  it('aggregates today and week metrics for the authenticated shop only', async () => {
+  it('aggregates today and week metrics from saved card fees only', async () => {
     // Week of 2026-12-21 (Mon) … 2026-12-27 (Sun); "today" = Wed 2026-12-23
     const now = new Date('2026-12-23T15:00:00.000Z');
     const records = [
-      record({ shopId: 'shop-a', pickupDate: '2026-12-23', estimatedDistanceKm: 5 }), // fee 15, km 10
-      record({ shopId: 'shop-a', pickupDate: '2026-12-23', estimatedDistanceKm: 12 }), // fee 25, km 24
-      record({ shopId: 'shop-a', pickupDate: '2026-12-21', estimatedDistanceKm: 3 }), // fee 15, km 6
-      record({ shopId: 'shop-a', pickupDate: '2026-12-20', estimatedDistanceKm: 8 }), // previous week — excluded
-      record({ shopId: 'shop-b', pickupDate: '2026-12-23', estimatedDistanceKm: 4 }), // other shop — excluded
-      record({ shopId: 'shop-b', pickupDate: '2026-12-22', estimatedDistanceKm: 2 }),
+      record({ shopId: 'shop-a', pickupDate: '2026-12-23', estimatedDistanceKm: 5, deliveryFeeAmount: 15 }),
+      record({ shopId: 'shop-a', pickupDate: '2026-12-23', estimatedDistanceKm: 12, deliveryFeeAmount: 25 }),
+      record({ shopId: 'shop-a', pickupDate: '2026-12-21', estimatedDistanceKm: 3, deliveryFeeAmount: 15 }),
+      record({ shopId: 'shop-a', pickupDate: '2026-12-20', estimatedDistanceKm: 8, deliveryFeeAmount: 99 }), // previous week
+      record({ shopId: 'shop-b', pickupDate: '2026-12-23', estimatedDistanceKm: 4, deliveryFeeAmount: 99 }),
+      record({ shopId: 'shop-b', pickupDate: '2026-12-22', estimatedDistanceKm: 2, deliveryFeeAmount: 99 }),
     ];
-    const prisma = makePrisma(records, { 'shop-a': tiersA, 'shop-b': tiersB });
+    const prisma = makePrisma(records, { 'shop-a': 2, 'shop-b': 1 });
     const service = new DashboardService(prisma as any);
 
     const result = await service.getMetrics('shop-a', now);
@@ -101,11 +90,10 @@ describe('DashboardService', () => {
           lte: new Date('2026-12-27T00:00:00.000Z'),
         },
       },
-      select: { pickupDate: true, estimatedDistanceKm: true },
+      select: { pickupDate: true, estimatedDistanceKm: true, deliveryFeeAmount: true },
     });
-    expect(prisma.deliveryFeeTier.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { shopId: 'shop-a' } }),
-    );
+    expect(prisma.deliveryFeeTier.count).toHaveBeenCalledWith({ where: { shopId: 'shop-a' } });
+    expect(prisma.deliveryFeeTier.findMany).not.toHaveBeenCalled();
 
     expect(result.today).toBe('2026-12-23');
     expect(result.weekStart).toBe('2026-12-21');
@@ -119,7 +107,7 @@ describe('DashboardService', () => {
     expect(result.todayTotals).toEqual({
       petsCount: 2,
       kmDriven: 34, // 10 + 24
-      deliveryFeesTotal: 40, // 15 + 25
+      deliveryFeesTotal: 40, // 15 + 25 from saved fees
       petsMissingDistance: 0,
       petsOutOfFeeRange: 0,
       petsUnresolvedFee: 0,
@@ -148,12 +136,12 @@ describe('DashboardService', () => {
   it('never includes Store B pets, km, or fees in Store A metrics', async () => {
     const now = new Date('2026-12-23T15:00:00.000Z');
     const records = [
-      record({ shopId: 'shop-a', pickupDate: '2026-12-23', estimatedDistanceKm: 5 }),
-      record({ shopId: 'shop-b', pickupDate: '2026-12-23', estimatedDistanceKm: 5 }),
-      record({ shopId: 'shop-b', pickupDate: '2026-12-23', estimatedDistanceKm: 5 }),
-      record({ shopId: 'shop-b', pickupDate: '2026-12-22', estimatedDistanceKm: 40 }),
+      record({ shopId: 'shop-a', pickupDate: '2026-12-23', estimatedDistanceKm: 5, deliveryFeeAmount: 15 }),
+      record({ shopId: 'shop-b', pickupDate: '2026-12-23', estimatedDistanceKm: 5, deliveryFeeAmount: 99 }),
+      record({ shopId: 'shop-b', pickupDate: '2026-12-23', estimatedDistanceKm: 5, deliveryFeeAmount: 99 }),
+      record({ shopId: 'shop-b', pickupDate: '2026-12-22', estimatedDistanceKm: 40, deliveryFeeAmount: 50 }),
     ];
-    const prisma = makePrisma(records, { 'shop-a': tiersA, 'shop-b': tiersB });
+    const prisma = makePrisma(records, { 'shop-a': 2, 'shop-b': 1 });
     const service = new DashboardService(prisma as any);
 
     const shopA = await service.getMetrics('shop-a', now);
@@ -165,45 +153,60 @@ describe('DashboardService', () => {
 
     expect(shopB.todayTotals.petsCount).toBe(2);
     expect(shopB.todayTotals.kmDriven).toBe(20);
-    // Store B tiers charge 99 for 5 km — must not leak into Store A
     expect(shopB.todayTotals.deliveryFeesTotal).toBe(198);
     expect(shopA.todayTotals.deliveryFeesTotal).not.toBe(shopB.todayTotals.deliveryFeesTotal);
     expect(shopA.weekTotals.petsCount).toBe(1);
     expect(shopB.weekTotals.petsCount).toBe(3);
   });
 
-  it('tracks missing distance and out-of-range fees without inventing amounts', async () => {
+  it('sums saved card fees and ignores later tier-table changes', async () => {
+    const now = new Date('2026-12-23T15:00:00.000Z');
+    // Card was created when tiers said 15; tiers later changed — dashboard still uses 15.
+    const records = [
+      record({ shopId: 'shop-a', pickupDate: '2026-12-23', estimatedDistanceKm: 5, deliveryFeeAmount: 15 }),
+      record({ shopId: 'shop-a', pickupDate: '2026-12-23', estimatedDistanceKm: 8, deliveryFeeAmount: 40 }), // custom override
+    ];
+    const prisma = makePrisma(records, { 'shop-a': 99 });
+    const service = new DashboardService(prisma as any);
+
+    const result = await service.getMetrics('shop-a', now);
+
+    expect(result.todayTotals.deliveryFeesTotal).toBe(55);
+    expect(prisma.deliveryFeeTier.findMany).not.toHaveBeenCalled();
+  });
+
+  it('tracks missing distance and unresolved (null) card fees without inventing amounts', async () => {
     const now = new Date('2026-12-23T15:00:00.000Z');
     const records = [
-      record({ shopId: 'shop-a', pickupDate: '2026-12-23', estimatedDistanceKm: null }),
-      record({ shopId: 'shop-a', pickupDate: '2026-12-23', estimatedDistanceKm: 25 }), // above max 20
-      record({ shopId: 'shop-a', pickupDate: '2026-12-23', estimatedDistanceKm: 8 }), // fee 15
+      record({ shopId: 'shop-a', pickupDate: '2026-12-23', estimatedDistanceKm: null, deliveryFeeAmount: null }),
+      record({ shopId: 'shop-a', pickupDate: '2026-12-23', estimatedDistanceKm: 25, deliveryFeeAmount: null }), // legacy / out-of-range never filled
+      record({ shopId: 'shop-a', pickupDate: '2026-12-23', estimatedDistanceKm: 8, deliveryFeeAmount: 15 }),
     ];
-    const prisma = makePrisma(records, { 'shop-a': tiersA });
+    const prisma = makePrisma(records, { 'shop-a': 2 });
     const service = new DashboardService(prisma as any);
 
     const result = await service.getMetrics('shop-a', now);
 
     expect(result.todayTotals.petsCount).toBe(3);
     expect(result.todayTotals.kmDriven).toBe(66); // only records with distance: 50 + 16
-    expect(result.todayTotals.deliveryFeesTotal).toBe(15); // only matched fee
+    expect(result.todayTotals.deliveryFeesTotal).toBe(15); // only saved fee
     expect(result.todayTotals.petsMissingDistance).toBe(1);
-    expect(result.todayTotals.petsOutOfFeeRange).toBe(1);
+    expect(result.todayTotals.petsOutOfFeeRange).toBe(0);
     expect(result.todayTotals.petsUnresolvedFee).toBe(2);
   });
 
-  it('reports zero tele totals when the shop has no fee tiers configured', async () => {
+  it('reports zero tele totals when cards have no saved fee even if tiers exist', async () => {
     const now = new Date('2026-12-23T15:00:00.000Z');
     const records = [
-      record({ shopId: 'shop-a', pickupDate: '2026-12-23', estimatedDistanceKm: 5 }),
-      record({ shopId: 'shop-a', pickupDate: '2026-12-22', estimatedDistanceKm: 7 }),
+      record({ shopId: 'shop-a', pickupDate: '2026-12-23', estimatedDistanceKm: 5, deliveryFeeAmount: null }),
+      record({ shopId: 'shop-a', pickupDate: '2026-12-22', estimatedDistanceKm: 7, deliveryFeeAmount: null }),
     ];
-    const prisma = makePrisma(records, { 'shop-a': [] as any });
+    const prisma = makePrisma(records, { 'shop-a': 2 });
     const service = new DashboardService(prisma as any);
 
     const result = await service.getMetrics('shop-a', now);
 
-    expect(result.hasDeliveryFeeTiers).toBe(false);
+    expect(result.hasDeliveryFeeTiers).toBe(true);
     expect(result.todayTotals.petsCount).toBe(1);
     expect(result.todayTotals.kmDriven).toBe(10);
     expect(result.todayTotals.deliveryFeesTotal).toBe(0);
@@ -215,8 +218,8 @@ describe('DashboardService', () => {
   it('fills zero days in the daily series for empty weekdays', async () => {
     const now = new Date('2026-12-23T15:00:00.000Z');
     const prisma = makePrisma(
-      [record({ shopId: 'shop-a', pickupDate: '2026-12-23', estimatedDistanceKm: 5 })],
-      { 'shop-a': tiersA },
+      [record({ shopId: 'shop-a', pickupDate: '2026-12-23', estimatedDistanceKm: 5, deliveryFeeAmount: 15 })],
+      { 'shop-a': 1 },
     );
     const service = new DashboardService(prisma as any);
 

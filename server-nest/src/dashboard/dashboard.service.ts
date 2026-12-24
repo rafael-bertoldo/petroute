@@ -1,6 +1,5 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { resolveDeliveryFee } from '../shop-settings/shop-settings.validation';
 import { getBusinessWeek, weekdayShortLabelPt } from './business-week';
 import type {
   DashboardDayMetrics,
@@ -11,6 +10,7 @@ import type {
 type RecordRow = {
   pickupDate: Date;
   estimatedDistanceKm: number | null;
+  deliveryFeeAmount: { toString(): string } | number | null;
 };
 
 type DayBucket = {
@@ -45,6 +45,13 @@ function pickupDateYmd(pickupDate: Date): string {
   return pickupDate.toISOString().slice(0, 10);
 }
 
+function serializeMoney(value: RecordRow['deliveryFeeAmount']): number | null {
+  if (value == null) return null;
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  const parsed = Number(value.toString());
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
 /** Round-trip km from persisted one-way estimate (same formula as RecordsService.serialize). */
 export function roundTripKmFromOneWay(oneWayKm: number): number {
   return Math.round(oneWayKm * 2 * 10) / 10;
@@ -67,12 +74,8 @@ export class DashboardService {
 
   async getMetrics(shopId: string, now: Date = new Date()): Promise<DashboardMetricsResponse> {
     const week = getBusinessWeek(now);
-    const [tiersRows, records] = await Promise.all([
-      this.prisma.deliveryFeeTier.findMany({
-        where: { shopId },
-        orderBy: [{ minKm: 'asc' }, { createdAt: 'asc' }],
-        select: { minKm: true, maxKm: true, feeAmount: true },
-      }),
+    const [tierCount, records] = await Promise.all([
+      this.prisma.deliveryFeeTier.count({ where: { shopId } }),
       this.prisma.petRecord.findMany({
         where: {
           shopId,
@@ -84,16 +87,12 @@ export class DashboardService {
         select: {
           pickupDate: true,
           estimatedDistanceKm: true,
+          deliveryFeeAmount: true,
         },
       }),
     ]);
 
-    const tiers = tiersRows.map((tier) => ({
-      minKm: Number(tier.minKm),
-      maxKm: Number(tier.maxKm),
-      feeAmount: Number(tier.feeAmount),
-    }));
-    const hasDeliveryFeeTiers = tiers.length > 0;
+    const hasDeliveryFeeTiers = tierCount > 0;
 
     const byDay = new Map<string, DayBucket>();
     for (const day of week.days) {
@@ -111,20 +110,17 @@ export class DashboardService {
         record.estimatedDistanceKm == null ? null : Number(record.estimatedDistanceKm);
       if (oneWay == null || !Number.isFinite(oneWay) || oneWay < 0) {
         bucket.petsMissingDistance += 1;
-        bucket.petsUnresolvedFee += 1;
-        continue;
+      } else {
+        bucket.kmDriven += roundTripKmFromOneWay(oneWay);
       }
 
-      bucket.kmDriven += roundTripKmFromOneWay(oneWay);
-
-      const fee = resolveDeliveryFee(oneWay, tiers);
-      if (fee.feeAmount != null) {
-        bucket.deliveryFeesTotal += fee.feeAmount;
+      // Tele totals ALWAYS use the fee saved on the card — never recompute from delivery_fee_tiers.
+      const savedFee = serializeMoney(record.deliveryFeeAmount);
+      if (savedFee != null && savedFee >= 0) {
+        bucket.deliveryFeesTotal += savedFee;
       } else {
+        // Legacy cards (null) or missing fee: count as unresolved; do not invent amounts.
         bucket.petsUnresolvedFee += 1;
-        if (fee.outOfConfiguredRange || fee.status === 'above_maximum') {
-          bucket.petsOutOfFeeRange += 1;
-        }
       }
     }
 
@@ -163,6 +159,10 @@ export class DashboardService {
       weekEnd: week.weekEndYmd,
       hasDeliveryFeeTiers,
       kmBasis: 'estimated_round_trip',
+      /**
+       * Historical field: tier suggestions still use one-way km at registration time.
+       * Dashboard totals themselves sum PetRecord.deliveryFeeAmount (saved on the card).
+       */
       feeDistanceBasis: 'estimated_one_way',
       todayTotals: toPeriodTotals(todayBucket),
       weekTotals: toPeriodTotals(weekBucket),

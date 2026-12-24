@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { notFound, ValidationException } from '../common/errors';
 import type { FieldErrors } from '../common/errors';
@@ -10,6 +11,7 @@ import { PushService } from '../push/push.service';
 import { isPickupDateToday } from './notification-date';
 import type { RecordsChangedPayload } from '../realtime/realtime.types';
 import { ShopService } from '../shop/shop.service';
+import { resolveDeliveryFee } from '../shop-settings/shop-settings.validation';
 
 @Injectable()
 export class RecordsService {
@@ -72,13 +74,20 @@ export class RecordsService {
     const resolvedShopId = await this.resolveShopId(shopId);
     const estimate = await this.estimateSafely(input.address, resolvedShopId);
     const geocode = await this.geocodeSafely(input.address);
+    const deliveryFeeAmount = await this.resolveCreateDeliveryFee(
+      input.deliveryFeeAmount,
+      estimate?.estimatedDistanceKm ?? null,
+      resolvedShopId,
+    );
+    const { deliveryFeeAmount: _omitFee, ...createFields } = input;
     const record = await this.prisma.petRecord.create({
       data: {
         id: randomUUID(),
-        ...input,
+        ...createFields,
         shopId: resolvedShopId,
         pickupStatus: 'pendente',
         returnStatus: 'pendente',
+        deliveryFeeAmount: this.toDecimalMoney(deliveryFeeAmount),
         ...this.estimatePersistenceData(estimate),
         ...this.geocodePersistenceData(geocode),
       },
@@ -87,6 +96,91 @@ export class RecordsService {
     this.publishPetCreated(serialized, resolvedShopId);
     this.publishRecordsChanged({ reason: 'created', recordId: serialized.id }, resolvedShopId);
     return serialized;
+  }
+
+  /**
+   * Suggest a tele fee for an address using the shop's current tier table + distance estimate.
+   * Does not persist anything — used by the registration form to prefill / warn.
+   */
+  async suggestDeliveryFee(address: string, shopId?: string) {
+    const resolvedShopId = await this.resolveShopId(shopId);
+    const estimate = await this.estimateSafely(address, resolvedShopId);
+    const tiers = await this.loadShopFeeTiers(resolvedShopId);
+    const oneWay = estimate.estimatedDistanceKm;
+    const resolution =
+      oneWay == null
+        ? {
+            status: 'invalid_distance' as const,
+            feeAmount: null,
+            outOfConfiguredRange: false,
+            matchedTier: null,
+            lowestMinKm: tiers.length ? Math.min(...tiers.map((t) => t.minKm)) : null,
+            highestMaxKm: tiers.length ? Math.max(...tiers.map((t) => t.maxKm)) : null,
+          }
+        : resolveDeliveryFee(oneWay, tiers);
+
+    const estimatedDistanceKm = oneWay == null ? null : Number(oneWay);
+    const estimatedRoundTripDistanceKm =
+      estimatedDistanceKm == null ? null : Math.round(estimatedDistanceKm * 2 * 10) / 10;
+
+    return {
+      address,
+      estimatedDistanceKm,
+      estimatedRoundTripDistanceKm,
+      hasDeliveryFeeTiers: tiers.length > 0,
+      feeAmount: resolution.feeAmount,
+      status: resolution.status,
+      outOfConfiguredRange: resolution.outOfConfiguredRange,
+      lowestMinKm: resolution.lowestMinKm,
+      highestMaxKm: resolution.highestMaxKm,
+      /**
+       * Snapshot policy: when POST /records omits deliveryFeeAmount, the server
+       * persists this suggested feeAmount (or null when out of scope / no tiers /
+       * no distance) onto the new PetRecord.
+       */
+      createOmitsFeeUsesSuggestion: true as const,
+    };
+  }
+
+  private async loadShopFeeTiers(shopId: string) {
+    const rows = await this.prisma.deliveryFeeTier.findMany({
+      where: { shopId },
+      orderBy: [{ minKm: 'asc' }, { createdAt: 'asc' }],
+      select: { minKm: true, maxKm: true, feeAmount: true },
+    });
+    return rows.map((tier) => ({
+      minKm: Number(tier.minKm),
+      maxKm: Number(tier.maxKm),
+      feeAmount: Number(tier.feeAmount),
+    }));
+  }
+
+  /**
+   * Create-time fee persistence:
+   * - If the client sent an explicit deliveryFeeAmount (number or null), that wins
+   *   (reception override / custom fee) and the tier table is ignored.
+   * - If omitted, snapshot the current tier-table suggestion from estimated one-way km.
+   */
+  private async resolveCreateDeliveryFee(
+    explicit: number | null | undefined,
+    estimatedDistanceKm: number | null,
+    shopId: string,
+  ): Promise<number | null> {
+    if (explicit !== undefined) return explicit;
+    if (estimatedDistanceKm == null || !Number.isFinite(estimatedDistanceKm)) return null;
+    const tiers = await this.loadShopFeeTiers(shopId);
+    return resolveDeliveryFee(estimatedDistanceKm, tiers).feeAmount;
+  }
+
+  private toDecimalMoney(value: number | null): Prisma.Decimal | null {
+    if (value == null) return null;
+    return new Prisma.Decimal(Number(value).toFixed(2));
+  }
+
+  private serializeMoney(value: unknown): number | null {
+    if (value == null) return null;
+    if (typeof value === 'number') return value;
+    return Number((value as { toString(): string }).toString());
   }
 
   private publishPetCreated(record: any, shopId: string) {
@@ -163,6 +257,7 @@ export class RecordsService {
         observations: patch.observations,
         paymentStatus: patch.paymentStatus,
         outstandingAmount: patch.outstandingAmount,
+        deliveryFeeAmount: this.toDecimalMoney(patch.deliveryFeeAmount),
         pickupDate: patch.pickupDate,
         pickupTime: patch.pickupTime,
         ...(addressChanged ? this.estimatePersistenceData(estimate) : {}),
@@ -289,11 +384,8 @@ export class RecordsService {
   }
 
   private serialize(record: any) {
-    const outstandingAmount = record.outstandingAmount == null
-      ? null
-      : typeof record.outstandingAmount === 'number'
-        ? record.outstandingAmount
-        : Number(record.outstandingAmount.toString());
+    const outstandingAmount = this.serializeMoney(record.outstandingAmount);
+    const deliveryFeeAmount = this.serializeMoney(record.deliveryFeeAmount);
     const {
       paymentStatus,
       estimatedDistanceKm: _estimatedDistanceKm,
@@ -328,6 +420,7 @@ export class RecordsService {
       paymentStatus,
       paid: paymentStatus === 'pago',
       outstandingAmount,
+      deliveryFeeAmount,
       estimatedRoundTripDistanceKm,
       estimatedRoundTripDurationMin,
       createdAt: record.createdAt instanceof Date ? record.createdAt.toISOString() : (record.createdAt ?? null),

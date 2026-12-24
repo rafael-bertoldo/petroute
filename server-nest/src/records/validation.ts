@@ -1,6 +1,36 @@
 import { badRequest, FieldErrors, ValidationException } from '../common/errors';
 
 export type PaymentStatus = 'pago' | 'pendente' | 'indo_para_banho';
+
+/** Max tele fee (same ceiling as delivery_fee_tiers.feeAmount). */
+const DELIVERY_FEE_MAX = 999_999.99;
+
+function roundMoney(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+/**
+ * Parse optional/required delivery fee (tele) amounts.
+ * Allows 0.00 and any non-negative BRL value up to DELIVERY_FEE_MAX.
+ * `null` is allowed (unresolved / not charged yet).
+ */
+function parseDeliveryFeeAmount(
+  value: unknown,
+  fields: FieldErrors,
+  options: { required: boolean },
+): number | null | undefined {
+  if (value === undefined) {
+    if (options.required) fields.deliveryFeeAmount = 'Informe o valor da tele (R$ 0,00 ou mais), ou deixe em branco como nulo.';
+    return undefined;
+  }
+  if (value === null) return null;
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > DELIVERY_FEE_MAX) {
+    fields.deliveryFeeAmount = 'Informe um valor de tele válido (R$ 0,00 ou mais).';
+    return undefined;
+  }
+  return roundMoney(value);
+}
+
 export type CreateInput = {
   tutor: string;
   address: string;
@@ -10,9 +40,30 @@ export type CreateInput = {
   observations: string | null;
   paymentStatus: PaymentStatus;
   outstandingAmount: number | null;
+  /**
+   * Tele fee charged for this card.
+   * - `undefined`: omitted by client — server snapshots the tier-table suggestion at create time.
+   * - `null`: explicitly no fee (unresolved).
+   * - `number`: custom/override value saved on the card (ignores the tier table).
+   */
+  deliveryFeeAmount: number | null | undefined;
 };
 export type StatusPatch = { pickupStatus?: 'pendente' | 'a_caminho' | 'coletado'; returnStatus?: 'pendente' | 'a_caminho' | 'entregue' };
-export type DetailsPatch = { address: string; pets: string[]; observations: string | null; paymentStatus: PaymentStatus; outstandingAmount: number | null; pickupDate: Date; pickupTime: string };
+export type DetailsPatch = {
+  address: string;
+  pets: string[];
+  observations: string | null;
+  paymentStatus: PaymentStatus;
+  outstandingAmount: number | null;
+  /** Saved tele fee on the card (null = unresolved). Edits ignore the tier table. */
+  deliveryFeeAmount: number | null;
+  pickupDate: Date;
+  pickupTime: string;
+};
+
+export type DeliveryFeeSuggestionInput = {
+  address: string;
+};
 
 export function isObjectBody(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -82,8 +133,23 @@ export function validateCreate(body: unknown): CreateInput {
     fields.outstandingAmount = 'Valor pendente não deve ser informado quando pago ou indo para banho.';
   }
 
+  const own = (key: string) => Object.prototype.hasOwnProperty.call(body, key);
+  const deliveryFeeAmount = own('deliveryFeeAmount')
+    ? parseDeliveryFeeAmount(body.deliveryFeeAmount, fields, { required: false })
+    : undefined;
+
   if (Object.keys(fields).length) throw new ValidationException('Não foi possível salvar o cadastro.', fields);
-  return { tutor, address, pets, pickupDate: pickupDate!, pickupTime: pickupTimeValue as string, observations, paymentStatus: paymentStatus as PaymentStatus, outstandingAmount };
+  return {
+    tutor,
+    address,
+    pets,
+    pickupDate: pickupDate!,
+    pickupTime: pickupTimeValue as string,
+    observations,
+    paymentStatus: paymentStatus as PaymentStatus,
+    outstandingAmount,
+    deliveryFeeAmount,
+  };
 }
 
 export function validateDetails(body: unknown): DetailsPatch {
@@ -163,8 +229,43 @@ export function validateDetails(body: unknown): DetailsPatch {
     fields.outstandingAmount = 'Valor pendente não deve ser informado quando pago ou indo para banho.';
   }
 
+  let deliveryFeeAmount: number | null = null;
+  if (!own('deliveryFeeAmount')) {
+    fields.deliveryFeeAmount = 'Informe o valor da tele (R$ 0,00 ou mais), ou nulo.';
+  } else {
+    const parsed = parseDeliveryFeeAmount(body.deliveryFeeAmount, fields, { required: true });
+    if (parsed !== undefined) deliveryFeeAmount = parsed;
+  }
+
   if (Object.keys(fields).length) throw new ValidationException('Não foi possível atualizar os detalhes.', fields);
-  return { address, pets, observations, paymentStatus: paymentStatus as PaymentStatus, outstandingAmount, pickupDate: pickupDate!, pickupTime: pickupTimeValue as string };
+  return {
+    address,
+    pets,
+    observations,
+    paymentStatus: paymentStatus as PaymentStatus,
+    outstandingAmount,
+    deliveryFeeAmount,
+    pickupDate: pickupDate!,
+    pickupTime: pickupTimeValue as string,
+  };
+}
+
+export function validateDeliveryFeeSuggestion(body: unknown): DeliveryFeeSuggestionInput {
+  if (!isObjectBody(body)) badRequest();
+  const fields: FieldErrors = {};
+  if (
+    Object.prototype.hasOwnProperty.call(body, 'shopId') ||
+    Object.prototype.hasOwnProperty.call(body, 'storeId')
+  ) {
+    fields.shopId = 'A loja é definida pela sessão autenticada e não pode ser enviada no corpo.';
+  }
+  const address = typeof body.address === 'string' ? body.address.trim() : '';
+  if (!address) fields.address = 'Informe o endereço.';
+  else if (address.length > 240) fields.address = 'Use até 240 caracteres.';
+  if (Object.keys(fields).length) {
+    throw new ValidationException('Não foi possível sugerir o valor da tele.', fields);
+  }
+  return { address };
 }
 
 export function validateStatus(body: unknown): StatusPatch {

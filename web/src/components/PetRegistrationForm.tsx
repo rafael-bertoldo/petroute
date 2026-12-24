@@ -8,11 +8,17 @@ import {
   type FormEvent,
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
-import { ApiError, createRecord, type RecordField, type RecordFieldErrors } from '../api';
+import {
+  ApiError,
+  createRecord,
+  suggestDeliveryFee,
+  type RecordField,
+  type RecordFieldErrors,
+} from '../api';
 import { useAppStateContext } from '../hooks/AppStateProvider';
 import { formatPickupDate, getTodayIsoDate } from '../date';
 import { findActiveSameStreetRecords } from '../streetMatch';
-import type { CreateRecordInput, PaymentStatus, PetRecord } from '../types';
+import type { CreateRecordInput, DeliveryFeeSuggestion, PaymentStatus, PetRecord } from '../types';
 
 const SAVE_ERROR_MESSAGE = 'Não foi possível salvar o cadastro.';
 const MAX_PETS = 20;
@@ -140,7 +146,19 @@ function validateInput(input: CreateRecordInput): RecordFieldErrors {
     errors.outstandingAmount = 'Informe um valor pendente positivo.';
   }
 
+  if (
+    input.deliveryFeeAmount !== undefined &&
+    input.deliveryFeeAmount !== null &&
+    (!Number.isFinite(input.deliveryFeeAmount) || input.deliveryFeeAmount < 0)
+  ) {
+    errors.deliveryFeeAmount = 'Informe um valor de tele válido (R$ 0,00 ou mais).';
+  }
+
   return errors;
+}
+
+function formatBrl(value: number): string {
+  return value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 }
 
 const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistrationFormProps>(
@@ -165,6 +183,11 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
     const [observations, setObservations] = useState('');
     const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>('pago');
     const [outstandingAmount, setOutstandingAmount] = useState('');
+    const [deliveryFeeAmount, setDeliveryFeeAmount] = useState('');
+    const [deliveryFeeTouched, setDeliveryFeeTouched] = useState(false);
+    const [feeSuggestion, setFeeSuggestion] = useState<DeliveryFeeSuggestion | null>(null);
+    const [feeSuggestionLoading, setFeeSuggestionLoading] = useState(false);
+    const [feeSuggestionError, setFeeSuggestionError] = useState<string | null>(null);
     const [saving, setSaving] = useState(false);
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
     const [fieldErrors, setFieldErrors] = useState<RecordFieldErrors>({});
@@ -180,6 +203,9 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
     defaultPickupDateRef.current = defaultPickupDate;
     const previousDefaultPickupDateRef = useRef(defaultPickupDate);
     const pickupDateTouchedRef = useRef(false);
+    const deliveryFeeTouchedRef = useRef(false);
+    deliveryFeeTouchedRef.current = deliveryFeeTouched;
+    const feeSuggestionRequestRef = useRef(0);
 
     const isDirty =
       tutor !== '' ||
@@ -190,7 +216,8 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
       pickupTime !== '' ||
       observations !== '' ||
       paymentStatus !== 'pago' ||
-      outstandingAmount !== '';
+      outstandingAmount !== '' ||
+      deliveryFeeAmount !== '';
     const dirtyRef = useRef(isDirty);
     dirtyRef.current = isDirty;
 
@@ -222,6 +249,46 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
       tutorInputRef.current?.focus();
     }, [saving, focusTutorAfterSave]);
 
+    useEffect(() => {
+      const trimmed = address.trim();
+      if (trimmed.length < 5) {
+        setFeeSuggestion(null);
+        setFeeSuggestionError(null);
+        setFeeSuggestionLoading(false);
+        if (!deliveryFeeTouchedRef.current) setDeliveryFeeAmount('');
+        return;
+      }
+
+      const requestId = ++feeSuggestionRequestRef.current;
+      const timer = window.setTimeout(() => {
+        setFeeSuggestionLoading(true);
+        setFeeSuggestionError(null);
+        void suggestDeliveryFee(trimmed)
+          .then((suggestion) => {
+            if (requestId !== feeSuggestionRequestRef.current) return;
+            setFeeSuggestion(suggestion);
+            if (!deliveryFeeTouchedRef.current) {
+              setDeliveryFeeAmount(
+                suggestion.feeAmount == null ? '' : String(suggestion.feeAmount),
+              );
+            }
+          })
+          .catch(() => {
+            if (requestId !== feeSuggestionRequestRef.current) return;
+            setFeeSuggestion(null);
+            setFeeSuggestionError('Não foi possível sugerir o valor da tele para este endereço.');
+          })
+          .finally(() => {
+            if (requestId !== feeSuggestionRequestRef.current) return;
+            setFeeSuggestionLoading(false);
+          });
+      }, 450);
+
+      return () => {
+        window.clearTimeout(timer);
+      };
+    }, [address]);
+
     function updateSaving(next: boolean): void {
       savingRef.current = next;
       setSaving(next);
@@ -251,6 +318,12 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
       setObservations('');
       setPaymentStatus('pago');
       setOutstandingAmount('');
+      setDeliveryFeeAmount('');
+      setDeliveryFeeTouched(false);
+      deliveryFeeTouchedRef.current = false;
+      setFeeSuggestion(null);
+      setFeeSuggestionError(null);
+      setFeeSuggestionLoading(false);
       setFieldErrors({});
       setErrorMessage(null);
       setTutorSuggestionsOpen(false);
@@ -403,6 +476,8 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
       event.preventDefault();
       if (savingRef.current) return;
 
+      const trimmedFee = deliveryFeeAmount.trim();
+      const parsedFee = trimmedFee === '' ? null : Number(trimmedFee);
       const input: CreateRecordInput = {
         tutor: tutor.trim(),
         address: address.trim(),
@@ -413,6 +488,8 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
         paid: paymentStatus === 'pago',
         paymentStatus,
         outstandingAmount: paymentStatus === 'pendente' ? Number(outstandingAmount) : undefined,
+        // Always send explicit fee so the card stores reception's value (suggested or overridden).
+        deliveryFeeAmount: parsedFee,
       };
 
       const localErrors = validateInput(input);
@@ -681,6 +758,86 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
             </div>
           )}
         </fieldset>
+
+        <div className="form-field">
+          <label htmlFor={`${idPrefix}-delivery-fee-amount`}>Valor da tele</label>
+          <input
+            id={`${idPrefix}-delivery-fee-amount`}
+            name="deliveryFeeAmount"
+            type="number"
+            min="0"
+            step="0.01"
+            value={deliveryFeeAmount}
+            onChange={(event) => {
+              setDeliveryFeeTouched(true);
+              deliveryFeeTouchedRef.current = true;
+              setDeliveryFeeAmount(event.target.value);
+              clearFieldError('deliveryFeeAmount');
+              clearStatus();
+            }}
+            aria-invalid={Boolean(fieldErrors.deliveryFeeAmount)}
+            aria-describedby={
+              [
+                fieldErrors.deliveryFeeAmount ? `${idPrefix}-delivery-fee-amount-error` : null,
+                feeSuggestion?.outOfConfiguredRange ? `${idPrefix}-delivery-fee-out-of-range` : null,
+                feeSuggestionLoading ? `${idPrefix}-delivery-fee-loading` : null,
+              ]
+                .filter(Boolean)
+                .join(' ') || undefined
+            }
+            disabled={saving}
+            placeholder="Sugestão pelas faixas da loja"
+          />
+          {feeSuggestionLoading ? (
+            <p className="field-hint" id={`${idPrefix}-delivery-fee-loading`}>
+              Calculando sugestão pela distância…
+            </p>
+          ) : null}
+          {!feeSuggestionLoading &&
+          feeSuggestion &&
+          feeSuggestion.feeAmount != null &&
+          !feeSuggestion.outOfConfiguredRange ? (
+            <p className="field-hint">
+              Sugestão da tabela: {formatBrl(feeSuggestion.feeAmount)}
+              {feeSuggestion.estimatedDistanceKm != null
+                ? ` (ida ~ ${feeSuggestion.estimatedDistanceKm.toLocaleString('pt-BR', {
+                    maximumFractionDigits: 1,
+                  })} km)`
+                : ''}
+              . Você pode alterar este valor.
+            </p>
+          ) : null}
+          {!feeSuggestionLoading && feeSuggestion?.outOfConfiguredRange ? (
+            <p className="field-warning" id={`${idPrefix}-delivery-fee-out-of-range`} role="alert">
+              Distância fora do alcance configurado
+              {feeSuggestion.highestMaxKm != null
+                ? ` (acima de ${feeSuggestion.highestMaxKm.toLocaleString('pt-BR', {
+                    maximumFractionDigits: 1,
+                  })} km)`
+                : ''}
+              . Informe um valor customizado para esta tele.
+            </p>
+          ) : null}
+          {!feeSuggestionLoading && feeSuggestion && !feeSuggestion.hasDeliveryFeeTiers ? (
+            <p className="field-hint">
+              Faixas de tele não configuradas. Informe o valor cobrado nesta entrega.
+            </p>
+          ) : null}
+          {feeSuggestionError ? (
+            <p className="field-hint" role="status">
+              {feeSuggestionError}
+            </p>
+          ) : null}
+          {fieldErrors.deliveryFeeAmount && (
+            <span
+              className="field-error"
+              id={`${idPrefix}-delivery-fee-amount-error`}
+              role="alert"
+            >
+              {fieldErrors.deliveryFeeAmount}
+            </span>
+          )}
+        </div>
 
         <div className="form-field">
           <label htmlFor={`${idPrefix}-pet-0`}>Pets</label>

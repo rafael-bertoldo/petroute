@@ -147,6 +147,10 @@ model PetRecord {
   observations         String?
   paymentStatus        PaymentStatus @default(indo_para_banho)
   outstandingAmount    Decimal?      @db.Decimal(10, 2)
+  /// Valor da tele (taxa de entrega) cobrado neste card.
+  /// Snapshot independente das faixas em `delivery_fee_tiers`: edições futuras
+  /// na tabela de configuração NÃO alteram cards já gravados.
+  deliveryFeeAmount    Decimal?      @db.Decimal(10, 2)
   estimatedDistanceKm  Float?
   estimatedDurationMin Float?
   estimatedOriginAddress String?
