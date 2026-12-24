@@ -30,8 +30,10 @@ mobile/ ──► EAS (workflow_dispatch + EXPO_TOKEN) ──► development | p
 
 | Escopo | Node | Lockfile | Workspaces |
 | --- | --- | --- | --- |
-| API + Web (`server-nest`, `web`) | `.nvmrc` → **20** | `package-lock.json` (raiz) | npm workspaces na raiz |
-| Mobile (`mobile/`) | **≥ 22.13.0** (`engines`) | `mobile/package-lock.json` | fora dos workspaces (React 19 vs 18) |
+| API + Web (`server-nest`, `web`) | `.nvmrc` → **22** | `package-lock.json` (raiz) | npm workspaces na raiz |
+| Mobile (`mobile/`) | **≥ 22.13.0** (`engines`); CI usa `.nvmrc` | `mobile/package-lock.json` | fora dos workspaces (React 19 vs 18) |
+
+O `.nvmrc` foi alinhado para **22** porque `vitest@5` / `jsdom@31` do `web` e o `engines` do mobile exigem Node 22+. No Node 20 os testes web falham no worker do Vitest (`undici`). Railway (Nixpacks) lê `.nvmrc`.
 
 ### Railway (fonte da verdade: `railway.json`)
 
@@ -63,8 +65,8 @@ Overrides opcionais via Variables do GitHub: `STAGING_BASE_URL`, `PRODUCTION_BAS
 
 | Job (nome do check) | O que faz |
 | --- | --- |
-| **Server & Web** | `npm ci` → `prisma:generate` → `typecheck` → `test` (server + web) → `build` |
-| **Mobile** | em `mobile/`: `npm ci` → `typecheck` → `test` (Node 22) |
+| **Server & Web** | `npm ci` → `prisma:generate` → `typecheck` → `build` → `test` (server + web). O build vem antes dos testes porque `deployment.spec.ts` exige `web/dist`. |
+| **Mobile** | em `mobile/`: `npm ci` → `typecheck` → `test` |
 
 `DATABASE_URL` no job Server & Web é uma URL **dummy** só para o Prisma 7 carregar `prisma.config.ts` no `generate`/build. Não há conexão real nem segredo.
 
@@ -186,6 +188,17 @@ Alinhado a `.opencode/agents/devops.md`.
 
 ### 4.1 Falha de CI
 
+Falha conhecida em `develop` (código de aplicação — o DevOps **não** altera `server-nest/`):
+
+- Job **Server & Web**, passo `Test server`
+- Suíte: `server-nest/test/auth-06-hardening.spec.ts`
+- Caso: `hides shop B records, invites, and devices from shop A as 404 and keeps lists shop-scoped`
+- Resultado: `expect(details.status).toBe(404)` recebeu **422**
+- Comando: `npm run test -w server-nest`
+- Causa provável (fato): `PATCH /api/records/:id/details` valida o corpo **antes** de resolver o tenant. O teste envia `address/pets/observations/paymentStatus/pickupDate/pickupTime` sem `deliveryFeeAmount`, e `validateDetails` exige esse campo (`Informe o valor da tele...`). Hipótese: o 404 de isolamento só ocorre se o payload passar na validação.
+
+Até o PO/backend corrigir esse teste ou a ordem de validação, o check **Server & Web** permanece vermelho. Não mascarar com `continue-on-error`.
+
 1. Abrir o job vermelho no GitHub Actions.
 2. Anotar **estágio** (install / prisma / typecheck / test / build).
 3. Copiar comando e trecho relevante do log.
@@ -248,6 +261,6 @@ Não é obrigatório rodar o suite completo de testes neste documento; o CI no G
 | `.github/workflows/mobile-eas.yml` | EAS manual |
 | `railway.json` | Build / migrate / start / healthcheck Railway |
 | `.railwayignore` | Exclusões de upload Railway |
-| `.nvmrc` | Node do monorepo (API + Web) |
+| `.nvmrc` | Node 22 do monorepo (API, Web e Mobile/EAS) |
 | `mobile/eas.json` | Perfis EAS do app motorista |
 | `docs/ci-cd.md` | Este guia |
