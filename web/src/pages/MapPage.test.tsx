@@ -124,4 +124,31 @@ describe('MapPage', () => {
     expect(screen.getByText('tracking-idle')).toBeTruthy();
     expect(screen.getByText('Sem localização no mapa')).toBeTruthy();
   });
+
+  it('treats returning-to-store as live tracking even without an a_caminho trip', async () => {
+    appState.current = {
+      items: [record({ pickupStatus: 'coletado', latitude: -30.1, longitude: -51.2 })],
+      returningToStore: true,
+    };
+    getDriverLocationMock.mockResolvedValue({
+      tracking: true,
+      location: {
+        driverId: 'single-driver',
+        lat: -30.05,
+        lng: -51.21,
+        accuracyM: null,
+        heading: null,
+        speedMps: null,
+        timestamp: '2026-12-24T12:10:00.000Z',
+        updatedAt: '2026-12-24T12:10:00.000Z',
+      },
+    });
+
+    render(<MapPage />);
+
+    expect(await screen.findByText('Localização do motorista em tempo real.')).toBeTruthy();
+    expect(screen.getByText('Motorista retornando à loja')).toBeTruthy();
+    expect(screen.getByText('marker:-30.05')).toBeTruthy();
+    expect(screen.getByText('tracking-live')).toBeTruthy();
+  });
 });
