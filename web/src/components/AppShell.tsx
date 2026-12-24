@@ -1,14 +1,12 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { useAppStateContext } from '../hooks/AppStateProvider';
 import { useAuth } from '../hooks/AuthProvider';
 import type { Theme } from '../theme';
 import PetRegistrationModal from './PetRegistrationModal';
 import PrimaryNavigation from './PrimaryNavigation';
-import RealtimeStatusBadge from './RealtimeStatusBadge';
+import RealtimeReconnectModal from './RealtimeReconnectModal';
 import ThemeToggle from './ThemeToggle';
-
-const OPERATIONAL_ROUTES = new Set(['/pets-do-dia', '/agenda', '/motorista', '/mapa']);
 
 type AppShellProps = {
   theme: Theme;
@@ -20,8 +18,6 @@ export default function AppShell({ theme, onToggleTheme, children }: AppShellPro
   const { refresh, state } = useAppStateContext();
   const { user, logout } = useAuth();
   const navigate = useNavigate();
-  const { pathname } = useLocation();
-  const showRealtimeStatus = OPERATIONAL_ROUTES.has(pathname);
   const [registrationOpen, setRegistrationOpen] = useState(false);
   const [announcement, setAnnouncement] = useState<string | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
@@ -74,7 +70,6 @@ export default function AppShell({ theme, onToggleTheme, children }: AppShellPro
               <span aria-hidden="true">+</span>
               <span>Cadastrar</span>
             </button>
-            {showRealtimeStatus && <RealtimeStatusBadge />}
             <ThemeToggle theme={theme} onToggle={onToggleTheme} />
             <div className="sidebar-account" aria-label="Conta">
               {user && (
@@ -104,6 +99,8 @@ export default function AppShell({ theme, onToggleTheme, children }: AppShellPro
         onClose={closeRegistration}
         onCreated={handleCreated}
       />
+
+      <RealtimeReconnectModal />
 
       {announcement && (
         <p className="app-toast form-success" role="status">

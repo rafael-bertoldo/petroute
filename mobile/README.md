@@ -156,7 +156,7 @@ mobile/
 ```
 
 TanStack Query is wired in `app/_layout.tsx`; realtime events are the primary
-refresh signal and it polls `GET /api/records` every 5 minutes (300000 ms)
+refresh signal and it polls `GET /api/records` every 1 hour (3600000 ms)
 while the app is active as a fallback. Notifications, location, maps and EAS
 configuration are added by later cards and are intentionally absent here.
 

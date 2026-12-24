@@ -16,6 +16,7 @@ export class RecordsService {
   private readonly logger = new Logger(RecordsService.name);
   // Injectable field (not constructor param) so Nest DI metadata is unaffected.
   private now: () => Date = () => new Date();
+  private readonly geocodeAttempted = new Set<string>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -40,15 +41,37 @@ export class RecordsService {
       this.prisma.petRecord.findMany({ where: { shopId: resolvedShopId }, orderBy: { createdAt: 'desc' } }),
       this.prisma.appState.findUnique({ where: { shopId: resolvedShopId } }),
     ]);
+    await this.backfillMissingGeocodes(items, resolvedShopId);
     return {
       items: items.map((item) => this.serialize(item)),
       returningToStore: state?.returningToStore ?? false,
     };
   }
 
+  private async backfillMissingGeocodes(items: Array<{ id: string; address: string; latitude?: number | null }>, shopId: string) {
+    const missing = items.filter((item) => item.latitude == null && !this.geocodeAttempted.has(item.id)).slice(0, 5);
+    for (const item of missing) {
+      this.geocodeAttempted.add(item.id);
+      const geocode = await this.geocodeSafely(item.address);
+      if (geocode.latitude == null || geocode.longitude == null) continue;
+      try {
+        await this.prisma.petRecord.updateMany({
+          where: { id: item.id, shopId },
+          data: this.geocodePersistenceData(geocode),
+        });
+        item.latitude = geocode.latitude;
+        (item as { longitude?: number | null }).longitude = geocode.longitude;
+        (item as { geocodedAt?: Date | null }).geocodedAt = geocode.geocodedAt;
+      } catch (error) {
+        this.logger.warn(`Record geocode persist failed: ${(error as Error)?.message ?? 'unknown error'}`);
+      }
+    }
+  }
+
   async create(input: CreateInput, shopId?: string) {
     const resolvedShopId = await this.resolveShopId(shopId);
     const estimate = await this.estimateSafely(input.address);
+    const geocode = await this.geocodeSafely(input.address);
     const record = await this.prisma.petRecord.create({
       data: {
         id: randomUUID(),
@@ -57,6 +80,7 @@ export class RecordsService {
         pickupStatus: 'pendente',
         returnStatus: 'pendente',
         ...this.estimatePersistenceData(estimate),
+        ...this.geocodePersistenceData(geocode),
       },
     });
     const serialized = this.serialize(record);
@@ -131,6 +155,7 @@ export class RecordsService {
       const addressChanged = typeof existing.address === 'string'
         && existing.address.trim() !== patch.address;
       const estimate = addressChanged ? await this.estimateSafely(patch.address) : null;
+      const geocode = addressChanged ? await this.geocodeSafely(patch.address) : null;
 
       const data = {
         address: patch.address,
@@ -141,6 +166,7 @@ export class RecordsService {
         pickupDate: patch.pickupDate,
         pickupTime: patch.pickupTime,
         ...(addressChanged ? this.estimatePersistenceData(estimate) : {}),
+        ...(addressChanged ? this.geocodePersistenceData(geocode) : {}),
       };
       const written = await this.prisma.petRecord.updateMany({
         where: { id: existing.id, shopId: resolvedShopId },
@@ -219,6 +245,33 @@ export class RecordsService {
     }
   }
 
+  private async geocodeSafely(address: string) {
+    try {
+      if (typeof this.estimator.geocodeAddress !== 'function') {
+        return { latitude: null, longitude: null, geocodedAt: null };
+      }
+      const coords = await this.estimator.geocodeAddress(address);
+      if (!coords) return { latitude: null, longitude: null, geocodedAt: null };
+      return { latitude: coords.latitude, longitude: coords.longitude, geocodedAt: this.now() };
+    } catch (error) {
+      this.logger.warn(`Record geocode failed unexpectedly: ${(error as Error)?.message ?? 'unknown error'}`);
+      return { latitude: null, longitude: null, geocodedAt: null };
+    }
+  }
+
+  private geocodePersistenceData(geocode: {
+    latitude: number | null;
+    longitude: number | null;
+    geocodedAt: Date | null;
+  } | null) {
+    if (!geocode) return {};
+    return {
+      latitude: geocode.latitude,
+      longitude: geocode.longitude,
+      geocodedAt: geocode.geocodedAt,
+    };
+  }
+
   private estimatePersistenceData(estimate: {
     estimatedDistanceKm: number | null;
     estimatedDurationMin: number | null;
@@ -251,6 +304,9 @@ export class RecordsService {
       estimatedRoundTripDurationMin: _legacyRoundTripDurationMin,
       // multitenant internal field (never exposed by public API contract)
       shopId: _shopId,
+      latitude: _latitude,
+      longitude: _longitude,
+      geocodedAt: _geocodedAt,
       ...serialized
     } = record;
     const estimatedDistanceKm = record.estimatedDistanceKm == null
@@ -275,6 +331,9 @@ export class RecordsService {
       estimatedRoundTripDurationMin,
       createdAt: record.createdAt instanceof Date ? record.createdAt.toISOString() : (record.createdAt ?? null),
       completed: record.pickupStatus === 'coletado' && record.returnStatus === 'entregue',
+      latitude: record.latitude == null ? null : Number(record.latitude),
+      longitude: record.longitude == null ? null : Number(record.longitude),
+      geocodedAt: record.geocodedAt instanceof Date ? record.geocodedAt.toISOString() : (record.geocodedAt ?? null),
     };
   }
 

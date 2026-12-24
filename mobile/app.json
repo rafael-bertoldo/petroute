@@ -42,6 +42,12 @@
         {
           "color": "#ffffff"
         }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "O PetRoute Motorista usa sua localização para a recepção acompanhar coletas, devoluções e o retorno à loja."
+        }
       ]
     ],
     "extra": {

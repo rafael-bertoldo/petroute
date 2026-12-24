@@ -10,8 +10,8 @@
 - REST remains the source of truth: `GET /api/records` and existing PATCH endpoints keep current behavior.
 - Realtime is additive (no breaking REST changes).
 - WebSocket/push does not guarantee delivery when the app is closed/suspended; clients must recover via REST refetch.
-- Web/mobile clients use WebSocket as the primary update mechanism and keep a 5-minute polling fallback (`GET /api/records`) for recovery/reconciliation.
-- Do not implement GPS/location streaming in this milestone (only reserve event names).
+- Web/mobile clients use WebSocket as the primary update mechanism and keep a 1-hour polling fallback (`GET /api/records`) for recovery/reconciliation.
+- GPS/location streaming is implemented for active driver trips (see section 7).
 
 ## 2. Transport
 
@@ -195,15 +195,79 @@ Rules:
 - Reception client: dedupe by `eventId`, then refetch `GET /api/driver-invites` and `GET /api/driver-devices`. REST remains the source of truth.
 - On the first revoke, every connected driver socket whose `socket.data` holds that `driver_devices.id` receives `realtime.error` `{ code: "UNAUTHORIZED", message: "Não autorizado para conectar no realtime." }` and is disconnected. Unidentified flag-off sockets are not targeted; the driver app revalidates `GET /api/auth/driver/me` while open.
 
-## 7. Reserved future events (contract only, NO implementation)
+## 7. Driver location (realtime map)
 
+Tracking is active when the shop has at least one record with `pickupStatus === "a_caminho"` or `returnStatus === "a_caminho"`, **or** `returningToStore === true`.
+
+### 7.1 `driver.location.update` (driver -> server)
+
+Sent by the driver app while tracking is active and the app is in the foreground.
+
+Payload (not wrapped in the server envelope):
 ```json
-{ "event": "driver.location.updated", "payload": { "driverId": "...", "lat": 0, "lng": 0, "accuracyM": 0, "heading": 0, "speedMps": 0, "recordId": "..." } }
-{ "event": "driver.tracking.started", "payload": { "driverId": "...", "recordId": "...", "phase": "pickup|return" } }
-{ "event": "driver.tracking.stopped", "payload": { "driverId": "...", "recordId": "...", "reason": "completed|cancelled|manual" } }
+{ "lat": -30.03, "lng": -51.23, "accuracy": 12, "heading": 90, "speed": 4.2, "timestamp": "2026-12-24T12:00:00.000Z" }
 ```
 
-These names/payloads are reserved; adding them must be backward-compatible (new events, same envelope).
+Rules:
+- `lat`/`lng` required finite numbers in range; `accuracy`/`heading`/`speed` optional; `timestamp` required ISO-8601.
+- Invalid payload: emit `realtime.error` `{ code: "VALIDATION_ERROR", message: "Localização inválida." }` and keep the connection.
+- Only `client=driver` may send this event.
+- Throttle: at most one accepted update per socket every 5 seconds. Excess updates are dropped. Invalid payloads do not consume the window.
+- If tracking is **not** active, the update is ignored and the last stored location is preserved.
+- Accepted updates persist the last location for the shop and broadcast `driver.location.updated` to reception.
+
+### 7.2 `driver.location.updated` (server -> reception)
+
+Standard envelope. Payload:
+```json
+{
+  "driverId": "single-driver",
+  "lat": -30.03,
+  "lng": -51.23,
+  "accuracyM": 12,
+  "heading": 90,
+  "speedMps": 4.2,
+  "timestamp": "2026-12-24T12:00:00.000Z",
+  "updatedAt": "2026-12-24T12:00:05.000Z"
+}
+```
+
+When a driver device id is known, `driverId` is that `driver_devices.id`. Flag off: emit to `role:reception`. Flag on: emit only to `shop:<shopId>:reception`.
+
+### 7.3 REST resync — `GET /api/driver/location`
+
+Auth: same as other business routes (`user` or `driver` when `AUTH_ENFORCE=true`).
+
+Response `200`:
+```json
+{
+  "tracking": true,
+  "location": {
+    "driverId": "single-driver",
+    "lat": -30.03,
+    "lng": -51.23,
+    "accuracyM": 12,
+    "heading": 90,
+    "speedMps": 4.2,
+    "timestamp": "2026-12-24T12:00:00.000Z",
+    "updatedAt": "2026-12-24T12:00:05.000Z"
+  }
+}
+```
+
+`location` is `null` when the shop has never stored a position. `tracking` reflects the current operational status. Reception uses this on map open and socket reconnect.
+
+When tracking is inactive, the map still shows `location` as the **last active location**.
+
+### 7.4 Record coordinates
+
+`GET /api/records` items include nullable `latitude`, `longitude`, `geocodedAt`. Geocoding uses Nominatim/OSM on create and when the address changes. Failure stores null and never blocks create/update.
+
+Next pickups on the map: today's non-completed records. Records without coordinates stay in the side list with badge `Sem localização no mapa`.
+
+### 7.5 Tracking events (optional, reserved names now used as documentation)
+
+`driver.tracking.started` / `driver.tracking.stopped` remain optional. Clients derive tracking from `GET /api/records` (`a_caminho` / `returningToStore`) plus `GET /api/driver/location`.
 
 ## 8. Error shape (realtime)
 
@@ -306,7 +370,7 @@ Web:
 
 ## 12. Security/observability notes
 
-- No GPS/location data in this milestone.
+- Location payloads contain coordinates and device/shop ids only; do not log raw tokens.
 - Do not log full payloads with unnecessary personal data; log event type, eventId, room, result.
 - Rate-limit/replay protection is minimal due to no-login model; token env provides basic gate.
 - REST remains functional if realtime/push fails.

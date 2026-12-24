@@ -9,10 +9,12 @@ import {
   View,
 } from 'react-native';
 
+import { LocationShareBanner } from '../src/components/LocationShareBanner';
 import { NavButton } from '../src/components/NavButton';
 import { OfflineBanner } from '../src/components/OfflineBanner';
 import { RecordCard } from '../src/components/RecordCard';
 import { ReturningToggle } from '../src/components/ReturningToggle';
+import { useLocationShareStatus } from '../src/hooks/useDriverLocationShare';
 import { useAppTheme } from '../src/hooks/useAppTheme';
 import { useIsOnline } from '../src/hooks/useIsOnline';
 import { useRecords } from '../src/hooks/useRecords';
@@ -85,6 +87,7 @@ export default function HomeScreen() {
   const [refreshing, setRefreshing] = useState(false);
 
   const returningToStore = data?.returningToStore ?? false;
+  const locationShareStatus = useLocationShareStatus();
 
   function handleReturningToggle() {
     if (returningMutation.isPending) {
@@ -178,6 +181,7 @@ export default function HomeScreen() {
   return (
     <View style={[styles.screen, { backgroundColor: theme.colors.background }]}>
       <OfflineBanner visible={!online} />
+      <LocationShareBanner status={locationShareStatus} theme={theme} />
       <ReturningToggle
         returningToStore={returningToStore}
         pending={returningMutation.isPending}

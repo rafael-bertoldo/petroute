@@ -16,6 +16,7 @@ import {
   CheckingDeviceScreen,
 } from '../src/components/BindDeviceScreen';
 import { useAppLifecycle } from '../src/hooks/useAppLifecycle';
+import { useDriverLocationShare } from '../src/hooks/useDriverLocationShare';
 import { useAppTheme } from '../src/hooks/useAppTheme';
 import { queryClient } from '../src/query/queryClient';
 import type { AppTheme } from '../src/theme/tokens';
@@ -28,6 +29,7 @@ import type { AppTheme } from '../src/theme/tokens';
  */
 function AppLifecycle() {
   useAppLifecycle();
+  useDriverLocationShare();
   return null;
 }
 

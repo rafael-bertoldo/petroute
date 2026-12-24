@@ -275,7 +275,7 @@ Validation messages already defined for registration remain unchanged. New messa
 
 ## Polling e tempo real
 - WebSocket (`records.changed` / eventos de domínio) é o mecanismo primário de atualização; ao receber evento relevante o cliente deve refetch de `GET /api/records` (ou invalidar query).
-- Fallback de reconciliação: ambas as páginas chamam `GET /api/records` imediatamente e depois a cada **300000 ms** (5 min), mesmo com WS conectado.
+- Fallback de reconciliação: ambas as páginas chamam `GET /api/records` imediatamente e depois a cada **3600000 ms** (1 h), mesmo com WS conectado.
 - Do not switch to the loading state on every tick; preserve current data during updates.
 - A polling failure after the first success must be silent (preserve the last data). Failure on the first load shows the existing error state.
 - Healthcheck de infraestrutura: `GET /api/health` retorna `200` `{ "ok": true }` sem consultar DB/serviços externos (usado pelo Railway).
@@ -314,7 +314,8 @@ Global button: text `Retornando a loja`, `aria-pressed={returningToStore}`, and 
 ## Mobile (app motorista)
 - The mobile driver app consumes the existing endpoints unchanged: `GET /api/records`, `PATCH /api/records/:id`, and `PATCH /api/state`. No mobile-specific endpoint, field, or transition is added.
 - The API base URL is configured through `EXPO_PUBLIC_API_URL` and must end with `/api` (same normalization rule as the frontend).
-- WebSocket é o mecanismo primário de atualização; fallback de reconciliação: refetch de `GET /api/records` a cada **300000 ms** (5 min), somente com app ativo (`refetchIntervalInBackground: false`) até evolução do contrato realtime.
+- WebSocket é o mecanismo primário de atualização; fallback de reconciliação: refetch de `GET /api/records` a cada **3600000 ms** (1 h), somente com app ativo (`refetchIntervalInBackground: false`) até evolução do contrato realtime.
+- Localização: o app envia `driver.location.update` somente com status ativo (`a_caminho` de coleta/devolução ou `returningToStore`).
 - Client errors are parsed from the existing single envelope into the `ApiError` shape (`code`, `message`, `fields`); the app does not change the envelope. Technical decisions are recorded in [MOBILE.md](/home/bertoldo/projects/personal/petroute/MOBILE.md).
 
 ## Upcoming Functional Contract
@@ -365,8 +366,8 @@ Contrato detalhado: [`docs/realtime-contract.md`](/home/bertoldo/projects/person
 - Eventos MVP: `pet.created` (após `POST /api/records`, para driver e reception da loja da mutação) e `pet.return.ready` (após `POST /api/records/:id/notify-return-ready`, para driver e reception da loja da mutação, sem alterar status). Endpoint notify-return-ready: `200 { "ok": true, "eventId": "..." }`; `404/422` envelope padrão.
 - Evento aditivo de sync: `records.changed` (para driver e reception da loja da mutação) emitido em mutações que podem alterar o estado de `GET /api/records` (`create/updateDetails/updateStatus/delete/setState`), payload `{ reason: 'created'|'updated'|'status'|'deleted'|'state'|'notify', recordId?: string }`; clientes devem deduplicar por `eventId` e refazer `GET /api/records`.
 - Evento aditivo AUTH-09: `driver.device.changed` (somente reception da loja) após claim bem-sucedido ou primeira revogação, payload `{ reason: 'claimed'|'revoked', deviceId: string }` sem código, token ou hash. A página Motoristas refaz `GET /api/driver-invites` e `GET /api/driver-devices`. Na primeira revogação, sockets identificados daquele aparelho recebem `realtime.error` `UNAUTHORIZED` e são desconectados.
-- Eventos futuros (somente contrato, sem implementação): `driver.location.updated`, `driver.tracking.started`, `driver.tracking.stopped`.
+- Localização do motorista: WS `driver.location.update` (driver -> server) e `driver.location.updated` (server -> reception). REST `GET /api/driver/location` devolve `{ tracking, location }` com a última posição persistida. Tracking ativo: algum cadastro `a_caminho` ou `returningToStore`. Sem status ativo, a recepção mostra a última localização ativa. Cadastros expõem `latitude`/`longitude`/`geocodedAt` (geocode Nominatim, falha = null).
 - Push foundation (best-effort): `POST/DELETE /api/push/register` registra token Expo (`ExponentPushToken...`) para `client=driver`; AUTH-04 já protege essas rotas e, com a flag ligada, grava a loja do ator (o cliente não envia `shopId`). Envio via Expo Push API em `pet.created`/`pet.return.ready` usa o shop id do evento. Com `AUTH_ENFORCE=true`, um push cuja linha de `driver_devices` (`shopId` + `deviceId`) está revogada ou ausente não recebe o envio. Com a flag desligada, o envio permanece o caminho atual (loja padrão, sem join extra de device). Falha de push não quebra REST.
 
 ## Out of Scope
-Authentication/login completo, edição/exclusão por perfil, status por pet individual, GPS/location streaming em tempo real (apenas contrato reservado), push para cliente final, garantia de entrega com app fechado além do push best-effort suportado pelo SO/provedor, offline completo, filtros e paginação.
+Authentication/login completo, edição/exclusão por perfil, status por pet individual, rastreamento em background prolongado, histórico de rota, push para cliente final, garantia de entrega com app fechado além do push best-effort suportado pelo SO/provedor, offline completo, filtros e paginação.

@@ -13,7 +13,7 @@ import {
 } from '../realtime';
 
 // Fallback sync only; real-time updates are primary (see websocket subscriptions below).
-const POLL_INTERVAL_MS = 300000; // 5 minutes
+const POLL_INTERVAL_MS = 3600000; // 1 hour
 /** A request pending this long is treated as stuck and replaced on the next tick. */
 const REQUEST_TIMEOUT_MS = 10000;
 
@@ -44,7 +44,7 @@ type UseAppStateOptions = {
 
 /**
  * Shared polling hook for the reception and driver pages.
- * Fetches immediately and then every 5 minutes as a fallback, keeping the last
+ * Fetches immediately and then every 1 hour as a fallback, keeping the last
  * successful data during transient failures. Real-time WS events are the
  * primary update mechanism and trigger an immediate refetch.
  */

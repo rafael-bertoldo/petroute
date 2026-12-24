@@ -11,6 +11,8 @@ import type {
   PickupStatus,
   ReturnStatus,
   RevokeDriverDeviceResponse,
+  DriverLocationSnapshot,
+  DriverLocationState,
 } from './types';
 import { getAccessToken, refreshAccessTokenOnce, clearAccessToken, getApiUrl, notifyUnauthorized } from './authSession';
 import { toPublicDriverDevice, toPublicDriverInvite } from './driverInvites';
@@ -242,7 +244,24 @@ function isPetRecord(value: unknown): value is PetRecord {
     (record.estimatedDurationMin === undefined || record.estimatedDurationMin === null || typeof record.estimatedDurationMin === 'number') &&
     (record.estimatedRoundTripDistanceKm === undefined || record.estimatedRoundTripDistanceKm === null || typeof record.estimatedRoundTripDistanceKm === 'number') &&
     (record.estimatedRoundTripDurationMin === undefined || record.estimatedRoundTripDurationMin === null || typeof record.estimatedRoundTripDurationMin === 'number') &&
-    (record.estimatedOriginAddress === undefined || record.estimatedOriginAddress === null || typeof record.estimatedOriginAddress === 'string')
+    (record.estimatedOriginAddress === undefined || record.estimatedOriginAddress === null || typeof record.estimatedOriginAddress === 'string') &&
+    (record.latitude === undefined || record.latitude === null || typeof record.latitude === 'number') &&
+    (record.longitude === undefined || record.longitude === null || typeof record.longitude === 'number')
+  );
+}
+
+function isDriverLocationSnapshot(value: unknown): value is DriverLocationSnapshot {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const location = value as Record<string, unknown>;
+  return (
+    typeof location.driverId === 'string' &&
+    typeof location.lat === 'number' &&
+    typeof location.lng === 'number' &&
+    (location.accuracyM === null || typeof location.accuracyM === 'number') &&
+    (location.heading === null || typeof location.heading === 'number') &&
+    (location.speedMps === null || typeof location.speedMps === 'number') &&
+    typeof location.timestamp === 'string' &&
+    typeof location.updatedAt === 'string'
   );
 }
 
@@ -296,6 +315,38 @@ export async function getState(signal?: AbortSignal): Promise<AppState> {
     return { items, returningToStore };
   } catch {
     throw new ApiError('INTERNAL_ERROR', LIST_ERROR_MESSAGE);
+  }
+}
+
+export async function getDriverLocation(signal?: AbortSignal): Promise<DriverLocationState> {
+  const fallbackMessage = 'Não foi possível carregar a localização do motorista.';
+  let response: Response;
+  try {
+    response = await request('/driver/location', { signal });
+  } catch (error) {
+    if (error instanceof ApiError) {
+      throw new ApiError(error.code, fallbackMessage, error.fields);
+    }
+    throw new ApiError('INTERNAL_ERROR', fallbackMessage);
+  }
+
+  if (!response.ok) {
+    throw await readApiError(response, fallbackMessage);
+  }
+
+  try {
+    const payload: unknown = await response.json();
+    if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) {
+      throw new Error('Invalid response payload');
+    }
+    const { tracking, location } = payload as { tracking?: unknown; location?: unknown };
+    if (typeof tracking !== 'boolean') throw new Error('Invalid response payload');
+    if (location !== null && !isDriverLocationSnapshot(location)) {
+      throw new Error('Invalid response payload');
+    }
+    return { tracking, location: location as DriverLocationSnapshot | null };
+  } catch {
+    throw new ApiError('INTERNAL_ERROR', fallbackMessage);
   }
 }
 

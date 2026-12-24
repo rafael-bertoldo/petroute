@@ -22,7 +22,7 @@ vi.mock('../realtime', () => ({
 import { useAppState } from './useAppState';
 import * as realtime from '../realtime';
 
-const POLL_INTERVAL_MS = 300000;
+const POLL_INTERVAL_MS = 3600000;
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -135,7 +135,7 @@ describe('useAppState', () => {
     await advance(0);
     expect(result.current.state).toBe(firstState);
 
-    // No 2s polling loop anymore; fallback refetch happens at 5 minutes.
+    // No 2s polling loop anymore; fallback refetch happens at 1 hour.
     await advance(2000);
     expect(getStateMock).toHaveBeenCalledTimes(1);
     await advance(POLL_INTERVAL_MS - 2000);
@@ -211,7 +211,7 @@ describe('useAppState', () => {
     expect(getStateMock.mock.calls.length).toBe(callsAfterMount + 1);
   });
 
-  it('uses a 5-minute fallback polling interval', async () => {
+  it('uses a 1-hour fallback polling interval', async () => {
     vi.useFakeTimers();
     getStateMock.mockResolvedValue(firstState);
     renderHook(() => useAppState());

@@ -1,0 +1,153 @@
+import { DriverLocationService } from '../src/driver-location/driver-location.service';
+import { validateDriverLocationUpdate } from '../src/driver-location/driver-location.validation';
+
+describe('validateDriverLocationUpdate', () => {
+  it('accepts a valid payload with optional fields', () => {
+    expect(validateDriverLocationUpdate({
+      lat: -30.03,
+      lng: -51.23,
+      accuracy: 12,
+      heading: 90,
+      speed: 4.2,
+      timestamp: '2026-12-24T12:00:00.000Z',
+    })).toEqual({
+      lat: -30.03,
+      lng: -51.23,
+      accuracyM: 12,
+      heading: 90,
+      speedMps: 4.2,
+      timestamp: '2026-12-24T12:00:00.000Z',
+    });
+  });
+
+  it('rejects out-of-range coordinates and invalid timestamps', () => {
+    expect(validateDriverLocationUpdate({ lat: 120, lng: 0, timestamp: '2026-12-24T12:00:00.000Z' })).toBeNull();
+    expect(validateDriverLocationUpdate({ lat: 0, lng: 0, timestamp: 'not-a-date' })).toBeNull();
+    expect(validateDriverLocationUpdate(null)).toBeNull();
+  });
+});
+
+describe('DriverLocationService', () => {
+  function makeService(overrides: {
+    tracking?: boolean;
+    returningToStore?: boolean;
+    state?: Record<string, unknown> | null;
+  } = {}) {
+    const prisma = {
+      petRecord: {
+        findFirst: jest.fn().mockResolvedValue(overrides.tracking ? { id: 'r1' } : null),
+      },
+      appState: {
+        findUnique: jest.fn().mockResolvedValue(
+          overrides.state === undefined
+            ? { returningToStore: Boolean(overrides.returningToStore), lastLat: null, lastLng: null, lastAccuracyM: null, lastHeading: null, lastSpeedMps: null, lastLocationAt: null }
+            : overrides.state,
+        ),
+        upsert: jest.fn().mockResolvedValue({}),
+      },
+    };
+    const realtime = { emitToRole: jest.fn() };
+    const shop = { getDefaultShopId: jest.fn().mockResolvedValue('shop-1') };
+    const service = new DriverLocationService(prisma as never, realtime as never, shop as never);
+    (service as unknown as { now: () => Date }).now = () => new Date('2026-12-24T12:00:05.000Z');
+    return { service, prisma, realtime, shop };
+  }
+
+  const validPayload = {
+    lat: -30.03,
+    lng: -51.23,
+    timestamp: '2026-12-24T12:00:00.000Z',
+  };
+
+  it('returns last persisted location and tracking flag', async () => {
+    const lastLocationAt = new Date('2026-12-24T11:00:00.000Z');
+    const { service } = makeService({
+      tracking: false,
+      state: {
+        returningToStore: false,
+        lastLat: -30.1,
+        lastLng: -51.2,
+        lastAccuracyM: 8,
+        lastHeading: 10,
+        lastSpeedMps: 1,
+        lastLocationAt,
+      },
+    });
+
+    await expect(service.getState('shop-1')).resolves.toEqual({
+      tracking: false,
+      location: {
+        driverId: 'single-driver',
+        lat: -30.1,
+        lng: -51.2,
+        accuracyM: 8,
+        heading: 10,
+        speedMps: 1,
+        timestamp: lastLocationAt.toISOString(),
+        updatedAt: lastLocationAt.toISOString(),
+      },
+    });
+  });
+
+  it('stores and broadcasts a valid update while a trip is active', async () => {
+    const { service, prisma, realtime } = makeService({ tracking: true });
+
+    const result = await service.acceptUpdate({
+      shopId: 'shop-1',
+      driverId: 'dev-1',
+      socketId: 'sock-1',
+      payload: validPayload,
+    });
+
+    expect(result.accepted).toBe(true);
+    expect(prisma.appState.upsert).toHaveBeenCalled();
+    expect(realtime.emitToRole).toHaveBeenCalledWith(
+      'reception',
+      'driver.location.updated',
+      expect.objectContaining({ driverId: 'dev-1', lat: -30.03, lng: -51.23 }),
+      'shop-1',
+    );
+  });
+
+  it('keeps the last active location when the driver is idle', async () => {
+    const { service, prisma, realtime } = makeService({ tracking: false, returningToStore: false });
+
+    const result = await service.acceptUpdate({
+      shopId: 'shop-1',
+      socketId: 'sock-1',
+      payload: validPayload,
+    });
+
+    expect(result).toMatchObject({ accepted: false, invalid: false, tracking: false });
+    expect(prisma.appState.upsert).not.toHaveBeenCalled();
+    expect(realtime.emitToRole).not.toHaveBeenCalled();
+  });
+
+  it('accepts updates while returning to the store', async () => {
+    const { service, prisma } = makeService({ tracking: false, returningToStore: true });
+    const result = await service.acceptUpdate({
+      shopId: 'shop-1',
+      socketId: 'sock-2',
+      payload: validPayload,
+    });
+    expect(result.accepted).toBe(true);
+    expect(prisma.appState.upsert).toHaveBeenCalled();
+  });
+
+  it('throttles updates from the same socket', async () => {
+    const { service, prisma } = makeService({ tracking: true });
+    await service.acceptUpdate({ shopId: 'shop-1', socketId: 'sock-1', payload: validPayload });
+    const second = await service.acceptUpdate({ shopId: 'shop-1', socketId: 'sock-1', payload: validPayload });
+    expect(second.accepted).toBe(false);
+    expect(prisma.appState.upsert).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not consume the throttle window for invalid payloads', async () => {
+    const { service, prisma } = makeService({ tracking: true });
+    const invalid = await service.acceptUpdate({ shopId: 'shop-1', socketId: 'sock-1', payload: { lat: 999 } });
+    expect(invalid.invalid).toBe(true);
+    const valid = await service.acceptUpdate({ shopId: 'shop-1', socketId: 'sock-1', payload: validPayload });
+    expect(valid.accepted).toBe(true);
+    expect(prisma.appState.upsert).toHaveBeenCalledTimes(1);
+  });
+});
