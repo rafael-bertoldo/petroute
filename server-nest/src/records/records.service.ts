@@ -207,6 +207,19 @@ export class RecordsService {
     }, shopId).catch((error) => this.logger.error(`Push dispatch failed (pet.created): ${(error as Error).message}`));
   }
 
+  /**
+   * Confirms the record exists for the caller's shop before body validation,
+   * so cross-tenant probes return 404 instead of leaking validation errors.
+   */
+  async ensureOwned(id: string, shopId?: string): Promise<void> {
+    const resolvedShopId = await this.resolveShopId(shopId);
+    const existing = await this.prisma.petRecord.findFirst({
+      where: { id, shopId: resolvedShopId },
+      select: { id: true },
+    });
+    if (!existing) notFound();
+  }
+
   async notifyReturnReady(id: string, shopId?: string) {
     const resolvedShopId = await this.resolveShopId(shopId);
     const record = await this.prisma.petRecord.findFirst({ where: { id, shopId: resolvedShopId } });
