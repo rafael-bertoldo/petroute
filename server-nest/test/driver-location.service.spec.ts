@@ -214,4 +214,96 @@ describe('DriverLocationService', () => {
     expect(valid.accepted).toBe(true);
     expect(prisma.appState.upsert).toHaveBeenCalledTimes(1);
   });
+
+  it('rejects out-of-order GPS timestamps without consuming the throttle', async () => {
+    const { service, prisma, realtime } = makeService({
+      tracking: true,
+      state: {
+        returningToStore: false,
+        lastLat: -30.05,
+        lastLng: -51.25,
+        lastAccuracyM: 5,
+        lastHeading: null,
+        lastSpeedMps: null,
+        lastLocationAt: new Date('2026-12-24T12:00:00.000Z'),
+      },
+    });
+
+    const stale = await service.acceptUpdate({
+      shopId: 'shop-1',
+      socketId: 'sock-stale',
+      payload: {
+        lat: -30.01,
+        lng: -51.21,
+        timestamp: '2026-12-24T11:59:30.000Z',
+      },
+    });
+    expect(stale).toMatchObject({ accepted: false, invalid: false, tracking: true });
+    expect(prisma.appState.upsert).not.toHaveBeenCalled();
+    expect(realtime.emitToRole).not.toHaveBeenCalled();
+
+    const newer = await service.acceptUpdate({
+      shopId: 'shop-1',
+      socketId: 'sock-stale',
+      payload: {
+        lat: -30.06,
+        lng: -51.26,
+        timestamp: '2026-12-24T12:00:10.000Z',
+      },
+    });
+    expect(newer.accepted).toBe(true);
+    expect(prisma.appState.upsert).toHaveBeenCalledTimes(1);
+    expect(prisma.appState.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        update: expect.objectContaining({
+          lastLat: -30.06,
+          lastLng: -51.26,
+          lastLocationAt: new Date('2026-12-24T12:00:10.000Z'),
+        }),
+      }),
+    );
+  });
+
+  it('rejects a duplicate GPS timestamp equal to the last stored fix', async () => {
+    const { service, prisma } = makeService({
+      tracking: false,
+      returningToStore: true,
+      state: {
+        returningToStore: true,
+        lastLat: -30.03,
+        lastLng: -51.23,
+        lastAccuracyM: null,
+        lastHeading: null,
+        lastSpeedMps: null,
+        lastLocationAt: new Date('2026-12-24T12:00:00.000Z'),
+      },
+    });
+
+    const duplicate = await service.acceptUpdate({
+      shopId: 'shop-1',
+      socketId: 'sock-dup',
+      payload: validPayload,
+    });
+    expect(duplicate.accepted).toBe(false);
+    expect(prisma.appState.upsert).not.toHaveBeenCalled();
+  });
+
+  it('persists client GPS timestamp as lastLocationAt', async () => {
+    const { service, prisma } = makeService({ tracking: true });
+    await service.acceptUpdate({
+      shopId: 'shop-1',
+      socketId: 'sock-gps',
+      payload: validPayload,
+    });
+    expect(prisma.appState.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        update: expect.objectContaining({
+          lastLocationAt: new Date('2026-12-24T12:00:00.000Z'),
+        }),
+        create: expect.objectContaining({
+          lastLocationAt: new Date('2026-12-24T12:00:00.000Z'),
+        }),
+      }),
+    );
+  });
 });

@@ -1,4 +1,9 @@
-import { buildDriverLocationPayload } from './shareLocation';
+import {
+  buildDriverLocationPayload,
+  MAX_LOCATION_FIX_AGE_MS,
+  resetLocationEmitGuard,
+  shouldEmitDriverLocation,
+} from './shareLocation';
 
 describe('buildDriverLocationPayload', () => {
   const baseCoords = {
@@ -60,5 +65,27 @@ describe('buildDriverLocationPayload', () => {
       speed: undefined,
       timestamp: '2026-12-24T12:05:00.000Z',
     });
+  });
+});
+
+describe('shouldEmitDriverLocation', () => {
+  beforeEach(() => {
+    resetLocationEmitGuard();
+  });
+
+  it('accepts a fresh first fix and rejects older or equal timestamps', () => {
+    const now = Date.parse('2026-12-24T12:00:30.000Z');
+    const first = Date.parse('2026-12-24T12:00:00.000Z');
+    expect(shouldEmitDriverLocation(first, now)).toBe(true);
+    expect(shouldEmitDriverLocation(first, now)).toBe(false);
+    expect(shouldEmitDriverLocation(first - 1000, now)).toBe(false);
+    expect(shouldEmitDriverLocation(first + 5000, now + 5000)).toBe(true);
+  });
+
+  it('rejects OS-cached fixes older than the max age window', () => {
+    const now = Date.parse('2026-12-24T12:10:00.000Z');
+    const stale = now - MAX_LOCATION_FIX_AGE_MS - 1;
+    expect(shouldEmitDriverLocation(stale, now)).toBe(false);
+    expect(shouldEmitDriverLocation(now - 1000, now)).toBe(true);
   });
 });

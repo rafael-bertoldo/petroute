@@ -19,6 +19,32 @@ const WATCH_OPTIONS: Location.LocationOptions = {
   distanceInterval: 15,
 };
 
+/** Drop OS-cached fixes older than this (common right after resume from background). */
+export const MAX_LOCATION_FIX_AGE_MS = 45_000;
+
+let lastEmittedGpsMs = 0;
+
+/** Clears the monotonic emit guard when tracking becomes inactive. */
+export function resetLocationEmitGuard() {
+  lastEmittedGpsMs = 0;
+}
+
+/**
+ * Returns true when this GPS fix should be sent.
+ * Rejects non-monotonic timestamps and fixes that are too old vs wall clock
+ * (cached last-known positions after app resume / watcher restart).
+ */
+export function shouldEmitDriverLocation(
+  timestampMs: number,
+  nowMs: number = Date.now(),
+): boolean {
+  if (!Number.isFinite(timestampMs)) return false;
+  if (nowMs - timestampMs > MAX_LOCATION_FIX_AGE_MS) return false;
+  if (timestampMs <= lastEmittedGpsMs) return false;
+  lastEmittedGpsMs = timestampMs;
+  return true;
+}
+
 /**
  * Expo/iOS commonly reports heading/speed as `-1` when unknown. The backend
  * used to reject the whole fix for those sentinels, freezing the reception map
@@ -73,6 +99,7 @@ export async function startLocationWatch(
 
     onStatus('sharing');
     const subscription = await Location.watchPositionAsync(WATCH_OPTIONS, (position) => {
+      if (!shouldEmitDriverLocation(position.timestamp)) return;
       emitDriverLocation(buildDriverLocationPayload(position.coords, position.timestamp));
     });
 

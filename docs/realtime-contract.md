@@ -209,12 +209,13 @@ Payload (not wrapped in the server envelope):
 ```
 
 Rules:
-- `lat`/`lng` required finite numbers in range; `accuracy`/`heading`/`speed` optional; `timestamp` required ISO-8601.
+- `lat`/`lng` required finite numbers in range; `accuracy`/`heading`/`speed` optional; `timestamp` required ISO-8601 (client GPS time).
 - Invalid payload: emit `realtime.error` `{ code: "VALIDATION_ERROR", message: "Localização inválida." }` and keep the connection.
 - Only `client=driver` may send this event.
 - Throttle: at most one accepted update per socket every 5 seconds. Excess updates are dropped. Invalid payloads do not consume the window.
 - If tracking is **not** active, the update is ignored and the last stored location is preserved.
-- Accepted updates persist the last location for the shop and broadcast `driver.location.updated` to reception.
+- **Monotonic GPS time:** updates whose `timestamp` is older than or equal to the shop's last stored GPS time are dropped (do not consume the throttle window). This prevents cached/out-of-order fixes from jumping the reception map backward.
+- Accepted updates persist the last location for the shop (including the client GPS `timestamp` as `lastLocationAt`) and broadcast `driver.location.updated` to reception.
 
 ### 7.2 `driver.location.updated` (server -> reception)
 
