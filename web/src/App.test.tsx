@@ -935,6 +935,7 @@ describe('Inline registration on Pets do dia', () => {
     expect(options[0].textContent).toContain('ana silva');
     expect(options[0].textContent).toContain('Mimi');
     expect(options[0].textContent).toContain('Rex');
+    expect(options[0].textContent).toContain('Rua Nova, 99');
 
     await user.click(within(options[0]).getByRole('button', { name: /ana silva/i }));
 
@@ -1010,6 +1011,28 @@ describe('Inline registration on Pets do dia', () => {
 
     expect(within(region).queryByRole('listbox', { name: 'Sugestões de tutores' })).toBeNull();
     expect(tutorInput.value).toBe('car');
+  });
+
+  it('loads records and shows tutor suggestions when Cadastrar opens from the dashboard', async () => {
+    getStateMock.mockResolvedValue({
+      items: [{ ...record, id: 'r1', tutor: 'Carla', address: 'Rua C, 1', pets: ['Luna'], createdAt: '2026-12-10T10:00:00.000Z' }],
+      returningToStore: false,
+    });
+    window.history.replaceState({}, '', '/dashboard');
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Dashboard do dia' });
+
+    await user.click(screen.getByRole('button', { name: 'Cadastrar' }));
+    const dialog = screen.getByRole('dialog', { name: 'Novo cadastro' });
+    await waitFor(() => expect(getStateMock).toHaveBeenCalled());
+
+    const tutorInput = within(dialog).getByLabelText('Nome do tutor') as HTMLInputElement;
+    await user.type(tutorInput, 'car');
+    const option = await within(dialog).findByRole('option');
+    expect(option.textContent).toContain('Carla');
+    expect(option.textContent).toContain('Luna');
+    expect(option.textContent).toContain('Rua C, 1');
   });
 
   it('closes suggestions with Escape without closing the global registration modal', async () => {

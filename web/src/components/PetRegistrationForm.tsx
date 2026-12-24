@@ -501,6 +501,7 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
                     >
                       <span className="tutor-suggestion-name">{suggestion.tutor}</span>
                       <span className="tutor-suggestion-pets">{suggestion.petsLabel}</span>
+                      <span className="tutor-suggestion-address">{suggestion.address}</span>
                     </button>
                   </li>
                 );
