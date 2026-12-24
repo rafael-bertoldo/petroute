@@ -52,8 +52,11 @@ export class RecordsController {
   @Patch('records/:id/details')
   @AllowActors('user')
   async patchRecordDetails(@Req() req: Request, @CurrentActor() actor?: Actor) {
+    const id = routeId(req.params.id);
+    // Isolation before body validation: missing/cross-shop → 404, not 422.
+    await this.records.ensureOwned(id, actor?.shopId);
     const patch = validateDetails(req.body);
-    const record = await this.records.updateDetails(routeId(req.params.id), patch, actor?.shopId);
+    const record = await this.records.updateDetails(id, patch, actor?.shopId);
     return { record };
   }
 

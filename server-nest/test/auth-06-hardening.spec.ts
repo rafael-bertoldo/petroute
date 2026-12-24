@@ -684,6 +684,7 @@ describe('AUTH-06 auth and multitenant hardening', () => {
     expect(status.status).toBe(404);
     expect(status.body).toEqual({ error: { code: 'NOT_FOUND', message: 'Cadastro não encontrado.' } });
 
+    // Cross-shop without deliveryFeeAmount must still be 404 (not 422 from validateDetails).
     const details = await api('/api/records/rec-b/details', auth(shopA.accessToken, {
       method: 'PATCH',
       body: JSON.stringify({
@@ -697,6 +698,22 @@ describe('AUTH-06 auth and multitenant hardening', () => {
     }));
     expect(details.status).toBe(404);
     expect(details.body.error.code).toBe('NOT_FOUND');
+
+    // Same-shop missing deliveryFeeAmount still surfaces field validation as 422.
+    const ownDetails = await api('/api/records/rec-a/details', auth(shopA.accessToken, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        address: 'Rua Tentativa',
+        pets: ['Rex'],
+        observations: null,
+        paymentStatus: 'pago',
+        pickupDate: '2026-12-10',
+        pickupTime: '09:00',
+      }),
+    }));
+    expect(ownDetails.status).toBe(422);
+    expect(ownDetails.body.error.code).toBe('VALIDATION_ERROR');
+    expect(ownDetails.body.error.fields.deliveryFeeAmount).toBeTruthy();
 
     const removed = await api('/api/records/rec-b', auth(shopA.accessToken, { method: 'DELETE' }));
     expect(removed.status).toBe(404);
