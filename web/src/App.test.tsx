@@ -441,9 +441,11 @@ describe('App agenda and live map MVP', () => {
     expect(await screen.findByRole('heading', { name: 'Agenda' })).toBeTruthy();
     const todayButton = await screen.findByRole('button', { name: new RegExp(`${formatTodayButtonLabel()}, 1 entrega`) });
     expect(todayButton.getAttribute('aria-pressed')).toBe('true');
+    expect(todayButton.getAttribute('aria-pressed')).toBe('true');
     expect(todayButton.className).toContain('month-calendar-cell--selected');
     expect(todayButton.className).toContain('month-calendar-cell--today');
-    expect(screen.getByText(`Entregas de ${formatPickupDate(getTodayIsoDate())}`)).toBeTruthy();
+    expect(screen.getAllByRole('heading', { name: 'Pets do dia' }).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText(formatPickupDate(getTodayIsoDate()))).toBeTruthy();
     expect(screen.getAllByText('Rex').length).toBeGreaterThanOrEqual(1);
     expect(screen.queryByText('Mimi')).toBeNull();
     expect(screen.queryByText('Selecione um dia no calendário para ver as entregas.')).toBeNull();
@@ -483,7 +485,8 @@ describe('App agenda and live map MVP', () => {
     render(<App />);
 
     expect(await screen.findByRole('heading', { name: 'Agenda' })).toBeTruthy();
-    expect(screen.getByText(`Entregas de ${formatPickupDate(getTodayIsoDate())}`)).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Pets do dia' })).toBeTruthy();
+    expect(screen.getByText(formatPickupDate(getTodayIsoDate()))).toBeTruthy();
     expect(screen.queryByText('Rex')).toBeNull();
 
     const dayButton = screen.getByRole('button', { name: /09 de dezembro de 2026, 1 entrega/ });
@@ -491,7 +494,8 @@ describe('App agenda and live map MVP', () => {
     await user.click(dayButton);
 
     expect(screen.getByRole('button', { name: /09 de dezembro de 2026, 1 entrega/ }).getAttribute('aria-pressed')).toBe('true');
-    expect(screen.getByText('Entregas de 09/12/26')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Pets do dia' })).toBeTruthy();
+    expect(screen.getByText('09/12/26')).toBeTruthy();
     expect(screen.getAllByText('Rex').length).toBeGreaterThanOrEqual(1);
     expect(screen.queryByText('Mimi')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Retirada: marcar a caminho' })).toBeNull();
