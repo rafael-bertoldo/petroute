@@ -74,7 +74,7 @@ For other files, request PO guidance.
 - Railway build: `npm run build`
 - Railway pre-deploy: `npm run prisma:migrate -w server-nest`
 - Railway start: `npm run start:api`
-- Healthcheck: `/api/records`
+- Healthcheck: `/api/health` (DB-free; do not use `/api/records` for platform probes)
 - Required env: `DATABASE_URL` (and `PORT` provided by platform)
 
 ## Incident Handling

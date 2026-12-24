@@ -1,0 +1,78 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop, main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server-web:
+    name: Server & Web
+    runs-on: ubuntu-latest
+    env:
+      # Prisma 7 carrega prisma.config.ts e exige DATABASE_URL mesmo só para `generate`.
+      # URL dummy local — sem credenciais reais e sem conexão de rede.
+      DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/petroute_ci?schema=public
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Prisma generate
+        run: npm run prisma:generate -w server-nest
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Test server
+        run: npm run test -w server-nest
+
+      - name: Test web
+        run: npm run test -w web
+
+      - name: Build
+        run: npm run build
+
+  mobile:
+    name: Mobile
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          # mobile/package.json engines: node >= 22.13.0 (.nvmrc=20 é do monorepo Railway)
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm run test

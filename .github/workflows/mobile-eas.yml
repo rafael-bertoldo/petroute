@@ -1,0 +1,108 @@
+name: Mobile EAS
+
+# Builds/updates Expo via EAS — apenas manual (workflow_dispatch).
+# Não roda em push/PR, então a ausência de EXPO_TOKEN nunca quebra o CI.
+
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: Perfil EAS (mobile/eas.json)
+        required: true
+        type: choice
+        options:
+          - development
+          - preview
+          - production
+        default: preview
+      platform:
+        description: Plataforma
+        required: true
+        type: choice
+        options:
+          - android
+          - ios
+          - all
+        default: android
+      command:
+        description: Comando EAS
+        required: true
+        type: choice
+        options:
+          - build
+          - update
+        default: build
+
+permissions:
+  contents: read
+
+jobs:
+  eas:
+    name: EAS ${{ inputs.command }} (${{ inputs.profile }}/${{ inputs.platform }})
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    # Só no repo canônico; forks sem secrets não disparam build quebrado.
+    if: github.repository == 'rafael-bertoldo/petroute'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: Require EXPO_TOKEN
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${EXPO_TOKEN}" ]; then
+            echo "::error::Secret EXPO_TOKEN não configurado. Crie em Settings → Secrets and variables → Actions (ou no Environment escolhido). Ver docs/ci-cd.md."
+            exit 1
+          fi
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Setup EAS CLI
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+          packager: npm
+
+      - name: EAS build
+        if: inputs.command == 'build'
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          EXPO_PUBLIC_API_URL: ${{ vars.EXPO_PUBLIC_API_URL }}
+          EXPO_PUBLIC_REALTIME_URL: ${{ vars.EXPO_PUBLIC_REALTIME_URL }}
+        run: |
+          set -euo pipefail
+          # Perfis em mobile/eas.json já definem env por canal; Variables do GitHub
+          # podem sobrescrever em runtime quando definidas (sem commit de segredo).
+          npx eas-cli build \
+            --non-interactive \
+            --no-wait \
+            --profile "${{ inputs.profile }}" \
+            --platform "${{ inputs.platform }}"
+
+      - name: EAS update
+        if: inputs.command == 'update'
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          EXPO_PUBLIC_API_URL: ${{ vars.EXPO_PUBLIC_API_URL }}
+          EXPO_PUBLIC_REALTIME_URL: ${{ vars.EXPO_PUBLIC_REALTIME_URL }}
+        run: |
+          set -euo pipefail
+          CHANNEL="${{ inputs.profile }}"
+          npx eas-cli update \
+            --non-interactive \
+            --channel "${CHANNEL}" \
+            --message "CI update ${GITHUB_SHA}" \
+            --platform "${{ inputs.platform }}"
