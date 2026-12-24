@@ -70,7 +70,7 @@ export class RecordsService {
 
   async create(input: CreateInput, shopId?: string) {
     const resolvedShopId = await this.resolveShopId(shopId);
-    const estimate = await this.estimateSafely(input.address);
+    const estimate = await this.estimateSafely(input.address, resolvedShopId);
     const geocode = await this.geocodeSafely(input.address);
     const record = await this.prisma.petRecord.create({
       data: {
@@ -154,7 +154,7 @@ export class RecordsService {
 
       const addressChanged = typeof existing.address === 'string'
         && existing.address.trim() !== patch.address;
-      const estimate = addressChanged ? await this.estimateSafely(patch.address) : null;
+      const estimate = addressChanged ? await this.estimateSafely(patch.address, resolvedShopId) : null;
       const geocode = addressChanged ? await this.geocodeSafely(patch.address) : null;
 
       const data = {
@@ -228,9 +228,10 @@ export class RecordsService {
     }
   }
 
-  private async estimateSafely(address: string) {
+  private async estimateSafely(address: string, shopId: string) {
+    const originAddress = await this.shop.getShopOriginAddress(shopId);
     try {
-      return await this.estimator.estimate(address);
+      return await this.estimator.estimate(address, originAddress);
     } catch (error) {
       // Safety net: estimation is best-effort and must never block create/update.
       this.logger.warn(`Pickup estimate failed unexpectedly: ${(error as Error)?.message ?? 'unknown error'}`);
@@ -239,7 +240,7 @@ export class RecordsService {
         estimatedDurationMin: null,
         estimatedRoundTripDistanceKm: null,
         estimatedRoundTripDurationMin: null,
-        estimatedOriginAddress: 'Av. Dona Adda Mascarenhas de Moraes, 787, Porto Alegre - RS, 91220-140',
+        estimatedOriginAddress: originAddress,
         estimatedProvider: 'unavailable' as const,
       };
     }

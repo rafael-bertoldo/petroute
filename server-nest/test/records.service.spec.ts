@@ -20,7 +20,10 @@ describe('RecordsService', () => {
     const realtime = overrides.realtime ?? { emitToRole: jest.fn().mockReturnValue({ eventId: 'evt-1' }), emitToRoles: jest.fn().mockReturnValue({ eventId: 'evt-1' }) };
     const push = overrides.push ?? { sendToDrivers: jest.fn().mockResolvedValue({ ok: true, sent: 0 }) };
     const estimator = overrides.estimator ?? { estimate: jest.fn() };
-    const shop = overrides.shop ?? { getDefaultShopId: jest.fn().mockResolvedValue('shop-1') };
+    const shop = overrides.shop ?? {
+      getDefaultShopId: jest.fn().mockResolvedValue('shop-1'),
+      getShopOriginAddress: jest.fn().mockResolvedValue('Av. Dona Adda Mascarenhas de Moraes, 787, Porto Alegre - RS, 91220-140'),
+    };
     const now = overrides.now ?? (() => new Date('2026-12-03T12:00:00.000Z'));
     return { prisma, realtime, push, estimator, shop, now };
   }
@@ -69,7 +72,10 @@ describe('RecordsService', () => {
     expect(result).not.toHaveProperty('estimatedDurationMin');
     expect(result).not.toHaveProperty('estimatedOriginAddress');
     expect(result).not.toHaveProperty('estimatedProvider');
-    expect(estimator.estimate).toHaveBeenCalledWith('Rua Nova');
+    expect(estimator.estimate).toHaveBeenCalledWith(
+      'Rua Nova',
+      'Av. Dona Adda Mascarenhas de Moraes, 787, Porto Alegre - RS, 91220-140',
+    );
     expect(prisma.petRecord.updateMany).toHaveBeenCalledWith({
       where: { id: '1', shopId: 'shop-1' },
       data: {
@@ -131,7 +137,10 @@ describe('RecordsService', () => {
 
     const result = await service.updateDetails('1', { address: 'Rua Nova', pets: ['Rex'], observations: null, paymentStatus: 'pago', outstandingAmount: null, pickupDate: new Date('2026-12-10T00:00:00.000Z'), pickupTime: '16:15' });
 
-    expect(estimator.estimate).toHaveBeenCalledWith('Rua Nova');
+    expect(estimator.estimate).toHaveBeenCalledWith(
+      'Rua Nova',
+      'Av. Dona Adda Mascarenhas de Moraes, 787, Porto Alegre - RS, 91220-140',
+    );
     expect(prisma.petRecord.updateMany).toHaveBeenCalledWith(expect.objectContaining({
       where: { id: '1', shopId: 'shop-1' },
       data: expect.objectContaining({
@@ -281,7 +290,10 @@ describe('RecordsService', () => {
 
     const result = await service.create({ tutor: 'Ana', address: 'Rua A', pets: ['Rex'], pickupDate: new Date('2026-12-03T00:00:00.000Z'), pickupTime: '14:30', observations: null, paymentStatus: 'pendente', outstandingAmount: 25 } as never);
 
-    expect(estimator.estimate).toHaveBeenCalledWith('Rua A');
+    expect(estimator.estimate).toHaveBeenCalledWith(
+      'Rua A',
+      'Av. Dona Adda Mascarenhas de Moraes, 787, Porto Alegre - RS, 91220-140',
+    );
     expect(prisma.petRecord.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         address: 'Rua A',
@@ -310,7 +322,10 @@ describe('RecordsService', () => {
 
     const result = await service.create({ tutor: 'Ana', address: 'Rua A', pets: ['Rex'], pickupDate: new Date('2026-12-03T00:00:00.000Z'), pickupTime: '14:30', observations: null, paymentStatus: 'pendente', outstandingAmount: 25 } as never);
 
-    expect(estimator.estimate).toHaveBeenCalledWith('Rua A');
+    expect(estimator.estimate).toHaveBeenCalledWith(
+      'Rua A',
+      'Av. Dona Adda Mascarenhas de Moraes, 787, Porto Alegre - RS, 91220-140',
+    );
     expect(prisma.petRecord.create).toHaveBeenCalled();
     expect(result.estimatedRoundTripDistanceKm).toBeNull();
     expect(result.estimatedRoundTripDurationMin).toBeNull();
@@ -488,7 +503,10 @@ describe('RecordsService', () => {
   });
 
   it('uses the actor shopId and ignores a client shopId', async () => {
-    const shop = { getDefaultShopId: jest.fn() };
+    const shop = {
+      getDefaultShopId: jest.fn(),
+      getShopOriginAddress: jest.fn().mockResolvedValue('Av. Dona Adda Mascarenhas de Moraes, 787, Porto Alegre - RS, 91220-140'),
+    };
     const prisma = {
       petRecord: {
         findMany: jest.fn().mockResolvedValue([]),

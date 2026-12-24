@@ -11,6 +11,7 @@ import DriversPage from './pages/DriversPage';
 import LoginPage from './pages/LoginPage';
 import MapPage from './pages/MapPage';
 import PetsDoDiaPage from './pages/PetsDoDiaPage';
+import SettingsPage from './pages/SettingsPage';
 import { applyTheme, getInitialTheme, type Theme } from './theme';
 
 function ProtectedApp() {
@@ -34,6 +35,7 @@ function ProtectedApp() {
             <Route path="/motorista" element={<DriverPage />} />
             <Route path="/motoristas" element={<DriversPage />} />
             <Route path="/mapa" element={<MapPage />} />
+            <Route path="/configuracoes" element={<SettingsPage />} />
             <Route path="/recepcao" element={<Navigate to="/pets-do-dia" replace />} />
             <Route path="/futuro" element={<Navigate to="/mapa" replace />} />
             <Route path="*" element={<Navigate to="/dashboard" replace />} />

@@ -144,7 +144,7 @@ describe('App admin navigation', () => {
 
     const nav = screen.getByRole('navigation', { name: 'Navegação principal' });
     expect(nav).toBeTruthy();
-    for (const label of ['Dashboard', 'Pets do dia', 'Agenda', 'Motorista', 'Motoristas', 'Mapa em tempo real']) {
+    for (const label of ['Dashboard', 'Pets do dia', 'Agenda', 'Motorista', 'Motoristas', 'Mapa em tempo real', 'Configurações']) {
       expect(within(nav).getByRole('link', { name: label })).toBeTruthy();
     }
   });

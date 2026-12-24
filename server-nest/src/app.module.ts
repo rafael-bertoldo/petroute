@@ -10,9 +10,19 @@ import { ShopModule } from './shop/shop.module';
 import { AuthModule } from './auth/auth.module';
 import { DriverInvitesModule } from './driver-invites/driver-invites.module';
 import { DriverLocationModule } from './driver-location/driver-location.module';
+import { ShopSettingsModule } from './shop-settings/shop-settings.module';
 
 @Module({
-  imports: [PrismaModule, ShopModule, AuthModule, DriverInvitesModule, RealtimeModule, PushModule, DriverLocationModule],
+  imports: [
+    PrismaModule,
+    ShopModule,
+    AuthModule,
+    DriverInvitesModule,
+    RealtimeModule,
+    PushModule,
+    DriverLocationModule,
+    ShopSettingsModule,
+  ],
   controllers: [RecordsController, HealthController],
   providers: [PickupEstimatorService, RecordsService],
 })
