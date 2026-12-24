@@ -5,6 +5,7 @@ import { AppState, type AppStateStatus } from 'react-native';
 import { useSessionConfirmed } from '../auth/AuthProvider';
 import { isTrackingActive } from '../lib/tracking';
 import {
+  resetLocationEmitGuard,
   startLocationWatch,
   type LocationShareStatus,
   type LocationWatcher,
@@ -70,6 +71,10 @@ export function useDriverLocationShare(): LocationShareStatus {
 
   useEffect(() => {
     if (!sessionConfirmed || !tracking || !appActive) {
+      // Tracking ended: allow the next session to emit a fresh first fix.
+      // Keep the guard across socketEpoch/appActive restarts so a cached OS
+      // position cannot jump the map backward after reconnect.
+      if (!tracking) resetLocationEmitGuard();
       updateStatus('idle');
       return;
     }

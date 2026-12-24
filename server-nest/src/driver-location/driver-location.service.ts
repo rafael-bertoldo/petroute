@@ -88,6 +88,20 @@ export class DriverLocationService {
       return { accepted: false, invalid: false, tracking: false, location: null };
     }
 
+    // Persist the client GPS time (not server clock) so out-of-order / cached
+    // fixes cannot overwrite a newer position after reconnect or network delay.
+    const gpsAt = new Date(parsed.timestamp);
+    const existing = await this.prisma.appState.findUnique({
+      where: { shopId: resolvedShopId },
+      select: { lastLocationAt: true },
+    });
+    if (existing?.lastLocationAt && gpsAt.getTime() <= existing.lastLocationAt.getTime()) {
+      this.logger.debug(
+        `Ignoring stale driver location shop=${resolvedShopId} gps=${parsed.timestamp} last=${existing.lastLocationAt.toISOString()}`,
+      );
+      return { accepted: false, invalid: false, tracking: true, location: null };
+    }
+
     if (!this.consumeThrottle(params.socketId)) {
       return { accepted: false, invalid: false, tracking: true, location: null };
     }
@@ -102,7 +116,7 @@ export class DriverLocationService {
         lastAccuracyM: parsed.accuracyM,
         lastHeading: parsed.heading,
         lastSpeedMps: parsed.speedMps,
-        lastLocationAt: updatedAt,
+        lastLocationAt: gpsAt,
       },
       create: {
         shopId: resolvedShopId,
@@ -112,7 +126,7 @@ export class DriverLocationService {
         lastAccuracyM: parsed.accuracyM,
         lastHeading: parsed.heading,
         lastSpeedMps: parsed.speedMps,
-        lastLocationAt: updatedAt,
+        lastLocationAt: gpsAt,
       },
     });
 
