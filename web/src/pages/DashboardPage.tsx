@@ -1,24 +1,192 @@
-import { Link } from 'react-router-dom';
-import { DashboardIcon } from '../components/icons';
+import { useCallback, useEffect, useState } from 'react';
+import { ApiError, getDashboardMetrics } from '../api';
+import DashboardWeekBarChart from '../components/DashboardWeekBarChart';
+import StateMessage from '../components/StateMessage';
+import { formatPickupDate } from '../date';
+import type { DashboardMetrics, DashboardPeriodTotals } from '../types';
+
+const SESSION_EXPIRED_MESSAGE = 'Sua sessão expirou. Entre novamente para continuar.';
+const FORBIDDEN_MESSAGE = 'Você não tem permissão para ver o dashboard.';
+const LOAD_ERROR_MESSAGE = 'Não foi possível carregar o dashboard.';
+
+function messageFor(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.code === 'FORBIDDEN') return FORBIDDEN_MESSAGE;
+    if (error.code === 'UNAUTHORIZED') return SESSION_EXPIRED_MESSAGE;
+    if (error.message && error.message !== LOAD_ERROR_MESSAGE) return error.message;
+  }
+  return LOAD_ERROR_MESSAGE;
+}
+
+function formatBrl(value: number): string {
+  return value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+}
+
+function formatKm(value: number): string {
+  return `${value.toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 1 })} km`;
+}
+
+function formatPets(value: number): string {
+  return value.toLocaleString('pt-BR');
+}
+
+function coverageNote(totals: DashboardPeriodTotals, hasTiers: boolean): string | null {
+  const parts: string[] = [];
+  if (totals.petsMissingDistance > 0) {
+    parts.push(
+      `${totals.petsMissingDistance.toLocaleString('pt-BR')} sem distância estimada`,
+    );
+  }
+  if (!hasTiers && totals.petsCount > 0) {
+    parts.push('faixas de tele não configuradas');
+  } else if (totals.petsOutOfFeeRange > 0) {
+    parts.push(
+      `${totals.petsOutOfFeeRange.toLocaleString('pt-BR')} fora do alcance das faixas`,
+    );
+  }
+  if (parts.length === 0) return null;
+  return `Atenção: ${parts.join('; ')}. Valores de tele e km não inventados.`;
+}
+
+function KpiCard({
+  label,
+  value,
+  hint,
+}: {
+  label: string;
+  value: string;
+  hint?: string | null;
+}) {
+  return (
+    <article className="dashboard-kpi">
+      <h2 className="dashboard-kpi-label">{label}</h2>
+      <p className="dashboard-kpi-value">{value}</p>
+      {hint ? <p className="dashboard-kpi-hint">{hint}</p> : null}
+    </article>
+  );
+}
 
 export default function DashboardPage() {
-  return (
-    <section className="page">
-      <h1>Dashboard do dia</h1>
-      <p className="page-description">Visão geral operacional do dia.</p>
+  const [metrics, setMetrics] = useState<DashboardMetrics | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-      <section className="dashboard-placeholder" aria-labelledby="dashboard-placeholder-title">
-        <DashboardIcon className="dashboard-placeholder-icon" />
-        <h2 id="dashboard-placeholder-title">Resumo do dia em preparação</h2>
-        <p>
-          Os indicadores operacionais do dia serão exibidos aqui em breve. Nenhum dado é
-          simulado nesta etapa.
-        </p>
-        <p>
-          Enquanto isso, consulte os cadastros na <Link to="/pets-do-dia">página Pets do dia</Link> ou na{' '}
-          <Link to="/agenda">Agenda</Link>.
-        </p>
-      </section>
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const next = await getDashboardMetrics();
+      setMetrics(next);
+    } catch (err) {
+      setMetrics(null);
+      setError(messageFor(err));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const weekHint =
+    metrics != null
+      ? `${formatPickupDate(metrics.weekStart)} – ${formatPickupDate(metrics.weekEnd)}`
+      : null;
+  const todayCoverage = metrics ? coverageNote(metrics.todayTotals, metrics.hasDeliveryFeeTiers) : null;
+  const weekCoverage = metrics ? coverageNote(metrics.weekTotals, metrics.hasDeliveryFeeTiers) : null;
+
+  return (
+    <section className="page dashboard-page">
+      <h1>Dashboard</h1>
+      <p className="page-description">
+        Resumo operacional da loja — pets, quilômetros e teles do dia e da semana
+        {weekHint ? ` (${weekHint})` : ''}.
+      </p>
+
+      {loading ? <StateMessage message="Carregando indicadores…" /> : null}
+      {error ? (
+        <StateMessage
+          tone="error"
+          message={error}
+          action={{ label: 'Tentar novamente', onClick: () => void load() }}
+        />
+      ) : null}
+
+      {metrics ? (
+        <>
+          <section className="dashboard-kpi-grid" aria-label="Indicadores do dia e da semana">
+            <KpiCard
+              label="Pets no dia"
+              value={formatPets(metrics.todayTotals.petsCount)}
+            />
+            <KpiCard
+              label="Pets na semana"
+              value={formatPets(metrics.weekTotals.petsCount)}
+            />
+            <KpiCard
+              label="Km rodados no dia"
+              value={formatKm(metrics.todayTotals.kmDriven)}
+              hint={
+                metrics.todayTotals.petsMissingDistance > 0
+                  ? `${metrics.todayTotals.petsMissingDistance} sem distância`
+                  : null
+              }
+            />
+            <KpiCard
+              label="Km rodados na semana"
+              value={formatKm(metrics.weekTotals.kmDriven)}
+              hint={
+                metrics.weekTotals.petsMissingDistance > 0
+                  ? `${metrics.weekTotals.petsMissingDistance} sem distância`
+                  : null
+              }
+            />
+            <KpiCard
+              label="Valor das teles no dia"
+              value={formatBrl(metrics.todayTotals.deliveryFeesTotal)}
+              hint={todayCoverage}
+            />
+            <KpiCard
+              label="Valor das teles na semana"
+              value={formatBrl(metrics.weekTotals.deliveryFeesTotal)}
+              hint={weekCoverage}
+            />
+          </section>
+
+          {!metrics.hasDeliveryFeeTiers ? (
+            <StateMessage message="Configure as faixas de tele em Configurações para calcular o valor das teles automaticamente." />
+          ) : null}
+
+          <section className="dashboard-charts" aria-label="Gráficos diários da semana">
+            <DashboardWeekBarChart
+              title="Pets"
+              metric="petsCount"
+              days={metrics.daily}
+              formatValue={formatPets}
+              emptyHint="Nenhum pet nesta semana."
+            />
+            <DashboardWeekBarChart
+              title="Km rodados"
+              metric="kmDriven"
+              days={metrics.daily}
+              formatValue={formatKm}
+              emptyHint="Sem quilometragem estimada nesta semana."
+            />
+            <DashboardWeekBarChart
+              title="Valor das teles"
+              metric="deliveryFeesTotal"
+              days={metrics.daily}
+              formatValue={formatBrl}
+              emptyHint={
+                metrics.hasDeliveryFeeTiers
+                  ? 'Nenhuma tele resolvida nesta semana.'
+                  : 'Faixas de tele não configuradas.'
+              }
+            />
+          </section>
+        </>
+      ) : null}
     </section>
   );
 }

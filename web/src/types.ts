@@ -154,3 +154,38 @@ export type DeliveryFeeTierInput = {
   maxKm: number;
   feeAmount: number;
 };
+
+export type DashboardPeriodTotals = {
+  petsCount: number;
+  kmDriven: number;
+  deliveryFeesTotal: number;
+  petsMissingDistance: number;
+  petsOutOfFeeRange: number;
+  petsUnresolvedFee: number;
+};
+
+export type DashboardDayMetrics = {
+  date: string;
+  weekdayLabel: string;
+  isToday: boolean;
+  petsCount: number;
+  kmDriven: number;
+  deliveryFeesTotal: number;
+  petsMissingDistance: number;
+  petsOutOfFeeRange: number;
+  petsUnresolvedFee: number;
+};
+
+export type DashboardMetrics = {
+  timeZone: string;
+  weekDefinition: 'monday_sunday';
+  today: string;
+  weekStart: string;
+  weekEnd: string;
+  hasDeliveryFeeTiers: boolean;
+  kmBasis: 'estimated_round_trip';
+  feeDistanceBasis: 'estimated_one_way';
+  todayTotals: DashboardPeriodTotals;
+  weekTotals: DashboardPeriodTotals;
+  daily: DashboardDayMetrics[];
+};

@@ -47,7 +47,7 @@ export type PublicShopSettings = {
   deliveryFeeBoundaryRule: 'half_open_min_inclusive_max_exclusive';
   /**
    * Product policy for resolving a distance against configured tiers.
-   * Not applied to dashboard/delivery flows in this release — documented for future reuse.
+   * Applied by Dashboard tele totals via `resolveDeliveryFee`.
    */
   deliveryFeeResolutionPolicy: {
     belowLowestMinKm: 'use_lowest_tier_fee';

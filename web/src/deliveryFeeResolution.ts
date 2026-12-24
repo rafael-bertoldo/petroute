@@ -1,6 +1,6 @@
 /**
  * Mirrors server-nest shop-settings delivery fee resolution rules.
- * Not wired into dashboard/delivery flows yet — Settings preview and future pricing reuse.
+ * Shared by Settings previews and Dashboard tele totals on the client when needed.
  */
 
 export type DeliveryFeeTierLike = {
