@@ -61,7 +61,7 @@ Implement the operational reception → pickup → return flow, including status
 - Cards are shown only after the receptionist selects a day; the selection survives polling.
 
 ### Updates and PWA
-- 2-second polling on operational screens.
+- 1-hour polling fallback on operational screens; WebSocket is the primary refresh.
 - The last known state is preserved after failures following the first successful load.
 - New records and changes appear without reloading.
 - Manifest, service worker, 192/512 icons, and `start_url` at `/motorista`.

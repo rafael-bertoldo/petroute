@@ -128,6 +128,9 @@ model PetRecord {
   estimatedDurationMin Float?
   estimatedOriginAddress String?
   estimatedProvider    String?
+  latitude             Float?
+  longitude            Float?
+  geocodedAt           DateTime?
   createdAt            DateTime      @default(now())
   pickupStatus         PickupStatus  @default(pendente)
   returnStatus         ReturnStatus  @default(pendente)
@@ -142,9 +145,15 @@ model PetRecord {
 }
 
 model AppState {
-  id               String  @id @default(uuid())
-  shopId           String  @unique
-  returningToStore Boolean @default(false)
+  id               String    @id @default(uuid())
+  shopId           String    @unique
+  returningToStore Boolean   @default(false)
+  lastLat          Float?
+  lastLng          Float?
+  lastAccuracyM    Float?
+  lastHeading      Float?
+  lastSpeedMps     Float?
+  lastLocationAt   DateTime?
 
   shop Shop @relation(fields: [shopId], references: [id], onDelete: Restrict)
 

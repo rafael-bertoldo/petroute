@@ -29,10 +29,14 @@ const authSessionMock = vi.hoisted(() => ({
     }
   },
 }));
+const getDriverLocationMock = vi.hoisted(() => vi.fn());
 vi.mock('./api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./api')>();
-  return { ...actual, getState: getStateMock, createRecord: createRecordMock };
+  return { ...actual, getState: getStateMock, createRecord: createRecordMock, getDriverLocation: getDriverLocationMock };
 });
+vi.mock('./components/DriverMap', () => ({
+  default: () => <div>Mapa do motorista</div>,
+}));
 vi.mock('./authSession', () => authSessionMock);
 vi.mock('./realtime', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./realtime')>();
@@ -101,6 +105,8 @@ beforeEach(() => {
   getStateMock.mockResolvedValue(emptyState);
   createRecordMock.mockReset();
   createRecordMock.mockResolvedValue(record);
+  getDriverLocationMock.mockReset();
+  getDriverLocationMock.mockResolvedValue({ tracking: false, location: null });
 
   vi.mocked(authSession.refreshSession).mockReset();
   vi.mocked(authSession.refreshSession).mockResolvedValue({ accessToken: 'token-1', user: mockUser });
@@ -421,7 +427,7 @@ describe('App agenda and live map MVP', () => {
     render(<App />);
 
     expect(await screen.findByRole('heading', { name: 'Mapa em tempo real' })).toBeTruthy();
-    expect(screen.getByText(/Localização do motorista indisponível até integração com o app do motorista/)).toBeTruthy();
+    expect(await screen.findByText(/Localização do motorista indisponível/)).toBeTruthy();
     expect(await screen.findByText('motorista a caminho de Rex')).toBeTruthy();
     expect(screen.getByText('motorista retornando a loja')).toBeTruthy();
     expect(screen.getByText('Motorista retornando à loja')).toBeTruthy();

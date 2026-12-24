@@ -1,7 +1,10 @@
-import { MapIcon } from '../components/icons';
+import DriverMap from '../components/DriverMap';
 import StateMessage from '../components/StateMessage';
 import { useAppStateContext } from '../hooks/AppStateProvider';
+import { useDriverLocation } from '../hooks/useDriverLocation';
+import { getTodayIsoDate } from '../date';
 import { formatPetNames, getStatusMessages } from '../status';
+import { isTrackingActive } from '../tracking';
 import type { PetRecord } from '../types';
 
 function isActiveTrip(record: PetRecord): boolean {
@@ -13,9 +16,23 @@ function tripPhase(record: PetRecord): string {
   return 'Retirada a caminho';
 }
 
+function isNextStop(record: PetRecord, today: string): boolean {
+  return record.pickupDate === today && record.completed !== true;
+}
+
+function formatLocationTime(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString('pt-BR');
+}
+
 export default function MapPage() {
   const { state, loading, error, refresh } = useAppStateContext();
+  const driverLocation = useDriverLocation();
+  const today = getTodayIsoDate();
+  const tracking = isTrackingActive(state) || driverLocation.tracking;
   const activeTrips = state?.items.filter(isActiveTrip) ?? [];
+  const nextStops = state?.items.filter((record) => isNextStop(record, today)) ?? [];
 
   return (
     <section className="page">
@@ -24,11 +41,11 @@ export default function MapPage() {
 
       <div className="map-layout">
         <section className="map-canvas-panel" aria-label="Mapa do motorista">
-          <div className="map-canvas" role="img" aria-label="Mapa base sem localização do motorista">
-            <MapIcon className="map-canvas-icon" />
-            <p className="map-canvas-title">Mapa base</p>
-            <p className="map-canvas-text">Sem coordenadas disponíveis nesta versão.</p>
-          </div>
+          <DriverMap
+            location={driverLocation.location}
+            tracking={tracking}
+            stops={nextStops}
+          />
         </section>
 
         <section className="map-status-panel" aria-labelledby="map-status-title">
@@ -72,12 +89,40 @@ export default function MapPage() {
                   </ul>
                 </>
               )}
+
+              <h3>Próximas coletas</h3>
+              {nextStops.length === 0 ? (
+                <p className="status-panel-empty">Nenhuma coleta pendente para hoje.</p>
+              ) : (
+                <ul className="map-trip-list">
+                  {nextStops.map((record) => (
+                    <li className="map-trip" key={record.id}>
+                      <strong>{formatPetNames(record.pets)}</strong>
+                      <span>{record.tutor} — {record.address}</span>
+                      {(record.latitude == null || record.longitude == null) && (
+                        <span className="map-missing-coords">Sem localização no mapa</span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
             </>
           )}
 
-          <p className="map-unavailable" role="status">
-            Localização do motorista indisponível até integração com o app do motorista.
-          </p>
+          {driverLocation.location ? (
+            <p className="map-location-status" role="status">
+              {tracking
+                ? 'Localização do motorista em tempo real.'
+                : `Última localização ativa em ${formatLocationTime(driverLocation.location.updatedAt)}.`}
+            </p>
+          ) : (
+            <p className="map-unavailable" role="status">
+              {driverLocation.error
+                ? 'Não foi possível carregar a localização do motorista.'
+                : 'Localização do motorista indisponível.'}
+            </p>
+          )}
+
         </section>
       </div>
     </section>

@@ -17,12 +17,12 @@ PetRoute centralizes this flow:
 
 ## Web app tour
 
-The reception web app has five sections, with a persistent realtime connection indicator ("Tempo real conectado") and a global **+ Cadastrar** (register) button available on every screen:
+The reception web app has five sections and a global **+ Cadastrar** (register) button available on every screen. Realtime is assumed connected; if the socket drops, a reconnecting modal is shown:
 
 - **Pets do dia (Pets of the day)** — the operational home screen. Shows the driver's current status, the registration form, and today's registrations split into **Ativos** (active) and **Concluídas** (completed) tabs with counters.
 - **Agenda (Schedule)** — monthly calendar of all registrations by date, with per-day counters; selecting a day lists that day's pickups with the same editable cards.
 - **Motorista (Driver)** — pickups from the driver's perspective, grouped by day, with large status buttons and the **"Retornando a loja"** (returning to the shop) toggle that reception sees reflected in realtime.
-- **Mapa em tempo real (Live map)** — driver status panel; live GPS location is not integrated yet, so the map area is currently a placeholder and status is textual/realtime.
+- **Mapa em tempo real (Live map)** — reception map with the driver marker. Live GPS is shown while the driver is on pickup, return, or returning to the store; otherwise the last active location is shown.
 - **Dashboard** — placeholder for operational metrics, planned for a future iteration.
 
 Registration is per pickup, not per pet: one form captures the owner, address, pickup date and time, notes, payment status (**Pago** / **Pendente** / **Indo para banho** — paid, pending, or heading to the bath; choosing pending reveals a required pending-amount field) and a dynamic list of pets, so a household with three dogs is a single registration. The same form is available embedded in Pets do dia and as a global modal from any screen, with inline validation messages per field.
@@ -75,7 +75,7 @@ Realtime is a core part of the product, not an add-on:
 - REST is the source of truth; Socket.IO events trigger refetches rather than carrying state.
 - The API emits a generic `records.changed` event on every record mutation, plus specific events such as `pet.created` and `pet.return.ready`.
 - Clients resync on socket reconnect and when the app returns to the foreground, covering events missed while disconnected.
-- A slow polling fallback (5 minutes) acts as a safety net only — an earlier 2-second polling loop was removed after it kept the database compute awake around the clock.
+- A slow polling fallback (1 hour) acts as a safety net only — an earlier 2-second polling loop was removed after it kept the database compute awake around the clock.
 - The Railway healthcheck hits a DB-free `/api/health` endpoint, so platform probes never wake the database.
 
 ## Architecture

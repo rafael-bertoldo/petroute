@@ -28,6 +28,25 @@ export type PetRecord = {
   estimatedRoundTripDurationMin?: number | null;
   estimatedOriginAddress?: string | null;
   estimatedProvider?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  geocodedAt?: string | null;
+};
+
+export type DriverLocationSnapshot = {
+  driverId: string;
+  lat: number;
+  lng: number;
+  accuracyM: number | null;
+  heading: number | null;
+  speedMps: number | null;
+  timestamp: string;
+  updatedAt: string;
+};
+
+export type DriverLocationState = {
+  tracking: boolean;
+  location: DriverLocationSnapshot | null;
 };
 
 export type AppState = {

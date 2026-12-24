@@ -157,10 +157,10 @@ describe('useRecord', () => {
       expect(rendered.result.current.status).toBe('found');
       expect(rendered.result.current.record).toEqual(record);
 
-      // The 5-minute fallback poll fails (and exhausts its retries). Data must
+      // The 1-hour fallback poll fails (and exhausts its retries). Data must
       // be preserved and the failure must stay silent.
       await act(async () => {
-        await jest.advanceTimersByTimeAsync(300_000);
+        await jest.advanceTimersByTimeAsync(3_600_000);
       });
 
       expect(fetchMock.mock.calls.length).toBeGreaterThan(1);

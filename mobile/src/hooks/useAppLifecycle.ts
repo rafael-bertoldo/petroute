@@ -13,7 +13,7 @@
  * - realtime (Socket.IO) while app is active + push notification setup/register.
  *
  * Realtime is the primary refresh trigger; REST remains the source of truth,
- * with an active-only 5-minute fallback poll and resync on resume/reconnect.
+ * with an active-only 1-hour fallback poll and resync on resume/reconnect.
  */
 
 import { useQueryClient } from '@tanstack/react-query';
