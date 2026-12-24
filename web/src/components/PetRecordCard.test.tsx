@@ -2,8 +2,15 @@
 
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import PetRecordCard from './PetRecordCard';
 import type { PetRecord } from '../types';
+
+const notifyReturnReadyMock = vi.hoisted(() => vi.fn());
+vi.mock('../api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../api')>();
+  return { ...actual, notifyReturnReady: notifyReturnReadyMock };
+});
+
+import PetRecordCard from './PetRecordCard';
 
 const record: PetRecord = {
   id: 'record-1',
@@ -28,7 +35,11 @@ const record: PetRecord = {
   estimatedProvider: 'osrm-nominatim',
 };
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  notifyReturnReadyMock.mockReset();
+  notifyReturnReadyMock.mockResolvedValue(undefined);
+});
 
 describe('PetRecordCard primary identity', () => {
   it('shows pet names as the main heading and the tutor as secondary text', () => {
@@ -233,6 +244,14 @@ describe('PetRecordCard compact summary', () => {
     observations: 'Portão azul',
   };
 
+  const readyForReturnRecord: PetRecord = {
+    ...editableRecord,
+    pickupStatus: 'coletado',
+    returnStatus: 'pendente',
+    paymentStatus: 'pago',
+    outstandingAmount: null,
+  };
+
   it('shows only tutor, pet and address until details are opened', () => {
     render(
       <PetRecordCard
@@ -248,11 +267,31 @@ describe('PetRecordCard compact summary', () => {
     expect(screen.getByRole('heading', { name: 'Rex' })).toBeTruthy();
     expect(screen.getByText('Rua das Flores, 10')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Exibir detalhes' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Excluir cadastro' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Excluir cadastro' })).toBeNull();
     expect(screen.queryByText('Deslocamento loja → tutor (ida e volta)')).toBeNull();
     expect(screen.queryByText('Status: Pendente')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Editar endereço' })).toBeNull();
     expect(screen.queryByText('Portão azul')).toBeNull();
+  });
+
+  it('shows notify-driver on the card instead of the delete icon when return is ready', async () => {
+    render(
+      <PetRecordCard
+        record={readyForReturnRecord}
+        editable
+        compact
+        onStatusChange={vi.fn(async () => undefined)}
+        onDelete={vi.fn(async () => undefined)}
+      />,
+    );
+
+    expect(screen.queryByRole('button', { name: 'Excluir cadastro' })).toBeNull();
+    const notifyButton = screen.getByRole('button', { name: 'Avisar motorista' });
+    expect(notifyButton).toBeTruthy();
+
+    fireEvent.click(notifyButton);
+    await waitFor(() => expect(notifyReturnReadyMock).toHaveBeenCalledWith(readyForReturnRecord.id));
+    expect(await screen.findByText('Motorista notificado.')).toBeTruthy();
   });
 
   it('opens a modal with full details and inline editing', () => {
@@ -277,7 +316,7 @@ describe('PetRecordCard compact summary', () => {
     expect((screen.getByLabelText('Endereço') as HTMLInputElement).value).toBe('Rua das Flores, 10');
   });
 
-  it('shows the delete action inside the details modal', () => {
+  it('keeps the delete action only inside the details modal', () => {
     const onDelete = vi.fn(async () => undefined);
     render(
       <PetRecordCard
@@ -288,6 +327,8 @@ describe('PetRecordCard compact summary', () => {
         onDelete={onDelete}
       />,
     );
+
+    expect(screen.queryByRole('button', { name: 'Excluir cadastro' })).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Exibir detalhes' }));
     const dialog = screen.getByRole('dialog', { name: 'Detalhes do cadastro' });

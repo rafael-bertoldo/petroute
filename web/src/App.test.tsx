@@ -3,11 +3,12 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getTodayIsoDate } from './date';
+import { formatPickupDate, getTodayIsoDate } from './date';
 import type { AppState, PetRecord } from './types';
 
 const getStateMock = vi.hoisted(() => vi.fn());
 const createRecordMock = vi.hoisted(() => vi.fn());
+const notifyReturnReadyMock = vi.hoisted(() => vi.fn());
 const authSessionMock = vi.hoisted(() => ({
   refreshSession: vi.fn(),
   login: vi.fn(),
@@ -32,7 +33,13 @@ const authSessionMock = vi.hoisted(() => ({
 const getDriverLocationMock = vi.hoisted(() => vi.fn());
 vi.mock('./api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./api')>();
-  return { ...actual, getState: getStateMock, createRecord: createRecordMock, getDriverLocation: getDriverLocationMock };
+  return {
+    ...actual,
+    getState: getStateMock,
+    createRecord: createRecordMock,
+    getDriverLocation: getDriverLocationMock,
+    notifyReturnReady: notifyReturnReadyMock,
+  };
 });
 vi.mock('./components/DriverMap', () => ({
   default: () => <div>Mapa do motorista</div>,
@@ -63,6 +70,15 @@ const emptyState: AppState = { items: [], returningToStore: false };
 function navLink(name: string) {
   const nav = screen.getByRole('navigation', { name: 'Navegação principal' });
   return within(nav).getByRole('link', { name });
+}
+
+function formatTodayButtonLabel(): string {
+  const [year, month, day] = getTodayIsoDate().split('-').map(Number);
+  return new Intl.DateTimeFormat('pt-BR', {
+    day: '2-digit',
+    month: 'long',
+    year: 'numeric',
+  }).format(new Date(year, month - 1, day));
 }
 
 const record: PetRecord = {
@@ -105,6 +121,8 @@ beforeEach(() => {
   getStateMock.mockResolvedValue(emptyState);
   createRecordMock.mockReset();
   createRecordMock.mockResolvedValue(record);
+  notifyReturnReadyMock.mockReset();
+  notifyReturnReadyMock.mockResolvedValue(undefined);
   getDriverLocationMock.mockReset();
   getDriverLocationMock.mockResolvedValue({ tracking: false, location: null });
 
@@ -127,26 +145,35 @@ afterEach(() => {
 });
 
 describe('App admin navigation', () => {
-  it('redirects / to /dashboard and marks Dashboard as the current page', async () => {
+  it('redirects / to /agenda and marks Agenda as the current page', async () => {
     render(<App />);
 
-    expect(await screen.findByRole('heading', { name: 'Dashboard do dia' })).toBeTruthy();
-    await waitFor(() => expect(window.location.pathname).toBe('/dashboard'));
+    expect(await screen.findByRole('heading', { name: 'Agenda' })).toBeTruthy();
+    await waitFor(() => expect(window.location.pathname).toBe('/agenda'));
 
-    const dashboardLink = navLink('Dashboard');
-    expect(dashboardLink.getAttribute('aria-current')).toBe('page');
-    expect(dashboardLink.className).toContain('primary-nav-link-active');
+    const agendaLink = navLink('Agenda');
+    expect(agendaLink.getAttribute('aria-current')).toBe('page');
+    expect(agendaLink.className).toContain('primary-nav-link-active');
   });
 
-  it('exposes the shop destinations in the primary navigation', async () => {
+  it('exposes the shop destinations in the primary navigation without Pets do dia', async () => {
     render(<App />);
-    await screen.findByRole('heading', { name: 'Dashboard do dia' });
+    await screen.findByRole('heading', { name: 'Agenda' });
 
     const nav = screen.getByRole('navigation', { name: 'Navegação principal' });
     expect(nav).toBeTruthy();
-    for (const label of ['Dashboard', 'Pets do dia', 'Agenda', 'Motorista', 'Motoristas', 'Mapa em tempo real', 'Configurações']) {
+    for (const label of ['Dashboard', 'Agenda', 'Motorista', 'Motoristas', 'Mapa em tempo real', 'Configurações']) {
       expect(within(nav).getByRole('link', { name: label })).toBeTruthy();
     }
+    expect(within(nav).queryByRole('link', { name: 'Pets do dia' })).toBeNull();
+  });
+
+  it('keeps the Pets do dia page available by direct URL', async () => {
+    window.history.replaceState({}, '', '/pets-do-dia');
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: 'Pets do dia' })).toBeTruthy();
+    await waitFor(() => expect(window.location.pathname).toBe('/pets-do-dia'));
   });
 
   it('opens Motoristas for an authenticated reception user', async () => {
@@ -168,6 +195,7 @@ describe('App admin navigation', () => {
     }));
 
     const user = userEvent.setup();
+    window.history.replaceState({}, '', '/dashboard');
     render(<App />);
     await screen.findByRole('heading', { name: 'Dashboard do dia' });
 
@@ -186,14 +214,7 @@ describe('App admin navigation', () => {
   it('navigates between areas without a reload and keeps the active item marked', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await screen.findByRole('heading', { name: 'Dashboard do dia' });
-
-    await user.click(navLink('Pets do dia'));
-    expect(await screen.findByRole('heading', { name: 'Pets do dia' })).toBeTruthy();
-    expect(navLink('Pets do dia').getAttribute('aria-current')).toBe('page');
-
-    await user.click(navLink('Agenda'));
-    expect(await screen.findByRole('heading', { name: 'Agenda' })).toBeTruthy();
+    await screen.findByRole('heading', { name: 'Agenda' });
     expect(navLink('Agenda').getAttribute('aria-current')).toBe('page');
 
     await user.click(navLink('Motorista'));
@@ -208,6 +229,10 @@ describe('App admin navigation', () => {
     expect(await screen.findByRole('heading', { name: 'Dashboard do dia' })).toBeTruthy();
     expect(navLink('Dashboard').getAttribute('aria-current')).toBe('page');
     expect(navLink('Mapa em tempo real').getAttribute('aria-current')).toBeNull();
+
+    await user.click(navLink('Agenda'));
+    expect(await screen.findByRole('heading', { name: 'Agenda' })).toBeTruthy();
+    expect(navLink('Agenda').getAttribute('aria-current')).toBe('page');
   });
 
   it('redirects the legacy reception route to /pets-do-dia', async () => {
@@ -227,12 +252,12 @@ describe('App admin navigation', () => {
     expect(screen.getByText(/Localização do motorista indisponível/)).toBeTruthy();
   });
 
-  it('redirects unknown routes to /dashboard', async () => {
+  it('redirects unknown routes to /agenda', async () => {
     window.history.replaceState({}, '', '/rota-inexistente');
     render(<App />);
 
-    expect(await screen.findByRole('heading', { name: 'Dashboard do dia' })).toBeTruthy();
-    await waitFor(() => expect(window.location.pathname).toBe('/dashboard'));
+    expect(await screen.findByRole('heading', { name: 'Agenda' })).toBeTruthy();
+    await waitFor(() => expect(window.location.pathname).toBe('/agenda'));
   });
 });
 
@@ -242,25 +267,20 @@ describe('App operational data sharing', () => {
     getStateMock.mockResolvedValue(loadedState);
     const user = userEvent.setup();
     render(<App />);
-    await screen.findByRole('heading', { name: 'Dashboard do dia' });
-
-    await user.click(navLink('Pets do dia'));
+    expect(await screen.findByRole('heading', { name: 'Agenda' })).toBeTruthy();
     expect((await screen.findAllByText('Rex')).length).toBeGreaterThanOrEqual(1);
-    const callsAfterPetsLoad = getStateMock.mock.calls.length;
-    expect(callsAfterPetsLoad).toBeGreaterThanOrEqual(1);
+    const callsAfterAgendaLoad = getStateMock.mock.calls.length;
+    expect(callsAfterAgendaLoad).toBeGreaterThanOrEqual(1);
 
     await user.click(navLink('Motorista'));
     expect(await screen.findByRole('heading', { name: 'Motorista' })).toBeTruthy();
     expect(screen.getAllByText('Rex').length).toBeGreaterThanOrEqual(1);
-    expect(getStateMock.mock.calls.length).toBe(callsAfterPetsLoad);
+    expect(getStateMock.mock.calls.length).toBe(callsAfterAgendaLoad);
 
     await user.click(navLink('Agenda'));
     expect(await screen.findByRole('heading', { name: 'Agenda' })).toBeTruthy();
-    expect(screen.getByText('Selecione um dia no calendário para ver as entregas.')).toBeTruthy();
-    expect(screen.queryByText('Rex')).toBeNull();
-    await user.click(screen.getByRole('button', { name: /1 entrega/ }));
     expect(screen.getAllByText('Rex').length).toBeGreaterThanOrEqual(1);
-    expect(getStateMock.mock.calls.length).toBe(callsAfterPetsLoad);
+    expect(getStateMock.mock.calls.length).toBe(callsAfterAgendaLoad);
   });
 
   it('keeps loaded data when stopping by the non-operational dashboard', async () => {
@@ -268,9 +288,6 @@ describe('App operational data sharing', () => {
     getStateMock.mockResolvedValue(loadedState);
     const user = userEvent.setup();
     render(<App />);
-    await screen.findByRole('heading', { name: 'Dashboard do dia' });
-
-    await user.click(navLink('Pets do dia'));
     expect((await screen.findAllByText('Rex')).length).toBeGreaterThanOrEqual(1);
     const callsAfterLoad = getStateMock.mock.calls.length;
 
@@ -281,21 +298,19 @@ describe('App operational data sharing', () => {
 
     await user.click(navLink('Agenda'));
     expect(await screen.findByRole('heading', { name: 'Agenda' })).toBeTruthy();
-    expect(screen.queryByText('Rex')).toBeNull();
-    await user.click(screen.getByRole('button', { name: /1 entrega/ }));
     expect(screen.getAllByText('Rex').length).toBeGreaterThanOrEqual(1);
   });
 
   it('keeps the selected theme when switching screens', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await screen.findByRole('heading', { name: 'Dashboard do dia' });
+    await screen.findByRole('heading', { name: 'Agenda' });
 
     await user.click(screen.getByRole('button', { name: 'Ativar modo escuro' }));
     expect(document.documentElement.dataset.theme).toBe('dark');
 
-    await user.click(navLink('Pets do dia'));
-    expect(await screen.findByRole('heading', { name: 'Pets do dia' })).toBeTruthy();
+    await user.click(navLink('Motorista'));
+    expect(await screen.findByRole('heading', { name: 'Motorista' })).toBeTruthy();
     expect(document.documentElement.dataset.theme).toBe('dark');
     expect(screen.getByRole('button', { name: 'Ativar modo claro' })).toBeTruthy();
   });
@@ -382,7 +397,7 @@ describe('Auth flow (AUTH-02)', () => {
     const user = userEvent.setup();
     render(<App />);
 
-    expect(await screen.findByRole('heading', { name: 'Dashboard do dia' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Agenda' })).toBeTruthy();
     expect(authSession.refreshSession).toHaveBeenCalled();
     expect(screen.getByText('recepcao@petroute.test')).toBeTruthy();
 
@@ -390,10 +405,77 @@ describe('Auth flow (AUTH-02)', () => {
     await waitFor(() => expect(window.location.pathname).toBe('/login'));
     expect(authSession.logoutSession).toHaveBeenCalled();
   });
+
+  it('lands on Agenda after login without an intended destination', async () => {
+    vi.mocked(authSession.refreshSession).mockResolvedValue(null);
+    vi.mocked(authSession.login).mockResolvedValue({ accessToken: 'token-new', user: mockUser });
+    window.history.replaceState({}, '', '/login');
+    const user = userEvent.setup();
+
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Entrar' })).toBeTruthy();
+
+    await user.type(screen.getByLabelText('E-mail'), 'recepcao@petroute.test');
+    await user.type(screen.getByLabelText('Senha'), 'senha-secreta');
+    await user.click(screen.getByRole('button', { name: 'Entrar' }));
+
+    expect(await screen.findByRole('heading', { name: 'Agenda' })).toBeTruthy();
+    expect(window.location.pathname).toBe('/agenda');
+  });
 });
 
 describe('App agenda and live map MVP', () => {
-  it('shows agenda records only after selecting a calendar day', async () => {
+  it('opens Agenda with today already selected and shows today pets without a click', async () => {
+    const otherDay: PetRecord = {
+      ...record,
+      id: 'record-2',
+      tutor: 'Bia',
+      pets: ['Mimi'],
+      pickupDate: '2026-12-10',
+      pickupTime: '09:00',
+    };
+    getStateMock.mockResolvedValue({ items: [todayRecord, otherDay], returningToStore: false });
+    window.history.replaceState({}, '', '/agenda');
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: 'Agenda' })).toBeTruthy();
+    const todayButton = await screen.findByRole('button', { name: new RegExp(`${formatTodayButtonLabel()}, 1 entrega`) });
+    expect(todayButton.getAttribute('aria-pressed')).toBe('true');
+    expect(todayButton.className).toContain('month-calendar-cell--selected');
+    expect(todayButton.className).toContain('month-calendar-cell--today');
+    expect(screen.getByText(`Entregas de ${formatPickupDate(getTodayIsoDate())}`)).toBeTruthy();
+    expect(screen.getAllByText('Rex').length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByText('Mimi')).toBeNull();
+    expect(screen.queryByText('Selecione um dia no calendário para ver as entregas.')).toBeNull();
+  });
+
+  it('shows notify-driver on agenda cards and keeps delete inside details', async () => {
+    const readyToday: PetRecord = {
+      ...todayRecord,
+      id: 'record-ready',
+      pickupStatus: 'coletado',
+      returnStatus: 'pendente',
+      completed: false,
+    };
+    getStateMock.mockResolvedValue({ items: [readyToday], returningToStore: false });
+    window.history.replaceState({}, '', '/agenda');
+    const user = userEvent.setup();
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: 'Agenda' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Excluir cadastro' })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Avisar motorista' }));
+    await waitFor(() => expect(notifyReturnReadyMock).toHaveBeenCalledWith('record-ready'));
+    expect(await screen.findByText('Motorista notificado.')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Exibir detalhes' }));
+    const dialog = screen.getByRole('dialog', { name: 'Detalhes do cadastro' });
+    expect(within(dialog).getByRole('button', { name: 'Excluir cadastro' })).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'Avisar motorista: pronto para retorno' })).toBeTruthy();
+  });
+
+  it('still allows selecting another calendar day', async () => {
     const otherDay: PetRecord = { ...record, id: 'record-2', tutor: 'Bia', pets: ['Mimi'], pickupDate: '2026-12-10', pickupTime: '09:00' };
     getStateMock.mockResolvedValue({ items: [record, otherDay], returningToStore: false });
     window.history.replaceState({}, '', '/agenda');
@@ -401,7 +483,7 @@ describe('App agenda and live map MVP', () => {
     render(<App />);
 
     expect(await screen.findByRole('heading', { name: 'Agenda' })).toBeTruthy();
-    expect(screen.getByText('Selecione um dia no calendário para ver as entregas.')).toBeTruthy();
+    expect(screen.getByText(`Entregas de ${formatPickupDate(getTodayIsoDate())}`)).toBeTruthy();
     expect(screen.queryByText('Rex')).toBeNull();
 
     const dayButton = screen.getByRole('button', { name: /09 de dezembro de 2026, 1 entrega/ });
@@ -439,7 +521,7 @@ describe('Global registration modal', () => {
   it('is available on every screen and closes with Escape', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await screen.findByRole('heading', { name: 'Dashboard do dia' });
+    await screen.findByRole('heading', { name: 'Agenda' });
 
     await user.click(screen.getByRole('button', { name: 'Cadastrar' }));
     const dialog = screen.getByRole('dialog', { name: 'Novo cadastro' });
@@ -458,7 +540,7 @@ describe('Global registration modal', () => {
   it('validates required fields before creating a record', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await screen.findByRole('heading', { name: 'Dashboard do dia' });
+    await screen.findByRole('heading', { name: 'Agenda' });
 
     await user.click(screen.getByRole('button', { name: 'Cadastrar' }));
     const dialog = screen.getByRole('dialog', { name: 'Novo cadastro' });
@@ -523,7 +605,7 @@ describe('Global registration modal unsaved changes', () => {
   it('closes directly when the form is untouched', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await screen.findByRole('heading', { name: 'Dashboard do dia' });
+    await screen.findByRole('heading', { name: 'Agenda' });
 
     await user.click(screen.getByRole('button', { name: 'Cadastrar' }));
     let dialog = screen.getByRole('dialog', { name: 'Novo cadastro' });
@@ -541,7 +623,7 @@ describe('Global registration modal unsaved changes', () => {
   it('confirms every dirty close path and keeps data when continuing', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await screen.findByRole('heading', { name: 'Dashboard do dia' });
+    await screen.findByRole('heading', { name: 'Agenda' });
 
     await user.click(screen.getByRole('button', { name: 'Cadastrar' }));
     const dialog = screen.getByRole('dialog', { name: 'Novo cadastro' });
@@ -586,7 +668,7 @@ describe('Global registration modal unsaved changes', () => {
     createRecordMock.mockReturnValue(pending.promise);
     const user = userEvent.setup();
     render(<App />);
-    await screen.findByRole('heading', { name: 'Dashboard do dia' });
+    await screen.findByRole('heading', { name: 'Agenda' });
 
     await user.click(screen.getByRole('button', { name: 'Cadastrar' }));
     const dialog = screen.getByRole('dialog', { name: 'Novo cadastro' });

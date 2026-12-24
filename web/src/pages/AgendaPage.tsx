@@ -4,7 +4,7 @@ import MonthCalendar from '../components/MonthCalendar';
 import PetRecordCard from '../components/PetRecordCard';
 import StateMessage from '../components/StateMessage';
 import { useAppStateContext } from '../hooks/AppStateProvider';
-import { formatPickupDate, getRecordDates } from '../date';
+import { formatPickupDate, getRecordDates, getTodayIsoDate } from '../date';
 import type { PetRecord } from '../types';
 
 function isCompleted(record: PetRecord): boolean {
@@ -17,7 +17,7 @@ function byPickupTime(left: PetRecord, right: PetRecord): number {
 
 export default function AgendaPage() {
   const { state, loading, error, refresh, removeRecord } = useAppStateContext();
-  const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const [selectedDate, setSelectedDate] = useState<string>(() => getTodayIsoDate());
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -25,13 +25,15 @@ export default function AgendaPage() {
   const items = state?.items ?? [];
   const dates = getRecordDates(items);
   const datesKey = dates.join('\u0001');
+  const today = getTodayIsoDate();
 
   useEffect(() => {
     setSelectedDate((current) => {
+      if (current === today) return current;
       if (current && dates.includes(current)) return current;
-      return null;
+      return today;
     });
-  }, [datesKey]);
+  }, [datesKey, today]);
 
   const selectedRecords = selectedDate
     ? items.filter((record) => record.pickupDate === selectedDate).slice().sort(byPickupTime)
@@ -63,7 +65,7 @@ export default function AgendaPage() {
   return (
     <section className="page">
       <h1>Agenda</h1>
-      <p className="page-description">Todos os pets agendados por data de coleta. Selecione um dia no calendário para ver as entregas.</p>
+      <p className="page-description">Todos os pets agendados por data de coleta. O dia atual já abre selecionado; escolha outra data no calendário se precisar.</p>
 
       {loading && state === null && <StateMessage message="Carregando cadastros..." />}
 
@@ -94,35 +96,29 @@ export default function AgendaPage() {
           </div>
 
           <div className="agenda-day-panel" aria-live="polite">
-            {selectedDate === null ? (
-              <StateMessage message="Selecione um dia no calendário para ver as entregas." />
+            <h2 className="agenda-day-title">Entregas de {formatPickupDate(selectedDate)}</h2>
+            {selectedRecords.length > 0 ? (
+              <div className="record-grid record-grid--compact agenda-record-grid">
+                {selectedRecords.map((record) => {
+                  const completed = isCompleted(record);
+                  return (
+                    <PetRecordCard
+                      key={record.id}
+                      record={record}
+                      onStatusChange={async () => undefined}
+                      readOnly={completed}
+                      editable={!completed}
+                      compact
+                      onDetailsSaved={refresh}
+                      onDelete={handleDelete}
+                      deleting={deletingId === record.id}
+                      showStatusControls={false}
+                    />
+                  );
+                })}
+              </div>
             ) : (
-              <>
-                <h2 className="agenda-day-title">Entregas de {formatPickupDate(selectedDate)}</h2>
-                {selectedRecords.length > 0 ? (
-                  <div className="record-grid record-grid--compact agenda-record-grid">
-                    {selectedRecords.map((record) => {
-                      const completed = isCompleted(record);
-                      return (
-                        <PetRecordCard
-                          key={record.id}
-                          record={record}
-                          onStatusChange={async () => undefined}
-                          readOnly={completed}
-                          editable={!completed}
-                          compact
-                          onDetailsSaved={refresh}
-                          onDelete={handleDelete}
-                          deleting={deletingId === record.id}
-                          showStatusControls={false}
-                        />
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <StateMessage message="Nenhum cadastro agendado nesta data." />
-                )}
-              </>
+              <StateMessage message="Nenhum cadastro agendado nesta data." />
             )}
           </div>
         </section>

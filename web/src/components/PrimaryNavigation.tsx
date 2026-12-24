@@ -3,7 +3,8 @@ import { AgendaIcon, DashboardIcon, DriverIcon, MapIcon, PetsIcon, ReceptionIcon
 
 const DESTINATIONS = [
   { to: '/dashboard', label: 'Dashboard', Icon: DashboardIcon },
-  { to: '/pets-do-dia', label: 'Pets do dia', Icon: PetsIcon },
+  // Keep the destination entry so /pets-do-dia can be re-enabled in the sidebar later.
+  { to: '/pets-do-dia', label: 'Pets do dia', Icon: PetsIcon, hidden: true },
   { to: '/agenda', label: 'Agenda', Icon: AgendaIcon },
   { to: '/motorista', label: 'Motorista', Icon: DriverIcon },
   { to: '/motoristas', label: 'Motoristas', Icon: ReceptionIcon },
@@ -19,14 +20,16 @@ export default function PrimaryNavigation() {
   return (
     <nav className="primary-nav" aria-label="Navegação principal">
       <ul className="primary-nav-list">
-        {DESTINATIONS.map(({ to, label, Icon }) => (
-          <li key={to}>
-            <NavLink to={to} className={navLinkClass}>
-              <Icon className="primary-nav-icon" />
-              <span className="primary-nav-label">{label}</span>
-            </NavLink>
-          </li>
-        ))}
+        {DESTINATIONS.filter((destination) => !('hidden' in destination && destination.hidden)).map(
+          ({ to, label, Icon }) => (
+            <li key={to}>
+              <NavLink to={to} className={navLinkClass}>
+                <Icon className="primary-nav-icon" />
+                <span className="primary-nav-label">{label}</span>
+              </NavLink>
+            </li>
+          ),
+        )}
       </ul>
     </nav>
   );
