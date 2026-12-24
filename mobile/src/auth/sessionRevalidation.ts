@@ -11,6 +11,7 @@ import { AppState } from 'react-native';
 
 import { getDriverSession, isRevokedSessionError } from '../api/driverAuth';
 import { recordsQueryKey } from '../hooks/recordsQuery';
+import { stopLocationSharing } from '../location/shareLocation';
 import { queryClient } from '../query/queryClient';
 import { subscribeRealtimeReconnect } from '../realtime/realtimeClient';
 import { clearDeviceToken, getCachedDeviceToken } from './deviceToken';
@@ -32,6 +33,7 @@ export async function revalidateDriverSession(
     await getDriverSession();
   } catch (error) {
     if (!isRevokedSessionError(error)) return;
+    await stopLocationSharing();
     if (getCachedDeviceToken() === token) {
       await clearDeviceToken();
     }

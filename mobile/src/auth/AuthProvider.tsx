@@ -21,6 +21,7 @@ import * as Linking from 'expo-linking';
 
 import { getDriverSession, isRevokedSessionError } from '../api/driverAuth';
 import { recordsQueryKey } from '../hooks/recordsQuery';
+import { stopLocationSharing } from '../location/shareLocation';
 import { queryClient } from '../query/queryClient';
 import {
   clearDeviceToken,
@@ -141,8 +142,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       } catch (error) {
         if (!active || attemptRef.current !== attempt) return;
         if (isRevokedSessionError(error)) {
-          // `GET /auth/driver/me` opts out of reportUnauthorized. Clear once,
-          // and only if this check's token is still the current one.
+          // `GET /auth/driver/me` opts out of reportUnauthorized. Stop GPS,
+          // clear once, and only if this check's token is still the current one.
+          await stopLocationSharing();
           if (getCachedDeviceToken() === token) {
             await clearDeviceToken();
           }

@@ -2,14 +2,18 @@
   "expo": {
     "name": "PetRoute Motorista",
     "slug": "petroute-motorista",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "scheme": "petroute",
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.petroute.motorista"
+      "bundleIdentifier": "com.petroute.motorista",
+      "infoPlist": {
+        "UIBackgroundModes": ["location"],
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "O PetRoute Motorista precisa da localização o tempo todo para a recepção acompanhar a rota enquanto o app está em segundo plano, no Waze ou com a tela bloqueada."
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -21,7 +25,14 @@
       "predictiveBackGestureEnabled": false,
       "package": "com.petroute.motorista",
       "googleServicesFile": "./google-services.json",
-      "versionCode": 2
+      "versionCode": 3,
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_BACKGROUND_LOCATION",
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_LOCATION"
+      ]
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -46,7 +57,11 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "O PetRoute Motorista usa sua localização para a recepção acompanhar coletas, devoluções e o retorno à loja."
+          "locationWhenInUsePermission": "O PetRoute Motorista usa sua localização para a recepção acompanhar coletas, devoluções e o retorno à loja.",
+          "locationAlwaysAndWhenInUsePermission": "O PetRoute Motorista precisa da localização o tempo todo para a recepção acompanhar a rota enquanto o app está em segundo plano, no Waze ou com a tela bloqueada.",
+          "isIosBackgroundLocationEnabled": true,
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true
         }
       ]
     ],
