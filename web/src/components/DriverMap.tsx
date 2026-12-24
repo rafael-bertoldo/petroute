@@ -29,10 +29,23 @@ type DriverMapProps = {
   stops: PetRecord[];
 };
 
-function FitBounds({ points }: { points: Array<[number, number]> }) {
+function FitBounds({
+  points,
+  follow,
+}: {
+  points: Array<[number, number]>;
+  follow: [number, number] | null;
+}) {
   const map = useMap();
 
   useEffect(() => {
+    // While live-tracking, keep the viewport on the driver so a nearby pickup
+    // pin (still listed as today's next stop) does not pin the camera there.
+    if (follow) {
+      const zoom = Math.max(map.getZoom(), 14);
+      map.setView(follow, zoom);
+      return;
+    }
     if (points.length === 0) {
       map.setView(DEFAULT_CENTER, 12);
       return;
@@ -42,7 +55,7 @@ function FitBounds({ points }: { points: Array<[number, number]> }) {
       return;
     }
     map.fitBounds(L.latLngBounds(points), { padding: [32, 32] });
-  }, [map, points]);
+  }, [map, points, follow]);
 
   return null;
 }
@@ -58,6 +71,8 @@ export default function DriverMap({ location, tracking, stops }: DriverMapProps)
     ];
   }, [location, stops]);
 
+  const follow = tracking && location ? ([location.lat, location.lng] as [number, number]) : null;
+
   return (
     <MapContainer
       className="map-leaflet"
@@ -70,9 +85,13 @@ export default function DriverMap({ location, tracking, stops }: DriverMapProps)
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
         url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
       />
-      <FitBounds points={points} />
+      <FitBounds points={points} follow={follow} />
       {location && (
-        <Marker position={[location.lat, location.lng]} icon={driverIcon}>
+        <Marker
+          key={`driver-${location.updatedAt}`}
+          position={[location.lat, location.lng]}
+          icon={driverIcon}
+        >
           <Popup>
             {tracking ? 'Motorista em deslocamento' : 'Última localização ativa'}
           </Popup>

@@ -25,6 +25,39 @@ describe('validateDriverLocationUpdate', () => {
     expect(validateDriverLocationUpdate({ lat: 0, lng: 0, timestamp: 'not-a-date' })).toBeNull();
     expect(validateDriverLocationUpdate(null)).toBeNull();
   });
+
+  it('keeps lat/lng when Expo sentinel metrics are unknown (-1 / NaN)', () => {
+    expect(validateDriverLocationUpdate({
+      lat: -30.03,
+      lng: -51.23,
+      accuracy: -1,
+      heading: -1,
+      speed: -1,
+      timestamp: '2026-12-24T12:00:00.000Z',
+    })).toEqual({
+      lat: -30.03,
+      lng: -51.23,
+      accuracyM: null,
+      heading: null,
+      speedMps: null,
+      timestamp: '2026-12-24T12:00:00.000Z',
+    });
+
+    expect(validateDriverLocationUpdate({
+      lat: -30.03,
+      lng: -51.23,
+      heading: Number.NaN,
+      speed: Number.NaN,
+      timestamp: '2026-12-24T12:00:00.000Z',
+    })).toEqual({
+      lat: -30.03,
+      lng: -51.23,
+      accuracyM: null,
+      heading: null,
+      speedMps: null,
+      timestamp: '2026-12-24T12:00:00.000Z',
+    });
+  });
 });
 
 describe('DriverLocationService', () => {
@@ -132,6 +165,37 @@ describe('DriverLocationService', () => {
     });
     expect(result.accepted).toBe(true);
     expect(prisma.appState.upsert).toHaveBeenCalled();
+  });
+
+  it('accepts returning-to-store updates when Expo sends unknown heading/speed sentinels', async () => {
+    const { service, prisma, realtime } = makeService({ tracking: false, returningToStore: true });
+    const result = await service.acceptUpdate({
+      shopId: 'shop-1',
+      socketId: 'sock-sentinel',
+      payload: {
+        lat: -30.04,
+        lng: -51.22,
+        accuracy: -1,
+        heading: -1,
+        speed: -1,
+        timestamp: '2026-12-24T12:10:00.000Z',
+      },
+    });
+    expect(result.accepted).toBe(true);
+    expect(result.location).toMatchObject({
+      lat: -30.04,
+      lng: -51.22,
+      accuracyM: null,
+      heading: null,
+      speedMps: null,
+    });
+    expect(prisma.appState.upsert).toHaveBeenCalled();
+    expect(realtime.emitToRole).toHaveBeenCalledWith(
+      'reception',
+      'driver.location.updated',
+      expect.objectContaining({ lat: -30.04, lng: -51.22 }),
+      'shop-1',
+    );
   });
 
   it('throttles updates from the same socket', async () => {
