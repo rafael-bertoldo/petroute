@@ -10,6 +10,8 @@ import {
 } from 'react';
 import { ApiError, createRecord, type RecordField, type RecordFieldErrors } from '../api';
 import { useAppStateContext } from '../hooks/AppStateProvider';
+import { formatPickupDate, getTodayIsoDate } from '../date';
+import { findActiveSameStreetRecords } from '../streetMatch';
 import type { CreateRecordInput, PaymentStatus, PetRecord } from '../types';
 
 const SAVE_ERROR_MESSAGE = 'Não foi possível salvar o cadastro.';
@@ -260,6 +262,11 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
       [state?.items],
     );
 
+    const sameStreetMatches = useMemo(
+      () => findActiveSameStreetRecords(state?.items ?? [], address, getTodayIsoDate()),
+      [address, state?.items],
+    );
+
     const filteredTutorSuggestions = useMemo(() => {
       const query = normalizeText(tutor);
       if (!query) return [];
@@ -501,6 +508,7 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
                     >
                       <span className="tutor-suggestion-name">{suggestion.tutor}</span>
                       <span className="tutor-suggestion-pets">{suggestion.petsLabel}</span>
+                      <span className="tutor-suggestion-address">{suggestion.address}</span>
                     </button>
                   </li>
                 );
@@ -530,6 +538,18 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
             <span className="field-error" id={`${idPrefix}-address-error`} role="alert">
               {fieldErrors.address}
             </span>
+          )}
+          {sameStreetMatches.length > 0 && (
+            <div className="same-street-warning" role="status">
+              <p className="same-street-warning-title">Já existe coleta ativa nesta rua. Vale tentar encaixar no mesmo dia e horário.</p>
+              <ul className="same-street-warning-list">
+                {sameStreetMatches.map((match) => (
+                  <li key={match.id}>
+                    {match.tutor} · {match.pets.join(', ')} · {formatPickupDate(match.pickupDate)} · {match.pickupTime || 'horário não informado'}
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
         </div>
 

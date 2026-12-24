@@ -935,6 +935,7 @@ describe('Inline registration on Pets do dia', () => {
     expect(options[0].textContent).toContain('ana silva');
     expect(options[0].textContent).toContain('Mimi');
     expect(options[0].textContent).toContain('Rex');
+    expect(options[0].textContent).toContain('Rua Nova, 99');
 
     await user.click(within(options[0]).getByRole('button', { name: /ana silva/i }));
 
@@ -1012,6 +1013,28 @@ describe('Inline registration on Pets do dia', () => {
     expect(tutorInput.value).toBe('car');
   });
 
+  it('loads records and shows tutor suggestions when Cadastrar opens from the dashboard', async () => {
+    getStateMock.mockResolvedValue({
+      items: [{ ...record, id: 'r1', tutor: 'Carla', address: 'Rua C, 1', pets: ['Luna'], createdAt: '2026-12-10T10:00:00.000Z' }],
+      returningToStore: false,
+    });
+    window.history.replaceState({}, '', '/dashboard');
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Dashboard do dia' });
+
+    await user.click(screen.getByRole('button', { name: 'Cadastrar' }));
+    const dialog = screen.getByRole('dialog', { name: 'Novo cadastro' });
+    await waitFor(() => expect(getStateMock).toHaveBeenCalled());
+
+    const tutorInput = within(dialog).getByLabelText('Nome do tutor') as HTMLInputElement;
+    await user.type(tutorInput, 'car');
+    const option = await within(dialog).findByRole('option');
+    expect(option.textContent).toContain('Carla');
+    expect(option.textContent).toContain('Luna');
+    expect(option.textContent).toContain('Rua C, 1');
+  });
+
   it('closes suggestions with Escape without closing the global registration modal', async () => {
     getStateMock.mockResolvedValue({ items: [{ ...record, id: 'r1', tutor: 'Carla', address: 'Rua C, 1', pets: ['Luna'], createdAt: '2026-12-10T10:00:00.000Z' }], returningToStore: false });
     window.history.replaceState({}, '', '/pets-do-dia');
@@ -1029,5 +1052,42 @@ describe('Inline registration on Pets do dia', () => {
 
     expect(within(dialog).queryByRole('listbox', { name: 'Sugestões de tutores' })).toBeNull();
     expect(screen.getByRole('dialog', { name: 'Novo cadastro' })).toBe(dialog);
+  });
+
+  it('warns about an active pickup on the same street in Pets do dia and the registration modal', async () => {
+    const today = getTodayIsoDate();
+    getStateMock.mockResolvedValue({
+      items: [{
+        ...record,
+        id: 'same-street',
+        tutor: 'Lia',
+        address: 'Rua das Flores, 10',
+        pets: ['Nina'],
+        pickupDate: today,
+        pickupTime: '11:00',
+        pickupStatus: 'pendente',
+        returnStatus: 'pendente',
+        completed: false,
+      }],
+      returningToStore: false,
+    });
+    window.history.replaceState({}, '', '/pets-do-dia');
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Pets do dia' });
+
+    const region = getInlineRegion();
+    await user.type(within(region).getByLabelText('Endereço'), 'Rua das Flores, 200');
+    const inlineWarning = await within(region).findByRole('status');
+    expect(inlineWarning.textContent).toContain('Lia');
+    expect(inlineWarning.textContent).toContain('Nina');
+    expect(inlineWarning.textContent).toContain('11:00');
+
+    await user.click(screen.getByRole('button', { name: 'Cadastrar' }));
+    const dialog = screen.getByRole('dialog', { name: 'Novo cadastro' });
+    await user.type(within(dialog).getByLabelText('Endereço'), 'Rua das Flores, 50');
+    const modalWarning = await within(dialog).findByRole('status');
+    expect(modalWarning.textContent).toContain('Lia');
+    expect(modalWarning.textContent).toContain('Nina');
   });
 });

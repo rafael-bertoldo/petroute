@@ -17,7 +17,7 @@ type AppShellProps = {
 };
 
 export default function AppShell({ theme, onToggleTheme, children }: AppShellProps) {
-  const { refresh } = useAppStateContext();
+  const { refresh, state } = useAppStateContext();
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const { pathname } = useLocation();
@@ -26,7 +26,11 @@ export default function AppShell({ theme, onToggleTheme, children }: AppShellPro
   const [announcement, setAnnouncement] = useState<string | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
 
-  const openRegistration = useCallback(() => setRegistrationOpen(true), []);
+  const openRegistration = useCallback(() => {
+    // Non-operational screens such as Dashboard do not poll GET /api/records.
+    if (state === null) refresh();
+    setRegistrationOpen(true);
+  }, [refresh, state]);
   const closeRegistration = useCallback(() => setRegistrationOpen(false), []);
 
   const handleCreated = useCallback(() => {
