@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { ApiError, deleteRecord } from '../api';
 import MonthCalendar from '../components/MonthCalendar';
 import PetRecordCard from '../components/PetRecordCard';
 import StateMessage from '../components/StateMessage';
@@ -15,8 +16,11 @@ function byPickupTime(left: PetRecord, right: PetRecord): number {
 }
 
 export default function AgendaPage() {
-  const { state, loading, error, refresh } = useAppStateContext();
+  const { state, loading, error, refresh, removeRecord } = useAppStateContext();
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const items = state?.items ?? [];
   const dates = getRecordDates(items);
@@ -32,6 +36,29 @@ export default function AgendaPage() {
   const selectedRecords = selectedDate
     ? items.filter((record) => record.pickupDate === selectedDate).slice().sort(byPickupTime)
     : [];
+
+  async function handleDelete(record: PetRecord): Promise<void> {
+    if (deletingId) return;
+
+    setDeletingId(record.id);
+    setSuccessMessage(null);
+    setErrorMessage(null);
+
+    try {
+      await deleteRecord(record.id);
+      removeRecord(record.id);
+      refresh();
+      setSuccessMessage(`Cadastro de ${record.tutor} excluído.`);
+    } catch (error) {
+      if (error instanceof ApiError && error.code === 'NOT_FOUND') {
+        setErrorMessage('Cadastro não encontrado. Atualize a lista e tente novamente.');
+      } else {
+        setErrorMessage(error instanceof ApiError ? error.message : 'Não foi possível excluir o cadastro.');
+      }
+    } finally {
+      setDeletingId(null);
+    }
+  }
 
   return (
     <section className="page">
@@ -52,6 +79,9 @@ export default function AgendaPage() {
         <StateMessage message="Nenhum cadastro agendado." />
       )}
 
+      {successMessage && <p className="form-success" role="status">{successMessage}</p>}
+      {errorMessage && <p className="form-error" role="alert">{errorMessage}</p>}
+
       {state !== null && items.length > 0 && (
         <section className="agenda-layout" aria-label="Agenda de cadastros">
           <div className="agenda-calendar-pane">
@@ -70,7 +100,7 @@ export default function AgendaPage() {
               <>
                 <h2 className="agenda-day-title">Entregas de {formatPickupDate(selectedDate)}</h2>
                 {selectedRecords.length > 0 ? (
-                  <div className="record-grid agenda-record-grid">
+                  <div className="record-grid record-grid--compact agenda-record-grid">
                     {selectedRecords.map((record) => {
                       const completed = isCompleted(record);
                       return (
@@ -80,7 +110,10 @@ export default function AgendaPage() {
                           onStatusChange={async () => undefined}
                           readOnly={completed}
                           editable={!completed}
+                          compact
                           onDetailsSaved={refresh}
+                          onDelete={handleDelete}
+                          deleting={deletingId === record.id}
                           showStatusControls={false}
                         />
                       );

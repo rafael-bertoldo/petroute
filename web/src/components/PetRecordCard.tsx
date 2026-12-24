@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type MouseEvent as ReactMouseEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { ApiError, notifyReturnReady, updateRecordDetails, type RecordDetailsPatch, type RecordFieldErrors, type RecordStatusPatch } from '../api';
 import type { PaymentStatus, PetRecord, PickupStatus, ReturnStatus } from '../types';
 import { formatPickupDate } from '../date';
@@ -30,6 +31,7 @@ type PetRecordCardProps = {
   onDetailsSaved?: () => void;
   onDelete?: (record: PetRecord) => Promise<void>;
   deleting?: boolean;
+  compact?: boolean;
 };
 
 type StatusSnapshot = {
@@ -46,9 +48,15 @@ export default function PetRecordCard({
   onDetailsSaved,
   onDelete,
   deleting = false,
+  compact = false,
 }: PetRecordCardProps) {
   const [pending, setPending] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [discardDetailsOpen, setDiscardDetailsOpen] = useState(false);
+  const detailsDialogRef = useRef<HTMLDivElement>(null);
+  const detailsToggleRef = useRef<HTMLButtonElement>(null);
+  const keepEditingDetailsRef = useRef<HTMLButtonElement>(null);
   const [error, setError] = useState(false);
   const [notifying, setNotifying] = useState(false);
   const [notifyMessage, setNotifyMessage] = useState<string | null>(null);
@@ -148,6 +156,9 @@ export default function PetRecordCard({
     setPets(record.pets);
     setDetailsErrors({});
     setDetailsError(null);
+    setDetailsOpen(false);
+    setDiscardDetailsOpen(false);
+    setDeleteConfirmOpen(false);
   }, [record.id]);
 
   useEffect(() => {
@@ -305,6 +316,166 @@ export default function PetRecordCard({
     }
   }
 
+  function resetDetailsDraft(): void {
+    setEditingFields({ address: false, observations: false, paymentStatus: false, outstandingAmount: false, pets: false, pickupDate: false, pickupTime: false });
+    setDirtyFields({ address: false, observations: false, paymentStatus: false, outstandingAmount: false, pets: false, pickupDate: false, pickupTime: false });
+    setAddress(record.address);
+    setPickupDate(record.pickupDate);
+    setPickupTime(record.pickupTime ?? '');
+    setObservations(record.observations ?? '');
+    setPaymentStatus(record.paymentStatus ?? (record.paid ? 'pago' : 'pendente'));
+    setOutstandingAmount(record.outstandingAmount == null ? '' : String(record.outstandingAmount));
+    setPets(record.pets);
+    setDetailsErrors({});
+    setDetailsError(null);
+  }
+
+  function closeDetailsModal(): void {
+    setDetailsOpen(false);
+    setDiscardDetailsOpen(false);
+    detailsToggleRef.current?.focus();
+  }
+
+  function requestCloseDetails(): void {
+    if (savingDetails) return;
+    if (hasUnsavedChanges) {
+      setDiscardDetailsOpen(true);
+      return;
+    }
+    closeDetailsModal();
+  }
+
+  function handleDetailsBackdropMouseDown(event: ReactMouseEvent<HTMLDivElement>): void {
+    if (event.target !== event.currentTarget) return;
+    if (discardDetailsOpen) return;
+    requestCloseDetails();
+  }
+
+  function handleKeepEditingDetails(): void {
+    setDiscardDetailsOpen(false);
+  }
+
+  function handleDiscardDetails(): void {
+    resetDetailsDraft();
+    closeDetailsModal();
+  }
+
+  useEffect(() => {
+    if (!compact || !detailsOpen) return;
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    detailsDialogRef.current?.querySelector<HTMLElement>('.modal-close-button')?.focus();
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [compact, detailsOpen]);
+
+  useEffect(() => {
+    if (!compact || !detailsOpen) return;
+
+    function handleKeyDown(event: KeyboardEvent): void {
+      if (event.key === 'Escape' && !savingDetails) {
+        event.preventDefault();
+        if (discardDetailsOpen) {
+          setDiscardDetailsOpen(false);
+          return;
+        }
+        if (deleteConfirmOpen) {
+          setDeleteConfirmOpen(false);
+          return;
+        }
+        requestCloseDetails();
+        return;
+      }
+
+      if (event.key !== 'Tab' || !detailsDialogRef.current) return;
+
+      const focusable = Array.from(
+        detailsDialogRef.current.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      );
+      if (focusable.length === 0) return;
+
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [compact, detailsOpen, discardDetailsOpen, deleteConfirmOpen, savingDetails, hasUnsavedChanges]);
+
+  useEffect(() => {
+    if (discardDetailsOpen) keepEditingDetailsRef.current?.focus();
+  }, [discardDetailsOpen]);
+
+  function renderDeleteButton() {
+    if (!onDelete || deleteConfirmOpen) return null;
+
+    return (
+      <button
+        type="button"
+        className="icon-button record-delete-button"
+        onClick={() => setDeleteConfirmOpen(true)}
+        disabled={deleting}
+        aria-label="Excluir cadastro"
+        title="Excluir cadastro"
+        aria-haspopup="dialog"
+        aria-expanded="false"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <path d="M9 3h6l1 2h5v2H3V5h5l1-2Zm1 6h2v9h-2V9Zm4 0h2v9h-2V9ZM6 7h12l-1 14H7L6 7Z" />
+        </svg>
+      </button>
+    );
+  }
+
+  function renderDeleteConfirmation() {
+    if (!onDelete || !deleteConfirmOpen) return null;
+
+    return (
+      <div
+        className="delete-confirmation"
+        role="dialog"
+        aria-modal="false"
+        aria-labelledby={`delete-confirm-title-${record.id}`}
+      >
+        <p id={`delete-confirm-title-${record.id}`}>
+          Excluir permanentemente este cadastro?
+        </p>
+        <div className="delete-confirmation-actions">
+          <button
+            type="button"
+            className="secondary-button"
+            onClick={() => setDeleteConfirmOpen(false)}
+            disabled={deleting}
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            className="danger-button"
+            onClick={() => void handleDeleteConfirm()}
+            disabled={deleting}
+            aria-busy={deleting}
+          >
+            {deleting ? 'Excluindo...' : 'Confirmar exclusão'}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   function renderPickupControl() {
     if (pickupStatus === 'pendente') {
       return (
@@ -365,8 +536,8 @@ export default function PetRecordCard({
     return <span className="status-done">Devolução: entregue</span>;
   }
 
-  return (
-    <article className={`record-card ${cardStateClass}${isActiveTrip ? ' record-card-active-trip' : ''}`}>
+  const fullCard = (
+    <article className={`record-card ${cardStateClass}${isActiveTrip ? ' record-card-active-trip' : ''}${compact ? ' record-card--in-modal' : ''}`}>
       <div className="record-card-heading">
         <div className="record-primary-name">
           <h2 className="record-pet-name">{record.pets.join(' · ')}</h2>
@@ -386,6 +557,7 @@ export default function PetRecordCard({
               {notifying ? 'Notificando...' : 'Avisar motorista: pronto para retorno'}
             </button>
           )}
+          {!compact && renderDeleteButton()}
         </div>
       </div>
 
@@ -642,53 +814,108 @@ export default function PetRecordCard({
         </p>
       )}
 
-      {onDelete && (
+      {!compact && onDelete && deleteConfirmOpen && (
         <div className="record-card-delete-actions">
-          {!deleteConfirmOpen ? (
-            <button
-              type="button"
-              className="danger-button"
-              onClick={() => setDeleteConfirmOpen(true)}
-              disabled={deleting}
-              aria-haspopup="dialog"
-              aria-expanded="false"
-            >
-              Excluir cadastro
-            </button>
-          ) : (
-            <div
-              className="delete-confirmation"
-              role="dialog"
-              aria-modal="false"
-              aria-labelledby={`delete-confirm-title-${record.id}`}
-            >
-              <p id={`delete-confirm-title-${record.id}`}>
-                Excluir permanentemente este cadastro?
-              </p>
-              <div className="delete-confirmation-actions">
-                <button
-                  type="button"
-                  className="secondary-button"
-                  onClick={() => setDeleteConfirmOpen(false)}
-                  disabled={deleting}
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="button"
-                  className="danger-button"
-                  onClick={() => void handleDeleteConfirm()}
-                  disabled={deleting}
-                  aria-busy={deleting}
-                >
-                  {deleting ? 'Excluindo...' : 'Confirmar exclusão'}
-                </button>
-              </div>
-            </div>
-          )}
+          {renderDeleteConfirmation()}
+        </div>
+      )}
+
+      {compact && onDelete && (
+        <div className="record-card-modal-footer">
+          {deleteConfirmOpen ? renderDeleteConfirmation() : renderDeleteButton()}
         </div>
       )}
 
     </article>
+  );
+
+  if (!compact) return fullCard;
+
+  const detailsTitleId = `record-details-title-${record.id}`;
+
+  return (
+    <>
+      <article className={`record-card record-card--compact ${cardStateClass}${isActiveTrip ? ' record-card-active-trip' : ''}`}>
+        <div className="record-card-compact-top">
+          <div className="record-card-compact-identity">
+            <p className="record-compact-tutor"><span className="sr-only">Tutor: </span>{record.tutor}</p>
+            <h2 className="record-pet-name">{record.pets.join(' · ')}</h2>
+            <p className="record-compact-address"><span className="sr-only">Endereço: </span>{record.address}</p>
+          </div>
+          {!detailsOpen && renderDeleteButton()}
+        </div>
+        {!detailsOpen && renderDeleteConfirmation()}
+        <button
+          ref={detailsToggleRef}
+          type="button"
+          className="record-card-details-toggle"
+          onClick={() => setDetailsOpen(true)}
+          aria-haspopup="dialog"
+          aria-expanded={detailsOpen}
+        >
+          Exibir detalhes
+        </button>
+      </article>
+
+      {detailsOpen && createPortal(
+        <div className="modal-backdrop" onMouseDown={handleDetailsBackdropMouseDown}>
+          <div
+            className="modal-dialog record-details-modal"
+            ref={detailsDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={detailsTitleId}
+          >
+            <div className="modal-header">
+              <h2 className="modal-title" id={detailsTitleId}>
+                Detalhes do cadastro
+              </h2>
+              <button
+                type="button"
+                className="modal-close-button"
+                onClick={requestCloseDetails}
+                disabled={savingDetails}
+                aria-label="Fechar detalhes"
+                title="Fechar detalhes"
+              >
+                <span aria-hidden="true">✕</span>
+              </button>
+            </div>
+
+            {fullCard}
+
+            {discardDetailsOpen && (
+              <div
+                className="discard-confirmation"
+                role="alertdialog"
+                aria-labelledby={`record-details-discard-title-${record.id}`}
+                aria-describedby={`record-details-discard-description-${record.id}`}
+              >
+                <h3 className="discard-confirmation-title" id={`record-details-discard-title-${record.id}`}>
+                  Descartar alterações não salvas?
+                </h3>
+                <p className="discard-confirmation-text" id={`record-details-discard-description-${record.id}`}>
+                  Os dados editados serão perdidos.
+                </p>
+                <div className="discard-confirmation-actions">
+                  <button
+                    ref={keepEditingDetailsRef}
+                    type="button"
+                    className="secondary-button"
+                    onClick={handleKeepEditingDetails}
+                  >
+                    Continuar editando
+                  </button>
+                  <button type="button" className="danger-button" onClick={handleDiscardDetails}>
+                    Descartar
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>,
+        document.body,
+      )}
+    </>
   );
 }

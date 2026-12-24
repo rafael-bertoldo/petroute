@@ -2746,7 +2746,7 @@ button.month-calendar-cell {
 }
 
 .agenda-record-grid {
-  grid-template-columns: 1fr;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
 }
 
 .agenda-day-title {
@@ -3159,5 +3159,151 @@ button.month-calendar-cell {
 
   .drivers-section-actions .secondary-button {
     flex: 1 1 auto;
+  }
+}
+
+.record-grid--compact {
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 10px;
+}
+
+.record-card--compact {
+  padding: 10px 12px;
+  gap: 8px;
+  height: auto;
+}
+
+.record-card-compact-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.record-card-compact-identity {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.record-compact-tutor {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 700;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.record-card--compact .record-pet-name {
+  font-size: 16px;
+  line-height: 22px;
+}
+
+.record-compact-address {
+  margin: 2px 0 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.record-card-details-toggle {
+  width: 100%;
+  margin: 0;
+  padding: 8px 0 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  color: var(--primary);
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 700;
+  text-align: left;
+  min-height: 36px;
+}
+
+.record-card-details-toggle:hover:not(:disabled) {
+  color: var(--primary-hover);
+}
+
+.icon-button.record-delete-button {
+  flex: 0 0 36px;
+  width: 36px;
+  min-width: 36px;
+  height: 36px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--error-text);
+}
+
+.icon-button.record-delete-button:hover:not(:disabled) {
+  background: var(--error-bg);
+  border-color: #e7bcbc;
+}
+
+.icon-button.record-delete-button svg {
+  width: 18px;
+  height: 18px;
+  fill: currentColor;
+}
+
+.record-card--compact .delete-confirmation {
+  margin-top: 2px;
+}
+
+.record-details-modal {
+  width: min(640px, 100%);
+}
+
+.record-card--in-modal {
+  height: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+}
+
+.record-card-modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.record-card-modal-footer .delete-confirmation {
+  width: 100%;
+}
+
+.record-card--in-modal.record-card--pending,
+.record-card--in-modal.record-card--return-transit,
+.record-card--in-modal.record-card--pickup-transit,
+.record-card--in-modal.record-card--in-service,
+.record-card--in-modal.record-card--collected,
+.record-card--in-modal.record-card--completed,
+.record-card--in-modal.record-card-active-trip {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+@media (max-width: 640px) {
+  .record-grid--compact,
+  .agenda-record-grid {
+    grid-template-columns: 1fr;
   }
 }

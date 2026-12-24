@@ -222,6 +222,99 @@ describe('PetRecordCard deletion', () => {
   });
 });
 
+describe('PetRecordCard compact summary', () => {
+  const editableRecord: PetRecord = {
+    ...record,
+    completed: false,
+    pickupStatus: 'pendente',
+    returnStatus: 'pendente',
+    paymentStatus: 'pendente',
+    outstandingAmount: 25,
+    observations: 'Portão azul',
+  };
+
+  it('shows only tutor, pet and address until details are opened', () => {
+    render(
+      <PetRecordCard
+        record={editableRecord}
+        editable
+        compact
+        onStatusChange={vi.fn(async () => undefined)}
+        onDelete={vi.fn(async () => undefined)}
+      />,
+    );
+
+    expect(screen.getByText('Ana')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Rex' })).toBeTruthy();
+    expect(screen.getByText('Rua das Flores, 10')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Exibir detalhes' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Excluir cadastro' })).toBeTruthy();
+    expect(screen.queryByText('Deslocamento loja → tutor (ida e volta)')).toBeNull();
+    expect(screen.queryByText('Status: Pendente')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Editar endereço' })).toBeNull();
+    expect(screen.queryByText('Portão azul')).toBeNull();
+  });
+
+  it('opens a modal with full details and inline editing', () => {
+    render(
+      <PetRecordCard
+        record={editableRecord}
+        editable
+        compact
+        onStatusChange={vi.fn(async () => undefined)}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Exibir detalhes' }));
+
+    const dialog = screen.getByRole('dialog', { name: 'Detalhes do cadastro' });
+    expect(dialog.getAttribute('aria-modal')).toBe('true');
+    expect(screen.getByText('Tutor: Ana')).toBeTruthy();
+    expect(screen.getByText('Deslocamento loja → tutor (ida e volta)')).toBeTruthy();
+    expect(screen.getByText('Portão azul')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Editar endereço' }));
+    expect((screen.getByLabelText('Endereço') as HTMLInputElement).value).toBe('Rua das Flores, 10');
+  });
+
+  it('shows the delete action inside the details modal', () => {
+    const onDelete = vi.fn(async () => undefined);
+    render(
+      <PetRecordCard
+        record={editableRecord}
+        editable
+        compact
+        onStatusChange={vi.fn(async () => undefined)}
+        onDelete={onDelete}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Exibir detalhes' }));
+    const dialog = screen.getByRole('dialog', { name: 'Detalhes do cadastro' });
+    const deleteButton = screen.getByRole('button', { name: 'Excluir cadastro' });
+    expect(deleteButton.closest('.record-card-modal-footer')).not.toBeNull();
+    fireEvent.click(deleteButton);
+    expect(dialog.contains(screen.getByRole('dialog', { name: 'Excluir permanentemente este cadastro?' }))).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar exclusão' }));
+    expect(onDelete).toHaveBeenCalledWith(editableRecord);
+  });
+
+  it('closes the details modal with the close button', () => {
+    render(
+      <PetRecordCard
+        record={editableRecord}
+        editable
+        compact
+        onStatusChange={vi.fn(async () => undefined)}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Exibir detalhes' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Fechar detalhes' }));
+    expect(screen.queryByRole('dialog', { name: 'Detalhes do cadastro' })).toBeNull();
+  });
+});
+
 describe('PetRecordCard estimates', () => {
   it('shows round-trip distance and duration when available', () => {
     render(

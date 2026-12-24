@@ -141,13 +141,14 @@ export default function PetsDoDiaPage() {
             {topTab === 'active' && (
               <div className="tab-panel" role="tabpanel">
                 {activeItems.length > 0 ? (
-                  <div className="record-grid">
+                  <div className="record-grid record-grid--compact">
                     {activeItems.map((record) => (
                       <PetRecordCard
                         key={record.id}
                         record={record}
                         onStatusChange={async () => undefined}
                         editable
+                        compact
                         onDetailsSaved={refresh}
                         onDelete={handleDelete}
                         deleting={deletingId === record.id}
@@ -163,13 +164,14 @@ export default function PetsDoDiaPage() {
             {topTab === 'completed' && (
               <div className="tab-panel" role="tabpanel">
                 {concludedItems.length > 0 ? (
-                  <div className="record-grid concluded-grid">
+                  <div className="record-grid record-grid--compact concluded-grid">
                     {concludedItems.map((record) => (
                       <PetRecordCard
                         key={record.id}
                         record={record}
                         onStatusChange={async () => undefined}
                         readOnly
+                        compact
                         onDelete={handleDelete}
                         deleting={deletingId === record.id}
                       />
