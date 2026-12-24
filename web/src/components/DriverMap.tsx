@@ -82,8 +82,10 @@ export default function DriverMap({ location, tracking, stops }: DriverMapProps)
       aria-label={tracking ? 'Mapa com localização em tempo real do motorista' : 'Mapa com a última localização ativa do motorista'}
     >
       <TileLayer
-        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-        url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
+        url="https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png"
+        subdomains="abcd"
+        maxZoom={20}
       />
       <FitBounds points={points} follow={follow} />
       {location && (
