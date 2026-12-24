@@ -18,6 +18,8 @@ import {
 import { useAppLifecycle } from '../src/hooks/useAppLifecycle';
 import { useDriverLocationShare } from '../src/hooks/useDriverLocationShare';
 import { useAppTheme } from '../src/hooks/useAppTheme';
+// Registers TaskManager.defineTask at module scope (required for background GPS).
+import '../src/location/backgroundLocationTask';
 import { queryClient } from '../src/query/queryClient';
 import type { AppTheme } from '../src/theme/tokens';
 

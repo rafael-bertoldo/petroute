@@ -1,12 +1,15 @@
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 
 import { useSessionConfirmed } from '../auth/AuthProvider';
 import { isTrackingActive } from '../lib/tracking';
 import {
+  isBackgroundLocationGranted,
+  isBackgroundLocationSharingActive,
   resetLocationEmitGuard,
-  startLocationWatch,
+  startLocationSharing,
+  stopLocationSharing,
   type LocationShareStatus,
   type LocationWatcher,
 } from '../location/shareLocation';
@@ -48,6 +51,7 @@ export function useDriverLocationShare(): LocationShareStatus {
   };
   const [appActive, setAppActive] = useState(AppState.currentState === 'active');
   const [socketEpoch, setSocketEpoch] = useState(0);
+  const watcherRef = useRef<LocationWatcher | null>(null);
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (next: AppStateStatus) => {
@@ -70,33 +74,68 @@ export function useDriverLocationShare(): LocationShareStatus {
   }, []);
 
   useEffect(() => {
-    if (!sessionConfirmed || !tracking || !appActive) {
-      // Tracking ended: allow the next session to emit a fresh first fix.
-      // Keep the guard across socketEpoch/appActive restarts so a cached OS
-      // position cannot jump the map backward after reconnect.
+    if (!sessionConfirmed || !tracking) {
+      // Tracking ended or session dropped: tear down emitters + allow a fresh first fix.
+      watcherRef.current = null;
+      void stopLocationSharing();
       if (!tracking) resetLocationEmitGuard();
       updateStatus('idle');
       return;
     }
 
     let cancelled = false;
-    let watcher: LocationWatcher | null = null;
 
-    void startLocationWatch((next) => {
-      if (!cancelled) updateStatus(next);
-    }).then((started) => {
+    void (async () => {
+      const backgroundGranted = await isBackgroundLocationGranted();
+      const backgroundRunning = isBackgroundLocationSharingActive();
+
+      // Foreground-only: pause while the app is not active (socket is also down).
+      // Background mode keeps `startLocationUpdatesAsync` running across locks / Waze.
+      if (!backgroundGranted && !backgroundRunning && !appActive) {
+        watcherRef.current?.stop();
+        watcherRef.current = null;
+        if (!cancelled) updateStatus('idle');
+        return;
+      }
+
+      // Already on the background emitter: do not restart on AppState flips.
+      if (backgroundRunning && watcherRef.current?.mode === 'background') {
+        if (!cancelled) updateStatus('sharing');
+        return;
+      }
+
+      const started = await startLocationSharing(
+        (next) => {
+          if (!cancelled) updateStatus(next);
+        },
+        // Only prompt for "Permitir o tempo todo" while the UI is visible.
+        { requestBackground: appActive },
+      );
+
       if (cancelled) {
         started?.stop();
         return;
       }
-      watcher = started;
-    });
+      watcherRef.current = started;
+    })();
 
     return () => {
       cancelled = true;
-      watcher?.stop();
+      // Do not stop background updates on every AppState/socketEpoch flip —
+      // full teardown happens when tracking/session ends (branch above) or unmount.
+      if (watcherRef.current?.mode === 'foreground') {
+        watcherRef.current.stop();
+        watcherRef.current = null;
+      }
     };
   }, [sessionConfirmed, tracking, appActive, socketEpoch]);
+
+  useEffect(() => {
+    return () => {
+      watcherRef.current = null;
+      void stopLocationSharing();
+    };
+  }, []);
 
   return tracking ? status : 'idle';
 }
