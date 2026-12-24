@@ -69,6 +69,10 @@ describe('AUTH-04 role matrix and shop scope (AUTH_ENFORCE=true)', () => {
       },
       shop: {
         findFirst: jest.fn(async () => ({ id: 'shop-default' })),
+        findUnique: jest.fn(async ({ where }: { where: { id: string } }) => ({
+          id: where.id,
+          address: 'Av. Dona Adda Mascarenhas de Moraes, 787, Porto Alegre - RS, 91220-140',
+        })),
       },
       petRecord: {
         findMany: jest.fn(async ({ where }: { where: { shopId: string } }) => records.filter((record) => record.shopId === where.shopId)),

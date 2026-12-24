@@ -127,6 +127,10 @@ describe('AUTH-05 Socket.IO shop auth', () => {
         },
         shop: {
           findFirst: jest.fn(async () => ({ id: 'shop-default' })),
+          findUnique: jest.fn(async ({ where }: { where: { id: string } }) => ({
+            id: where.id,
+            address: 'Av. Dona Adda Mascarenhas de Moraes, 787, Porto Alegre - RS, 91220-140',
+          })),
         },
         petRecord: {
           findMany: jest.fn(async ({ where }: { where: { shopId: string } }) => records.filter((record) => record.shopId === where.shopId)),
@@ -311,7 +315,13 @@ describe('AUTH-05 Socket.IO shop auth', () => {
       process.env.JWT_ACCESS_SECRET = SECRET;
       delete process.env.REALTIME_CLIENT_TOKEN;
       const prisma = {
-        shop: { findFirst: jest.fn(async () => ({ id: 'shop-default' })) },
+        shop: {
+          findFirst: jest.fn(async () => ({ id: 'shop-default' })),
+          findUnique: jest.fn(async ({ where }: { where: { id: string } }) => ({
+            id: where.id,
+            address: 'Av. Dona Adda Mascarenhas de Moraes, 787, Porto Alegre - RS, 91220-140',
+          })),
+        },
         user: {
           findUnique: jest.fn(async ({ where }: { where: { id?: string } }) => users.find((user) => user.id === where.id) ?? null),
         },

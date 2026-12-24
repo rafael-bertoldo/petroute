@@ -121,3 +121,36 @@ export type DriverDevice = {
 export type RevokeDriverDeviceResponse = {
   device: DriverDevice;
 };
+
+export type DeliveryFeeTier = {
+  id: string;
+  minKm: number;
+  maxKm: number;
+  feeAmount: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ShopSettings = {
+  shop: {
+    id: string;
+    name: string;
+    address: string | null;
+    latitude: number | null;
+    longitude: number | null;
+    geocodedAt: string | null;
+  };
+  deliveryFeeTiers: DeliveryFeeTier[];
+  deliveryFeeBoundaryRule: 'half_open_min_inclusive_max_exclusive';
+  deliveryFeeResolutionPolicy: {
+    belowLowestMinKm: 'use_lowest_tier_fee';
+    insideBracket: 'half_open_except_highest_max_inclusive';
+    aboveHighestMaxKm: 'out_of_configured_range_manual_fee';
+  };
+};
+
+export type DeliveryFeeTierInput = {
+  minKm: number;
+  maxKm: number;
+  feeAmount: number;
+};

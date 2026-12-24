@@ -1,5 +1,5 @@
 import { NavLink } from 'react-router-dom';
-import { AgendaIcon, DashboardIcon, DriverIcon, MapIcon, PetsIcon, ReceptionIcon } from './icons';
+import { AgendaIcon, DashboardIcon, DriverIcon, MapIcon, PetsIcon, ReceptionIcon, SettingsIcon } from './icons';
 
 const DESTINATIONS = [
   { to: '/dashboard', label: 'Dashboard', Icon: DashboardIcon },
@@ -8,6 +8,7 @@ const DESTINATIONS = [
   { to: '/motorista', label: 'Motorista', Icon: DriverIcon },
   { to: '/motoristas', label: 'Motoristas', Icon: ReceptionIcon },
   { to: '/mapa', label: 'Mapa em tempo real', Icon: MapIcon },
+  { to: '/configuracoes', label: 'Configurações', Icon: SettingsIcon },
 ] as const;
 
 function navLinkClass({ isActive }: { isActive: boolean }): string {

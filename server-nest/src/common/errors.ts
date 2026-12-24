@@ -1,6 +1,25 @@
 import { BadRequestException, Catch, ExceptionFilter, ArgumentsHost, HttpException, HttpStatus } from '@nestjs/common';
 
-export type FieldErrors = Partial<Record<'tutor' | 'address' | 'pets' | 'pickupDate' | 'pickupTime' | 'observations' | 'paymentStatus' | 'paid' | 'outstandingAmount' | 'pickupStatus' | 'returnStatus' | 'returningToStore', string>>;
+export type FieldErrors = Partial<Record<
+  | 'tutor'
+  | 'address'
+  | 'pets'
+  | 'pickupDate'
+  | 'pickupTime'
+  | 'observations'
+  | 'paymentStatus'
+  | 'paid'
+  | 'outstandingAmount'
+  | 'pickupStatus'
+  | 'returnStatus'
+  | 'returningToStore'
+  | 'minKm'
+  | 'maxKm'
+  | 'feeAmount'
+  | 'tiers'
+  | 'shopId',
+  string
+>>;
 
 export class ValidationException extends HttpException {
   constructor(message: string, fields: FieldErrors) {
