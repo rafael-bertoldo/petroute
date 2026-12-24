@@ -2376,6 +2376,26 @@ textarea[aria-invalid='true'] {
   background: transparent;
 }
 
+.same-street-warning {
+  margin-top: 4px;
+  padding: 10px 12px;
+  background: var(--warning-bg);
+  border: 1px solid var(--warning);
+  border-left: 4px solid var(--warning);
+  border-radius: 8px;
+  color: var(--text-primary);
+}
+
+.same-street-warning-title {
+  margin: 0 0 6px;
+  font-weight: 700;
+}
+
+.same-street-warning-list {
+  margin: 0;
+  padding-left: 1.1rem;
+}
+
 .discard-confirmation {
   margin-top: 16px;
   padding: 16px;
