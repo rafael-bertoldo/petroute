@@ -1,0 +1,111 @@
+name: CD Smoke
+
+# Railway já faz auto-deploy em push para develop (staging) e main (production).
+# Este workflow só faz smoke HTTP read-only após o push — não substitui o deploy.
+# NÃO configurar como Required Status Check (pode falhar enquanto o Railway ainda faz deploy).
+
+on:
+  push:
+    branches: [develop, main]
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Ambiente alvo do smoke check
+        required: true
+        type: choice
+        options:
+          - staging
+          - production
+        default: staging
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cd-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    name: Post-deploy healthcheck
+    runs-on: ubuntu-latest
+    # Evita falhar em forks / PRs; só roda no repositório canônico ou via dispatch.
+    if: >
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' &&
+       github.repository == 'rafael-bertoldo/petroute' &&
+       (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main'))
+    steps:
+      - name: Resolve target URL
+        id: target
+        env:
+          DISPATCH_TARGET: ${{ github.event_name == 'workflow_dispatch' && inputs.target || '' }}
+          REF_NAME: ${{ github.ref_name }}
+          # Overrides opcionais via Variables do Environment / repo (sem secrets).
+          STAGING_BASE_URL: ${{ vars.STAGING_BASE_URL }}
+          PRODUCTION_BASE_URL: ${{ vars.PRODUCTION_BASE_URL }}
+        run: |
+          set -euo pipefail
+          if [ -n "${DISPATCH_TARGET}" ]; then
+            TARGET="${DISPATCH_TARGET}"
+          elif [ "${REF_NAME}" = "main" ]; then
+            TARGET="production"
+          else
+            TARGET="staging"
+          fi
+
+          DEFAULT_STAGING="https://petroute-staging.up.railway.app"
+          DEFAULT_PRODUCTION="https://petroute-production.up.railway.app"
+          STAGING_URL="${STAGING_BASE_URL:-$DEFAULT_STAGING}"
+          PRODUCTION_URL="${PRODUCTION_BASE_URL:-$DEFAULT_PRODUCTION}"
+
+          case "${TARGET}" in
+            production) BASE_URL="${PRODUCTION_URL}" ;;
+            staging) BASE_URL="${STAGING_URL}" ;;
+            *)
+              echo "Alvo inválido: ${TARGET}"
+              exit 1
+              ;;
+          esac
+
+          # Remove barra final se houver
+          BASE_URL="${BASE_URL%/}"
+
+          echo "target=${TARGET}" >> "${GITHUB_OUTPUT}"
+          echo "base_url=${BASE_URL}" >> "${GITHUB_OUTPUT}"
+          echo "Smoke alvo=${TARGET} url=${BASE_URL}"
+
+      - name: Wait for Railway deploy and GET /api/health
+        env:
+          BASE_URL: ${{ steps.target.outputs.base_url }}
+        run: |
+          set -euo pipefail
+          HEALTH_URL="${BASE_URL}/api/health"
+          # Até ~6 min (24 × 15s) para cobrir build + migrate + restart no Railway.
+          ATTEMPTS=24
+          SLEEP_SECONDS=15
+
+          for i in $(seq 1 "${ATTEMPTS}"); do
+            HTTP_CODE="$(curl -sS -o /tmp/petroute-health.json -w "%{http_code}" \
+              --max-time 20 \
+              -H "Accept: application/json" \
+              "${HEALTH_URL}" || true)"
+
+            if [ "${HTTP_CODE}" = "200" ]; then
+              echo "Healthcheck OK (HTTP ${HTTP_CODE})"
+              cat /tmp/petroute-health.json || true
+              echo
+              exit 0
+            fi
+
+            echo "Tentativa ${i}/${ATTEMPTS}: HTTP ${HTTP_CODE:-n/a} — aguardando deploy Railway..."
+            sleep "${SLEEP_SECONDS}"
+          done
+
+          echo "Healthcheck falhou após ${ATTEMPTS} tentativas em ${HEALTH_URL}"
+          if [ -f /tmp/petroute-health.json ]; then
+            echo "Último corpo:"
+            cat /tmp/petroute-health.json || true
+            echo
+          fi
+          exit 1
