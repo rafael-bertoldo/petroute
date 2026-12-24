@@ -26,8 +26,17 @@ describe('resolveDeliveryFee', () => {
     expect(resolveDeliveryFee(14.9, tiers)).toMatchObject({ status: 'matched', feeAmount: 20 });
   });
 
-  it('flags above the highest maxKm as out of configured range for manual fee', () => {
+  it('includes distance equal to the highest maxKm in the highest tier', () => {
     expect(resolveDeliveryFee(15, tiers)).toMatchObject({
+      status: 'matched',
+      feeAmount: 20,
+      outOfConfiguredRange: false,
+      highestMaxKm: 15,
+    });
+  });
+
+  it('flags distance strictly above the highest maxKm as out of configured range', () => {
+    expect(resolveDeliveryFee(15.001, tiers)).toMatchObject({
       status: 'above_maximum',
       feeAmount: null,
       outOfConfiguredRange: true,
@@ -35,6 +44,19 @@ describe('resolveDeliveryFee', () => {
     });
     expect(resolveDeliveryFee(40, tiers)).toMatchObject({
       status: 'above_maximum',
+      outOfConfiguredRange: true,
+    });
+  });
+
+  it('treats gaps between non-contiguous tiers as out of configured range', () => {
+    expect(
+      resolveDeliveryFee(7, [
+        { minKm: 1, maxKm: 5, feeAmount: 10 },
+        { minKm: 10, maxKm: 15, feeAmount: 20 },
+      ]),
+    ).toMatchObject({
+      status: 'above_maximum',
+      feeAmount: null,
       outOfConfiguredRange: true,
     });
   });

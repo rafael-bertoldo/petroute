@@ -214,7 +214,7 @@ export type DeliveryFeeResolutionStatus =
 export type DeliveryFeeResolution = {
   status: DeliveryFeeResolutionStatus;
   feeAmount: number | null;
-  /** True when distance exceeds the highest configured maxKm — UI should warn and allow a manual/custom fee. */
+  /** True when distance is strictly above the highest maxKm (or in a gap) — UI should warn and allow a manual/custom fee. */
   outOfConfiguredRange: boolean;
   matchedTier: { minKm: number; maxKm: number; feeAmount: number } | null;
   lowestMinKm: number | null;
@@ -224,13 +224,17 @@ export type DeliveryFeeResolution = {
 /**
  * Resolve delivery fee for a distance.
  *
- * Bracket membership uses half-open intervals: minKm <= distanceKm < maxKm
- * (so a boundary like 10 km with tiers 1–10 and 10–15 falls in 10–15).
+ * Bracket membership:
+ * - Non-highest tiers: half-open [minKm, maxKm) so a shared boundary like 10 km with
+ *   tiers 1–10 and 10–15 falls in 10–15.
+ * - Highest tier: closed on the upper bound [minKm, maxKm] so distanceKm === maxKm
+ *   still uses that tier's fee.
  *
  * Product rules:
  * - distanceKm < lowestTier.minKm → charge the lowest tier's fee (below_minimum).
- * - distanceKm >= highestTier.maxKm (or otherwise above all brackets) → out of configured
- *   scope (above_maximum): feeAmount is null; receptionist should set a manual/custom fee.
+ * - distanceKm > highestTier.maxKm (strictly greater), or gaps between non-contiguous
+ *   tiers → out of configured scope (above_maximum): feeAmount is null; receptionist
+ *   should set a manual/custom fee.
  * - No tiers configured → no_tiers.
  *
  * This helper is intentionally unused by dashboard/delivery flows today; it exists so a
@@ -277,7 +281,11 @@ export function resolveDeliveryFee(
     };
   }
 
-  const match = sorted.find((tier) => distanceKm >= tier.minKm && distanceKm < tier.maxKm);
+  const match = sorted.find((tier, index) => {
+    const isHighest = index === sorted.length - 1;
+    if (isHighest) return distanceKm >= tier.minKm && distanceKm <= tier.maxKm;
+    return distanceKm >= tier.minKm && distanceKm < tier.maxKm;
+  });
   if (match) {
     return {
       status: 'matched',
@@ -289,7 +297,7 @@ export function resolveDeliveryFee(
     };
   }
 
-  // distanceKm >= highest.maxKm, or gaps between tiers: treat as out of configured scope.
+  // distanceKm > highest.maxKm, or gaps between non-contiguous tiers.
   return {
     status: 'above_maximum',
     feeAmount: null,

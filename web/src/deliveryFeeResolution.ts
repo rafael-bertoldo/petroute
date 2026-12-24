@@ -19,7 +19,7 @@ export type DeliveryFeeResolutionStatus =
 export type DeliveryFeeResolution = {
   status: DeliveryFeeResolutionStatus;
   feeAmount: number | null;
-  /** Distance at/above highest maxKm — warn and allow manual/custom fee. */
+  /** Distance strictly above highest maxKm (or in a gap) — warn and allow manual/custom fee. */
   outOfConfiguredRange: boolean;
   matchedTier: DeliveryFeeTierLike | null;
   lowestMinKm: number | null;
@@ -27,9 +27,10 @@ export type DeliveryFeeResolution = {
 };
 
 /**
- * Half-open brackets: minKm <= distanceKm < maxKm.
+ * Non-highest tiers: half-open [minKm, maxKm).
+ * Highest tier: inclusive upper bound [minKm, maxKm].
  * Below lowest minKm → lowest tier fee.
- * At/above highest maxKm (or gaps) → outOfConfiguredRange, feeAmount null.
+ * Strictly above highest maxKm (or gaps) → outOfConfiguredRange, feeAmount null.
  */
 export function resolveDeliveryFee(
   distanceKm: number,
@@ -72,7 +73,11 @@ export function resolveDeliveryFee(
     };
   }
 
-  const match = sorted.find((tier) => distanceKm >= tier.minKm && distanceKm < tier.maxKm);
+  const match = sorted.find((tier, index) => {
+    const isHighest = index === sorted.length - 1;
+    if (isHighest) return distanceKm >= tier.minKm && distanceKm <= tier.maxKm;
+    return distanceKm >= tier.minKm && distanceKm < tier.maxKm;
+  });
   if (match) {
     return {
       status: 'matched',

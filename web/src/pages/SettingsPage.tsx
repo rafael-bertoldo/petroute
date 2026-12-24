@@ -80,7 +80,8 @@ function DeliveryFeePolicyPreview({ tiers }: { tiers: DeliveryFeeTier[] }) {
   const lowest = sorted[0];
   const highest = sorted[sorted.length - 1];
   const belowExample = resolveDeliveryFee(Math.max(0, lowest.minKm - 0.1), sorted);
-  const aboveExample = resolveDeliveryFee(highest.maxKm, sorted);
+  const atHighestMax = resolveDeliveryFee(highest.maxKm, sorted);
+  const aboveExample = resolveDeliveryFee(highest.maxKm + 0.1, sorted);
 
   return (
     <div className="settings-policy-preview" role="note">
@@ -91,11 +92,14 @@ function DeliveryFeePolicyPreview({ tiers }: { tiers: DeliveryFeeTier[] }) {
           mínima)
         </li>
         <li>
-          De {formatKm(lowest.minKm)} km até abaixo de {formatKm(highest.maxKm)} km → conforme a faixa
+          De {formatKm(lowest.minKm)} km até {formatKm(highest.maxKm)} km (inclusive no teto) → conforme a faixa
           correspondente
+          {atHighestMax.feeAmount != null
+            ? ` — em ${formatKm(highest.maxKm)} km: ${formatBrl(atHighestMax.feeAmount)}`
+            : ''}
         </li>
         <li>
-          {formatKm(highest.maxKm)} km ou mais → fora do escopo
+          Acima de {formatKm(highest.maxKm)} km → fora do escopo
           {aboveExample.outOfConfiguredRange ? ' (aviso para taxa manual)' : ''}
         </li>
       </ul>
@@ -346,8 +350,9 @@ export default function SettingsPage() {
       <section className="record-section settings-section" aria-labelledby="delivery-fees-title">
         <h2 id="delivery-fees-title">Taxa de entrega por quilometragem</h2>
         <p className="settings-help">
-          Faixas semiabertas: a distância entra em <code>[mín, máx)</code>. Ex.: 1–10 km e 10–15 km — os{' '}
-          <strong>10 km</strong> cobram a segunda faixa.
+          Entre faixas, o limite compartilhado é semiaberto <code>[mín, máx)</code>. Ex.: 1–10 km e 10–15 km —
+          os <strong>10 km</strong> cobram a segunda faixa. O teto da <strong>última</strong> faixa é inclusivo
+          (ex.: 15 km ainda entra em 10–15).
         </p>
         <ul className="settings-policy-list">
           <li>
@@ -355,8 +360,9 @@ export default function SettingsPage() {
             menor faixa for 5–10 km → R$ 15, entregas com menos de 5 km também saem por R$ 15).
           </li>
           <li>
-            Acima da maior quilometragem cadastrada: fica <strong>fora do escopo</strong> — a recepção verá um
-            aviso e poderá informar uma taxa manual/personalizada para aquela tele.
+            Acima do teto da última faixa (estritamente maior que o maior <code>máx</code>): fica{' '}
+            <strong>fora do escopo</strong> — a recepção verá um aviso e poderá informar uma taxa
+            manual/personalizada para aquela tele.
           </li>
         </ul>
         <DeliveryFeePolicyPreview tiers={settings.deliveryFeeTiers} />

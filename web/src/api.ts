@@ -785,8 +785,8 @@ function isShopSettings(value: unknown): value is ShopSettings {
     (payload.deliveryFeeResolutionPolicy as Record<string, unknown>).belowLowestMinKm ===
       'use_lowest_tier_fee' &&
     (payload.deliveryFeeResolutionPolicy as Record<string, unknown>).insideBracket ===
-      'half_open_min_inclusive_max_exclusive' &&
-    (payload.deliveryFeeResolutionPolicy as Record<string, unknown>).atOrAboveHighestMaxKm ===
+      'half_open_except_highest_max_inclusive' &&
+    (payload.deliveryFeeResolutionPolicy as Record<string, unknown>).aboveHighestMaxKm ===
       'out_of_configured_range_manual_fee'
   );
 }

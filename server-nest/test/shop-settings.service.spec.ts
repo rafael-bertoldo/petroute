@@ -78,8 +78,8 @@ describe('ShopSettingsService', () => {
     expect(result.deliveryFeeBoundaryRule).toBe('half_open_min_inclusive_max_exclusive');
     expect(result.deliveryFeeResolutionPolicy).toEqual({
       belowLowestMinKm: 'use_lowest_tier_fee',
-      insideBracket: 'half_open_min_inclusive_max_exclusive',
-      atOrAboveHighestMaxKm: 'out_of_configured_range_manual_fee',
+      insideBracket: 'half_open_except_highest_max_inclusive',
+      aboveHighestMaxKm: 'out_of_configured_range_manual_fee',
     });
   });
 

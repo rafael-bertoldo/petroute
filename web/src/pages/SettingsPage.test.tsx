@@ -60,8 +60,8 @@ const baseSettings: ShopSettings = {
   deliveryFeeBoundaryRule: 'half_open_min_inclusive_max_exclusive',
   deliveryFeeResolutionPolicy: {
     belowLowestMinKm: 'use_lowest_tier_fee',
-    insideBracket: 'half_open_min_inclusive_max_exclusive',
-    atOrAboveHighestMaxKm: 'out_of_configured_range_manual_fee',
+    insideBracket: 'half_open_except_highest_max_inclusive',
+    aboveHighestMaxKm: 'out_of_configured_range_manual_fee',
   },
 };
 
@@ -87,6 +87,8 @@ describe('SettingsPage', () => {
     expect(screen.getAllByText(/1–10 km/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/faixa mínima/i).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/fora do escopo/i).length).toBeGreaterThan(0);
+    expect(screen.getByText(/inclusive no teto/i)).toBeTruthy();
+    expect(screen.getByText(/Acima de/i)).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Como a taxa será aplicada' })).toBeTruthy();
     expect(getShopSettings).toHaveBeenCalledTimes(1);
   });

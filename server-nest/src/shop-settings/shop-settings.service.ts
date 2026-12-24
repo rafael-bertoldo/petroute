@@ -51,8 +51,9 @@ export type PublicShopSettings = {
    */
   deliveryFeeResolutionPolicy: {
     belowLowestMinKm: 'use_lowest_tier_fee';
-    insideBracket: 'half_open_min_inclusive_max_exclusive';
-    atOrAboveHighestMaxKm: 'out_of_configured_range_manual_fee';
+    /** Non-highest tiers use [min, max); the highest tier uses [min, max]. */
+    insideBracket: 'half_open_except_highest_max_inclusive';
+    aboveHighestMaxKm: 'out_of_configured_range_manual_fee';
   };
 };
 
@@ -279,8 +280,8 @@ export class ShopSettingsService {
       deliveryFeeBoundaryRule: 'half_open_min_inclusive_max_exclusive',
       deliveryFeeResolutionPolicy: {
         belowLowestMinKm: 'use_lowest_tier_fee',
-        insideBracket: 'half_open_min_inclusive_max_exclusive',
-        atOrAboveHighestMaxKm: 'out_of_configured_range_manual_fee',
+        insideBracket: 'half_open_except_highest_max_inclusive',
+        aboveHighestMaxKm: 'out_of_configured_range_manual_fee',
       },
     };
   }

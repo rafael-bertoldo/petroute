@@ -61,7 +61,8 @@ model Shop {
 }
 
 /// Faixas de taxa de entrega (tele) por quilometragem, por loja.
-/// Intervalo semiaberto: minKm <= distância < maxKm (ex.: 10 km cai na faixa 10–15, não em 1–10).
+/// Faixas intermediárias: [minKm, maxKm). Faixa mais alta: [minKm, maxKm] (max inclusivo).
+/// Ex.: 10 km com faixas 1–10 e 10–15 cai em 10–15; exatamente 15 km ainda usa 10–15.
 model DeliveryFeeTier {
   id        String   @id @default(uuid())
   shopId    String

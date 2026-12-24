@@ -132,19 +132,45 @@ describe('shop-settings validation', () => {
       expect(resolveDeliveryFeeAmount(3, tiers)).toBe(15);
     });
 
-    it('flags distance at/above highest maxKm as out of configured range', () => {
+    it('includes distance equal to the highest maxKm in the highest tier', () => {
       const tiers = [
         { minKm: 5, maxKm: 10, feeAmount: 15 },
         { minKm: 10, maxKm: 15, feeAmount: 20 },
       ];
       expect(resolveDeliveryFee(15, tiers)).toMatchObject({
+        status: 'matched',
+        feeAmount: 20,
+        outOfConfiguredRange: false,
+        highestMaxKm: 15,
+      });
+      expect(resolveDeliveryFeeAmount(15, tiers)).toBe(20);
+    });
+
+    it('flags distance strictly above highest maxKm as out of configured range', () => {
+      const tiers = [
+        { minKm: 5, maxKm: 10, feeAmount: 15 },
+        { minKm: 10, maxKm: 15, feeAmount: 20 },
+      ];
+      expect(resolveDeliveryFee(15.001, tiers)).toMatchObject({
         status: 'above_maximum',
         feeAmount: null,
         outOfConfiguredRange: true,
         highestMaxKm: 15,
       });
       expect(resolveDeliveryFee(40, tiers).outOfConfiguredRange).toBe(true);
-      expect(resolveDeliveryFeeAmount(15, tiers)).toBeNull();
+      expect(resolveDeliveryFeeAmount(15.001, tiers)).toBeNull();
+    });
+
+    it('treats gaps between non-contiguous tiers as out of configured range', () => {
+      const tiers = [
+        { minKm: 1, maxKm: 5, feeAmount: 10 },
+        { minKm: 10, maxKm: 15, feeAmount: 20 },
+      ];
+      expect(resolveDeliveryFee(7, tiers)).toMatchObject({
+        status: 'above_maximum',
+        feeAmount: null,
+        outOfConfiguredRange: true,
+      });
     });
   });
 });
