@@ -39,21 +39,43 @@ enum DevicePlatform {
 }
 
 model Shop {
+  id         String    @id @default(uuid())
+  name       String
+  address    String?
+  latitude   Float?
+  longitude  Float?
+  geocodedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  users            User[]
+  invites          Invite[]
+  driverDevices    DriverDevice[]
+  petRecords       PetRecord[]
+  pushDevices      PushDevice[]
+  appStates        AppState[]
+  refreshSessions  RefreshSession[]
+  deliveryFeeTiers DeliveryFeeTier[]
+
+  @@map("shops")
+}
+
+/// Faixas de taxa de entrega (tele) por quilometragem, por loja.
+/// Intervalo semiaberto: minKm <= distância < maxKm (ex.: 10 km cai na faixa 10–15, não em 1–10).
+model DeliveryFeeTier {
   id        String   @id @default(uuid())
-  name      String
-  address   String?
+  shopId    String
+  minKm     Float
+  maxKm     Float
+  feeAmount Decimal  @db.Decimal(10, 2)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  users           User[]
-  invites         Invite[]
-  driverDevices   DriverDevice[]
-  petRecords      PetRecord[]
-  pushDevices     PushDevice[]
-  appStates       AppState[]
-  refreshSessions RefreshSession[]
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
 
-  @@map("shops")
+  @@index([shopId])
+  @@index([shopId, minKm])
+  @@map("delivery_fee_tiers")
 }
 
 model User {

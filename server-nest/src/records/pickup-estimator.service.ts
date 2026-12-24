@@ -17,15 +17,16 @@ export class PickupEstimatorService {
   private readonly logger = new Logger(PickupEstimatorService.name);
   private readonly cache = new Map<string, PickupEstimate>();
 
-  async estimate(destinationAddress: string): Promise<PickupEstimate> {
-    const key = this.normalizeAddress(destinationAddress);
-    if (!key) return this.unavailable();
+  async estimate(destinationAddress: string, originAddress: string = STORE_ADDRESS): Promise<PickupEstimate> {
+    const originNormalized = (originAddress ?? '').trim() || STORE_ADDRESS;
+    const key = `${this.normalizeAddress(originNormalized)}|${this.normalizeAddress(destinationAddress)}`;
+    if (!this.normalizeAddress(destinationAddress)) return this.unavailable(originNormalized);
 
     const cached = this.cache.get(key);
     if (cached) return cached;
 
     try {
-      const origin = await this.geocode(STORE_ADDRESS);
+      const origin = await this.geocode(originNormalized);
       const destination = await this.geocode(destinationAddress);
       if (origin && destination) {
         const coords = `${origin.lon},${origin.lat};${destination.lon},${destination.lat}`;
@@ -44,7 +45,7 @@ export class PickupEstimatorService {
               estimatedDurationMin,
               estimatedRoundTripDistanceKm: Math.round(estimatedDistanceKm * 2 * 10) / 10,
               estimatedRoundTripDurationMin: estimatedDurationMin * 2,
-              estimatedOriginAddress: STORE_ADDRESS,
+              estimatedOriginAddress: originNormalized,
               estimatedProvider: 'osrm-nominatim',
             };
             this.cache.set(key, estimate);
@@ -58,20 +59,20 @@ export class PickupEstimatorService {
     }
 
     // Do not cache unavailable results: transient provider/rate-limit failures should be retried on next change.
-    return this.unavailable();
+    return this.unavailable(originNormalized);
   }
 
   private normalizeAddress(address: string): string {
     return (address ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
   }
 
-  private unavailable(): PickupEstimate {
+  private unavailable(originAddress: string = STORE_ADDRESS): PickupEstimate {
     return {
       estimatedDistanceKm: null,
       estimatedDurationMin: null,
       estimatedRoundTripDistanceKm: null,
       estimatedRoundTripDurationMin: null,
-      estimatedOriginAddress: STORE_ADDRESS,
+      estimatedOriginAddress: originAddress || STORE_ADDRESS,
       estimatedProvider: 'unavailable',
     };
   }

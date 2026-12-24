@@ -3,6 +3,8 @@ import type {
   CancelDriverInviteResponse,
   CreateDriverInviteResponse,
   CreateRecordInput,
+  DeliveryFeeTier,
+  DeliveryFeeTierInput,
   DriverDevice,
   DriverInvite,
   DriverInviteStatus,
@@ -13,6 +15,7 @@ import type {
   RevokeDriverDeviceResponse,
   DriverLocationSnapshot,
   DriverLocationState,
+  ShopSettings,
 } from './types';
 import { getAccessToken, refreshAccessTokenOnce, clearAccessToken, getApiUrl, notifyUnauthorized } from './authSession';
 import { toPublicDriverDevice, toPublicDriverInvite } from './driverInvites';
@@ -31,7 +34,12 @@ export type RecordField =
   | 'outstandingAmount'
   | 'pickupStatus'
   | 'returnStatus'
-  | 'returningToStore';
+  | 'returningToStore'
+  | 'minKm'
+  | 'maxKm'
+  | 'feeAmount'
+  | 'tiers'
+  | 'shopId';
 export type RecordFieldErrors = Partial<Record<RecordField, string>>;
 
 export type RecordStatusPatch = {
@@ -60,6 +68,10 @@ const INVITE_CREATE_ERROR_MESSAGE = 'Não foi possível gerar o convite.';
 const INVITE_CANCEL_ERROR_MESSAGE = 'Não foi possível cancelar o convite.';
 const DEVICE_LIST_ERROR_MESSAGE = 'Não foi possível carregar os aparelhos.';
 const DEVICE_REVOKE_ERROR_MESSAGE = 'Não foi possível revogar o aparelho.';
+const SETTINGS_LOAD_ERROR_MESSAGE = 'Não foi possível carregar as configurações.';
+const SETTINGS_ADDRESS_ERROR_MESSAGE = 'Não foi possível salvar o endereço da loja.';
+const SETTINGS_TIERS_ERROR_MESSAGE = 'Não foi possível salvar as faixas de taxa.';
+const SETTINGS_TIER_DELETE_ERROR_MESSAGE = 'Não foi possível remover a faixa de taxa.';
 
 const DRIVER_INVITE_STATUSES: DriverInviteStatus[] = ['pending', 'used', 'expired', 'canceled'];
 
@@ -141,6 +153,11 @@ const RECORD_FIELDS: RecordField[] = [
   'pickupStatus',
   'returnStatus',
   'returningToStore',
+  'minKm',
+  'maxKm',
+  'feeAmount',
+  'tiers',
+  'shopId',
 ];
 
 const PICKUP_STATUSES: PickupStatus[] = ['pendente', 'a_caminho', 'coletado'];
@@ -724,4 +741,183 @@ export async function revokeDriverDevice(id: string): Promise<RevokeDriverDevice
   }
 
   return { device: toPublicDriverDevice(payload.device) };
+}
+
+function isNullableNumber(value: unknown): value is number | null {
+  return value === null || (typeof value === 'number' && Number.isFinite(value));
+}
+
+function isDeliveryFeeTier(value: unknown): value is DeliveryFeeTier {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const tier = value as Record<string, unknown>;
+  return (
+    typeof tier.id === 'string' &&
+    typeof tier.minKm === 'number' &&
+    Number.isFinite(tier.minKm) &&
+    typeof tier.maxKm === 'number' &&
+    Number.isFinite(tier.maxKm) &&
+    typeof tier.feeAmount === 'number' &&
+    Number.isFinite(tier.feeAmount) &&
+    typeof tier.createdAt === 'string' &&
+    typeof tier.updatedAt === 'string'
+  );
+}
+
+function isShopSettings(value: unknown): value is ShopSettings {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const payload = value as Record<string, unknown>;
+  const shop = payload.shop;
+  if (typeof shop !== 'object' || shop === null || Array.isArray(shop)) return false;
+  const shopRecord = shop as Record<string, unknown>;
+  return (
+    typeof shopRecord.id === 'string' &&
+    typeof shopRecord.name === 'string' &&
+    isNullableString(shopRecord.address) &&
+    isNullableNumber(shopRecord.latitude) &&
+    isNullableNumber(shopRecord.longitude) &&
+    isNullableString(shopRecord.geocodedAt) &&
+    Array.isArray(payload.deliveryFeeTiers) &&
+    payload.deliveryFeeTiers.every(isDeliveryFeeTier) &&
+    payload.deliveryFeeBoundaryRule === 'half_open_min_inclusive_max_exclusive' &&
+    typeof payload.deliveryFeeResolutionPolicy === 'object' &&
+    payload.deliveryFeeResolutionPolicy !== null &&
+    !Array.isArray(payload.deliveryFeeResolutionPolicy) &&
+    (payload.deliveryFeeResolutionPolicy as Record<string, unknown>).belowLowestMinKm ===
+      'use_lowest_tier_fee' &&
+    (payload.deliveryFeeResolutionPolicy as Record<string, unknown>).insideBracket ===
+      'half_open_min_inclusive_max_exclusive' &&
+    (payload.deliveryFeeResolutionPolicy as Record<string, unknown>).atOrAboveHighestMaxKm ===
+      'out_of_configured_range_manual_fee'
+  );
+}
+
+export async function getShopSettings(): Promise<ShopSettings> {
+  let response: Response;
+  try {
+    response = await request('/shop/settings');
+  } catch (error) {
+    throw toDriverApiError(error, SETTINGS_LOAD_ERROR_MESSAGE);
+  }
+
+  if (!response.ok) {
+    throw await readDriverApiError(response, SETTINGS_LOAD_ERROR_MESSAGE);
+  }
+
+  const payload = await readJsonObject(response, SETTINGS_LOAD_ERROR_MESSAGE);
+  if (!isShopSettings(payload)) {
+    throw new ApiError('INTERNAL_ERROR', SETTINGS_LOAD_ERROR_MESSAGE);
+  }
+  return payload;
+}
+
+export async function updateShopAddress(address: string): Promise<ShopSettings> {
+  let response: Response;
+  try {
+    response = await request('/shop/settings/address', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ address }),
+    });
+  } catch (error) {
+    throw toDriverApiError(error, SETTINGS_ADDRESS_ERROR_MESSAGE);
+  }
+
+  if (!response.ok) {
+    throw await readDriverApiError(response, SETTINGS_ADDRESS_ERROR_MESSAGE);
+  }
+
+  const payload = await readJsonObject(response, SETTINGS_ADDRESS_ERROR_MESSAGE);
+  if (!isShopSettings(payload)) {
+    throw new ApiError('INTERNAL_ERROR', SETTINGS_ADDRESS_ERROR_MESSAGE);
+  }
+  return payload;
+}
+
+export async function replaceDeliveryFeeTiers(tiers: DeliveryFeeTierInput[]): Promise<DeliveryFeeTier[]> {
+  let response: Response;
+  try {
+    response = await request('/shop/settings/delivery-fee-tiers', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tiers }),
+    });
+  } catch (error) {
+    throw toDriverApiError(error, SETTINGS_TIERS_ERROR_MESSAGE);
+  }
+
+  if (!response.ok) {
+    throw await readDriverApiError(response, SETTINGS_TIERS_ERROR_MESSAGE);
+  }
+
+  const payload = await readJsonObject(response, SETTINGS_TIERS_ERROR_MESSAGE);
+  if (!Array.isArray(payload.deliveryFeeTiers) || !payload.deliveryFeeTiers.every(isDeliveryFeeTier)) {
+    throw new ApiError('INTERNAL_ERROR', SETTINGS_TIERS_ERROR_MESSAGE);
+  }
+  return payload.deliveryFeeTiers;
+}
+
+export async function createDeliveryFeeTier(input: DeliveryFeeTierInput): Promise<DeliveryFeeTier> {
+  let response: Response;
+  try {
+    response = await request('/shop/settings/delivery-fee-tiers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    });
+  } catch (error) {
+    throw toDriverApiError(error, SETTINGS_TIERS_ERROR_MESSAGE);
+  }
+
+  if (!response.ok) {
+    throw await readDriverApiError(response, SETTINGS_TIERS_ERROR_MESSAGE);
+  }
+
+  const payload = await readJsonObject(response, SETTINGS_TIERS_ERROR_MESSAGE);
+  if (!isDeliveryFeeTier(payload.tier)) {
+    throw new ApiError('INTERNAL_ERROR', SETTINGS_TIERS_ERROR_MESSAGE);
+  }
+  return payload.tier;
+}
+
+export async function updateDeliveryFeeTier(
+  id: string,
+  patch: Partial<DeliveryFeeTierInput>,
+): Promise<DeliveryFeeTier> {
+  let response: Response;
+  try {
+    response = await request(`/shop/settings/delivery-fee-tiers/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    });
+  } catch (error) {
+    throw toDriverApiError(error, SETTINGS_TIERS_ERROR_MESSAGE);
+  }
+
+  if (!response.ok) {
+    throw await readDriverApiError(response, SETTINGS_TIERS_ERROR_MESSAGE);
+  }
+
+  const payload = await readJsonObject(response, SETTINGS_TIERS_ERROR_MESSAGE);
+  if (!isDeliveryFeeTier(payload.tier)) {
+    throw new ApiError('INTERNAL_ERROR', SETTINGS_TIERS_ERROR_MESSAGE);
+  }
+  return payload.tier;
+}
+
+export async function deleteDeliveryFeeTier(id: string): Promise<void> {
+  let response: Response;
+  try {
+    response = await request(`/shop/settings/delivery-fee-tiers/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  } catch (error) {
+    throw toDriverApiError(error, SETTINGS_TIER_DELETE_ERROR_MESSAGE);
+  }
+
+  if (response.status === 204) return;
+
+  if (!response.ok) {
+    throw await readDriverApiError(response, SETTINGS_TIER_DELETE_ERROR_MESSAGE);
+  }
 }

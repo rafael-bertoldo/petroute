@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { STORE_ADDRESS } from '../records/pickup-estimator.service';
 
 /**
  * Transitional helper for AUTH-01 (single-shop runtime, no request identity yet).
@@ -25,6 +26,16 @@ export class ShopService {
     }
     this.cachedShopId = shop.id;
     return shop.id;
+  }
+
+  /** Address used as routing origin for pickup estimates; falls back to legacy default. */
+  async getShopOriginAddress(shopId: string): Promise<string> {
+    const shop = await this.prisma.shop.findUnique({
+      where: { id: shopId },
+      select: { address: true },
+    });
+    const address = shop?.address?.trim();
+    return address && address.length > 0 ? address : STORE_ADDRESS;
   }
 
   clearCache(): void {

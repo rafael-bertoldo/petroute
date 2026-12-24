@@ -92,3 +92,19 @@ export function MapIcon(props: IconProps) {
     </svg>
   );
 }
+
+export function SettingsIcon(props: IconProps) {
+  return (
+    <svg {...baseProps} {...props}>
+      <circle cx="12" cy="12" r="3" />
+      <path d="M12 3v2.2" />
+      <path d="M12 18.8V21" />
+      <path d="m6.3 6.3 1.6 1.6" />
+      <path d="m16.1 16.1 1.6 1.6" />
+      <path d="M3 12h2.2" />
+      <path d="M18.8 12H21" />
+      <path d="m6.3 17.7 1.6-1.6" />
+      <path d="m16.1 7.9 1.6-1.6" />
+    </svg>
+  );
+}
