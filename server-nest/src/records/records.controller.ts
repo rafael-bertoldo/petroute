@@ -4,7 +4,13 @@ import { AllowActors, AuthEnforceGuard } from '../auth/auth-enforce.guard';
 import type { Actor } from '../auth/auth.types';
 import { CurrentActor } from '../auth/current-actor.decorator';
 import { RecordsService } from './records.service';
-import { validateCreate, validateDetails, validateState, validateStatus } from './validation';
+import {
+  validateCreate,
+  validateDeliveryFeeSuggestion,
+  validateDetails,
+  validateState,
+  validateStatus,
+} from './validation';
 
 function routeId(value: string | string[] | undefined): string {
   if (Array.isArray(value)) return value[0] ?? '';
@@ -29,6 +35,18 @@ export class RecordsController {
     const input = validateCreate(req.body);
     const record = await this.records.create(input, actor?.shopId);
     return { record };
+  }
+
+  /**
+   * Preview the tier-table tele fee for an address (does not persist).
+   * Registration uses this to suggest the default value and warn when out of scope.
+   */
+  @Post('records/delivery-fee-suggestion')
+  @AllowActors('user')
+  @HttpCode(HttpStatus.OK)
+  async suggestDeliveryFee(@Req() req: Request, @CurrentActor() actor?: Actor) {
+    const input = validateDeliveryFeeSuggestion(req.body);
+    return this.records.suggestDeliveryFee(input.address, actor?.shopId);
   }
 
   @Patch('records/:id/details')

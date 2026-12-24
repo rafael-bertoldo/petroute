@@ -8,6 +8,7 @@ import type { AppState, PetRecord } from './types';
 
 const getStateMock = vi.hoisted(() => vi.fn());
 const createRecordMock = vi.hoisted(() => vi.fn());
+const suggestDeliveryFeeMock = vi.hoisted(() => vi.fn());
 const notifyReturnReadyMock = vi.hoisted(() => vi.fn());
 const getDashboardMetricsMock = vi.hoisted(() => vi.fn());
 const authSessionMock = vi.hoisted(() => ({
@@ -38,6 +39,7 @@ vi.mock('./api', async (importOriginal) => {
     ...actual,
     getState: getStateMock,
     createRecord: createRecordMock,
+    suggestDeliveryFee: suggestDeliveryFeeMock,
     getDriverLocation: getDriverLocationMock,
     notifyReturnReady: notifyReturnReadyMock,
     getDashboardMetrics: getDashboardMetricsMock,
@@ -123,6 +125,19 @@ beforeEach(() => {
   getStateMock.mockResolvedValue(emptyState);
   createRecordMock.mockReset();
   createRecordMock.mockResolvedValue(record);
+  suggestDeliveryFeeMock.mockReset();
+  suggestDeliveryFeeMock.mockResolvedValue({
+    address: 'Rua das Flores, 10',
+    estimatedDistanceKm: null,
+    estimatedRoundTripDistanceKm: null,
+    hasDeliveryFeeTiers: false,
+    feeAmount: null,
+    status: 'no_tiers',
+    outOfConfiguredRange: false,
+    lowestMinKm: null,
+    highestMaxKm: null,
+    createOmitsFeeUsesSuggestion: true,
+  });
   notifyReturnReadyMock.mockReset();
   notifyReturnReadyMock.mockResolvedValue(undefined);
   getDriverLocationMock.mockReset();
@@ -641,6 +656,7 @@ describe('Global registration modal', () => {
       paid: true,
       paymentStatus: 'pago',
       outstandingAmount: undefined,
+      deliveryFeeAmount: null,
     });
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -932,6 +948,7 @@ describe('Inline registration on Pets do dia', () => {
       paid: true,
       paymentStatus: 'pago',
       outstandingAmount: undefined,
+      deliveryFeeAmount: null,
     });
 
     expect(await screen.findByText('Cadastro de Ana salvo.')).toBeTruthy();

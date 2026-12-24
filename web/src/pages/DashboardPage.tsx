@@ -37,15 +37,16 @@ function coverageNote(totals: DashboardPeriodTotals, hasTiers: boolean): string 
       `${totals.petsMissingDistance.toLocaleString('pt-BR')} sem distância estimada`,
     );
   }
-  if (!hasTiers && totals.petsCount > 0) {
-    parts.push('faixas de tele não configuradas');
-  } else if (totals.petsOutOfFeeRange > 0) {
+  if (totals.petsUnresolvedFee > 0) {
     parts.push(
-      `${totals.petsOutOfFeeRange.toLocaleString('pt-BR')} fora do alcance das faixas`,
+      `${totals.petsUnresolvedFee.toLocaleString('pt-BR')} sem valor de tele no card`,
     );
   }
+  if (!hasTiers && totals.petsCount > 0) {
+    parts.push('faixas de tele não configuradas (sugestão no cadastro)');
+  }
   if (parts.length === 0) return null;
-  return `Atenção: ${parts.join('; ')}. Valores de tele e km não inventados.`;
+  return `Atenção: ${parts.join('; ')}. Totais de tele usam o valor salvo em cada card.`;
 }
 
 function KpiCard({
@@ -155,7 +156,7 @@ export default function DashboardPage() {
           </section>
 
           {!metrics.hasDeliveryFeeTiers ? (
-            <StateMessage message="Configure as faixas de tele em Configurações para calcular o valor das teles automaticamente." />
+            <StateMessage message="Configure as faixas de tele em Configurações para sugerir o valor ao cadastrar. Os totais do dashboard usam o valor salvo em cada card." />
           ) : null}
 
           <section className="dashboard-charts" aria-label="Gráficos diários da semana">

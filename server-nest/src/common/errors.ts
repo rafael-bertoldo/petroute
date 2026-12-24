@@ -10,6 +10,7 @@ export type FieldErrors = Partial<Record<
   | 'paymentStatus'
   | 'paid'
   | 'outstandingAmount'
+  | 'deliveryFeeAmount'
   | 'pickupStatus'
   | 'returnStatus'
   | 'returningToStore'
