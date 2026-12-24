@@ -1271,6 +1271,23 @@ textarea[aria-invalid='true'] {
   padding: 4px 8px;
 }
 
+.field-hint {
+  margin: 6px 0 0;
+  font-size: 0.875rem;
+  color: var(--muted-text, #5b6b73);
+}
+
+.field-warning {
+  margin: 6px 0 0;
+  width: 100%;
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-size: 0.875rem;
+  color: #8a5a00;
+  background: #fff6e5;
+  border: 1px solid #f0d7a3;
+}
+
 .form-error {
   border: 1px solid #e7bcbc;
   border-radius: 8px;

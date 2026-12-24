@@ -3,7 +3,24 @@ import { ValidationException } from '../src/common/errors';
 
 describe('contract validation', () => {
   it('trims valid create input', () => {
-    expect(validateCreate({ tutor: ' Maria ', address: ' Rua A ', pets: [' Rex '], pickupDate: '2026-12-03', pickupTime: '14:30', observations: ' Cobrir ', paymentStatus: 'pendente', outstandingAmount: 25 })).toEqual({ tutor: 'Maria', address: 'Rua A', pets: ['Rex'], pickupDate: new Date('2026-12-03T00:00:00.000Z'), pickupTime: '14:30', observations: 'Cobrir', paymentStatus: 'pendente', outstandingAmount: 25 });
+    expect(validateCreate({ tutor: ' Maria ', address: ' Rua A ', pets: [' Rex '], pickupDate: '2026-12-03', pickupTime: '14:30', observations: ' Cobrir ', paymentStatus: 'pendente', outstandingAmount: 25 })).toEqual({ tutor: 'Maria', address: 'Rua A', pets: ['Rex'], pickupDate: new Date('2026-12-03T00:00:00.000Z'), pickupTime: '14:30', observations: 'Cobrir', paymentStatus: 'pendente', outstandingAmount: 25, deliveryFeeAmount: undefined });
+  });
+
+  it('accepts explicit delivery fee override on create', () => {
+    expect(validateCreate({ tutor: 'Ana', address: 'Rua A', pets: ['Rex'], pickupDate: '2026-12-03', pickupTime: '14:30', paymentStatus: 'pago', deliveryFeeAmount: 18.5 })).toMatchObject({ deliveryFeeAmount: 18.5 });
+  });
+
+  it('accepts null delivery fee on create', () => {
+    expect(validateCreate({ tutor: 'Ana', address: 'Rua A', pets: ['Rex'], pickupDate: '2026-12-03', pickupTime: '14:30', paymentStatus: 'pago', deliveryFeeAmount: null })).toMatchObject({ deliveryFeeAmount: null });
+  });
+
+  it('rejects negative delivery fee on create', () => {
+    expect.assertions(1);
+    try {
+      validateCreate({ tutor: 'Ana', address: 'Rua A', pets: ['Rex'], pickupDate: '2026-12-03', pickupTime: '14:30', paymentStatus: 'pago', deliveryFeeAmount: -1 });
+    } catch (error) {
+      expect(error).toBeInstanceOf(ValidationException);
+    }
   });
 
   it('rejects unpaid records without a positive outstanding amount', () => {
@@ -21,36 +38,45 @@ describe('contract validation', () => {
   });
 
   it('trims and validates detail edits', () => {
-    expect(validateDetails({ address: ' Rua Nova ', pets: [' Rex ', ' Mimi '], observations: ' Cobrir ', paymentStatus: 'pendente', outstandingAmount: 12.5, pickupDate: '2026-12-10', pickupTime: '15:45' })).toEqual({ address: 'Rua Nova', pets: ['Rex', 'Mimi'], observations: 'Cobrir', paymentStatus: 'pendente', outstandingAmount: 12.5, pickupDate: new Date('2026-12-10T00:00:00.000Z'), pickupTime: '15:45' });
+    expect(validateDetails({ address: ' Rua Nova ', pets: [' Rex ', ' Mimi '], observations: ' Cobrir ', paymentStatus: 'pendente', outstandingAmount: 12.5, deliveryFeeAmount: 20, pickupDate: '2026-12-10', pickupTime: '15:45' })).toEqual({ address: 'Rua Nova', pets: ['Rex', 'Mimi'], observations: 'Cobrir', paymentStatus: 'pendente', outstandingAmount: 12.5, deliveryFeeAmount: 20, pickupDate: new Date('2026-12-10T00:00:00.000Z'), pickupTime: '15:45' });
   });
 
   it('clears outstanding amount for paid detail edits', () => {
-    expect(validateDetails({ address: 'Rua Nova', pets: ['Rex'], observations: null, paymentStatus: 'pago', pickupDate: '2026-12-10', pickupTime: '09:00' })).toEqual({ address: 'Rua Nova', pets: ['Rex'], observations: null, paymentStatus: 'pago', outstandingAmount: null, pickupDate: new Date('2026-12-10T00:00:00.000Z'), pickupTime: '09:00' });
+    expect(validateDetails({ address: 'Rua Nova', pets: ['Rex'], observations: null, paymentStatus: 'pago', deliveryFeeAmount: 15, pickupDate: '2026-12-10', pickupTime: '09:00' })).toEqual({ address: 'Rua Nova', pets: ['Rex'], observations: null, paymentStatus: 'pago', outstandingAmount: null, deliveryFeeAmount: 15, pickupDate: new Date('2026-12-10T00:00:00.000Z'), pickupTime: '09:00' });
   });
 
   it('accepts indo_para_banho detail edits', () => {
-    expect(validateDetails({ address: 'Rua Nova', pets: ['Rex'], observations: null, paymentStatus: 'indo_para_banho', pickupDate: '2026-12-10', pickupTime: '18:30' })).toEqual({ address: 'Rua Nova', pets: ['Rex'], observations: null, paymentStatus: 'indo_para_banho', outstandingAmount: null, pickupDate: new Date('2026-12-10T00:00:00.000Z'), pickupTime: '18:30' });
+    expect(validateDetails({ address: 'Rua Nova', pets: ['Rex'], observations: null, paymentStatus: 'indo_para_banho', deliveryFeeAmount: null, pickupDate: '2026-12-10', pickupTime: '18:30' })).toEqual({ address: 'Rua Nova', pets: ['Rex'], observations: null, paymentStatus: 'indo_para_banho', outstandingAmount: null, deliveryFeeAmount: null, pickupDate: new Date('2026-12-10T00:00:00.000Z'), pickupTime: '18:30' });
   });
 
   it('rejects outstanding amount for paid detail edits', () => {
     expect.assertions(1);
-    try { validateDetails({ address: 'Rua Nova', pets: ['Rex'], observations: null, paid: true, outstandingAmount: 10, pickupDate: '2026-12-10', pickupTime: '10:00' }); } catch (error) {
+    try { validateDetails({ address: 'Rua Nova', pets: ['Rex'], observations: null, paid: true, outstandingAmount: 10, deliveryFeeAmount: 15, pickupDate: '2026-12-10', pickupTime: '10:00' }); } catch (error) {
       expect(error).toBeInstanceOf(ValidationException);
     }
   });
 
   it('rejects unpaid detail edits without a positive outstanding amount', () => {
     expect.assertions(1);
-    try { validateDetails({ address: 'Rua Nova', pets: ['Rex'], observations: null, paid: false, outstandingAmount: 0, pickupDate: '2026-12-10', pickupTime: '10:00' }); } catch (error) {
+    try { validateDetails({ address: 'Rua Nova', pets: ['Rex'], observations: null, paid: false, outstandingAmount: 0, deliveryFeeAmount: 15, pickupDate: '2026-12-10', pickupTime: '10:00' }); } catch (error) {
+      expect(error).toBeInstanceOf(ValidationException);
+    }
+  });
+
+  it('rejects missing delivery fee on detail edits', () => {
+    expect.assertions(1);
+    try {
+      validateDetails({ address: 'Rua Nova', pets: ['Rex'], observations: null, paymentStatus: 'pago', pickupDate: '2026-12-10', pickupTime: '10:00' });
+    } catch (error) {
       expect(error).toBeInstanceOf(ValidationException);
     }
   });
 
   it('rejects missing or invalid pickupDate on detail edits', () => {
     const cases = [
-      { address: 'Rua Nova', pets: ['Rex'], observations: null, paymentStatus: 'pago', pickupTime: '10:00' },
-      { address: 'Rua Nova', pets: ['Rex'], observations: null, paymentStatus: 'pago', pickupDate: '10-12-2026', pickupTime: '10:00' },
-      { address: 'Rua Nova', pets: ['Rex'], observations: null, paymentStatus: 'pago', pickupDate: '2026-02-31', pickupTime: '10:00' },
+      { address: 'Rua Nova', pets: ['Rex'], observations: null, paymentStatus: 'pago', deliveryFeeAmount: 10, pickupTime: '10:00' },
+      { address: 'Rua Nova', pets: ['Rex'], observations: null, paymentStatus: 'pago', deliveryFeeAmount: 10, pickupDate: '10-12-2026', pickupTime: '10:00' },
+      { address: 'Rua Nova', pets: ['Rex'], observations: null, paymentStatus: 'pago', deliveryFeeAmount: 10, pickupDate: '2026-02-31', pickupTime: '10:00' },
     ];
 
     for (const body of cases) {
@@ -68,10 +94,10 @@ describe('contract validation', () => {
 
   it('rejects missing or invalid pickupTime on detail edits', () => {
     const cases = [
-      { address: 'Rua Nova', pets: ['Rex'], observations: null, paymentStatus: 'pago', pickupDate: '2026-12-10' },
-      { address: 'Rua Nova', pets: ['Rex'], observations: null, paymentStatus: 'pago', pickupDate: '2026-12-10', pickupTime: '9:30' },
-      { address: 'Rua Nova', pets: ['Rex'], observations: null, paymentStatus: 'pago', pickupDate: '2026-12-10', pickupTime: '24:00' },
-      { address: 'Rua Nova', pets: ['Rex'], observations: null, paymentStatus: 'pago', pickupDate: '2026-12-10', pickupTime: '14:3' },
+      { address: 'Rua Nova', pets: ['Rex'], observations: null, paymentStatus: 'pago', deliveryFeeAmount: 10, pickupDate: '2026-12-10' },
+      { address: 'Rua Nova', pets: ['Rex'], observations: null, paymentStatus: 'pago', deliveryFeeAmount: 10, pickupDate: '2026-12-10', pickupTime: '9:30' },
+      { address: 'Rua Nova', pets: ['Rex'], observations: null, paymentStatus: 'pago', deliveryFeeAmount: 10, pickupDate: '2026-12-10', pickupTime: '24:00' },
+      { address: 'Rua Nova', pets: ['Rex'], observations: null, paymentStatus: 'pago', deliveryFeeAmount: 10, pickupDate: '2026-12-10', pickupTime: '14:3' },
     ];
 
     for (const body of cases) {

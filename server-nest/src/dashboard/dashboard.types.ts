@@ -33,7 +33,9 @@ export type DashboardMetricsResponse = {
    */
   kmBasis: 'estimated_round_trip';
   /**
-   * Distance used for tele fee resolution: one-way `estimatedDistanceKm` against shop tiers.
+   * Historical: tier suggestions at registration still use one-way `estimatedDistanceKm`.
+   * Dashboard tele totals sum the fee persisted on each `PetRecord.deliveryFeeAmount`
+   * and never recompute from `delivery_fee_tiers`.
    */
   feeDistanceBasis: 'estimated_one_way';
   todayTotals: DashboardPeriodTotals;

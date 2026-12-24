@@ -17,6 +17,8 @@ export type PetRecord = {
   paid: boolean;
   paymentStatus?: PaymentStatus;
   outstandingAmount?: number | null;
+  /** Valor da tele (taxa de entrega) salvo neste card; independente das faixas da loja. */
+  deliveryFeeAmount?: number | null;
   createdAt: string;
   pickupStatus: PickupStatus;
   returnStatus: ReturnStatus;
@@ -64,6 +66,25 @@ export type CreateRecordInput = {
   paid: boolean;
   paymentStatus: PaymentStatus;
   outstandingAmount?: number;
+  /**
+   * Valor da tele cobrado neste card.
+   * Omitir para o servidor snapshotar a sugestão da tabela de faixas;
+   * enviar número (ou null) para gravar override/customização da recepção.
+   */
+  deliveryFeeAmount?: number | null;
+};
+
+export type DeliveryFeeSuggestion = {
+  address: string;
+  estimatedDistanceKm: number | null;
+  estimatedRoundTripDistanceKm: number | null;
+  hasDeliveryFeeTiers: boolean;
+  feeAmount: number | null;
+  status: 'matched' | 'below_minimum' | 'above_maximum' | 'no_tiers' | 'invalid_distance';
+  outOfConfiguredRange: boolean;
+  lowestMinKm: number | null;
+  highestMaxKm: number | null;
+  createOmitsFeeUsesSuggestion: true;
 };
 
 export type AuthRole = 'admin' | 'reception';

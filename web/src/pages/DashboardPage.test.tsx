@@ -144,9 +144,10 @@ describe('DashboardPage', () => {
 
     expect(
       await screen.findByText(
-        /Configure as faixas de tele em Configurações para calcular o valor das teles automaticamente/,
+        /Configure as faixas de tele em Configurações para sugerir o valor ao cadastrar/,
       ),
     ).toBeTruthy();
     expect(screen.getAllByText(/R\$\s*0,00/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/2 sem valor de tele no card/)).toBeTruthy();
   });
 });

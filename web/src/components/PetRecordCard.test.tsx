@@ -5,9 +5,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PetRecord } from '../types';
 
 const notifyReturnReadyMock = vi.hoisted(() => vi.fn());
+const updateRecordDetailsMock = vi.hoisted(() => vi.fn());
 vi.mock('../api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api')>();
-  return { ...actual, notifyReturnReady: notifyReturnReadyMock };
+  return {
+    ...actual,
+    notifyReturnReady: notifyReturnReadyMock,
+    updateRecordDetails: updateRecordDetailsMock,
+  };
 });
 
 import PetRecordCard from './PetRecordCard';
@@ -39,6 +44,11 @@ afterEach(() => {
   cleanup();
   notifyReturnReadyMock.mockReset();
   notifyReturnReadyMock.mockResolvedValue(undefined);
+  updateRecordDetailsMock.mockReset();
+  updateRecordDetailsMock.mockImplementation(async (_id: string, patch: unknown) => ({
+    ...record,
+    ...(patch as object),
+  }));
 });
 
 describe('PetRecordCard primary identity', () => {
@@ -118,7 +128,7 @@ describe('PetRecordCard US-03 card states and icon editing', () => {
     );
 
     const pencilButtons = Array.from(container.querySelectorAll<HTMLButtonElement>('.pencil-button'));
-    expect(pencilButtons).toHaveLength(7);
+    expect(pencilButtons).toHaveLength(8);
 
     for (const button of pencilButtons) {
       expect(button.textContent).toBe('✎');
@@ -353,6 +363,46 @@ describe('PetRecordCard compact summary', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Exibir detalhes' }));
     fireEvent.click(screen.getByRole('button', { name: 'Fechar detalhes' }));
     expect(screen.queryByRole('dialog', { name: 'Detalhes do cadastro' })).toBeNull();
+  });
+});
+
+describe('PetRecordCard delivery fee', () => {
+  it('shows and saves the card delivery fee independently of fee tiers', async () => {
+    const feeRecord: PetRecord = {
+      ...record,
+      completed: false,
+      pickupStatus: 'pendente',
+      returnStatus: 'pendente',
+      paymentStatus: 'pago',
+      outstandingAmount: null,
+      deliveryFeeAmount: 15,
+    };
+
+    render(
+      <PetRecordCard
+        record={feeRecord}
+        editable
+        compact
+        onStatusChange={vi.fn(async () => undefined)}
+        onDetailsSaved={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Exibir detalhes' }));
+    expect(screen.getByText('Valor da tele:')).toBeTruthy();
+    expect(screen.getByText(/R\$\s*15,00/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Editar valor da tele' }));
+    const feeInput = screen.getByLabelText('Valor da tele') as HTMLInputElement;
+    fireEvent.change(feeInput, { target: { value: '42.5' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
+
+    await waitFor(() =>
+      expect(updateRecordDetailsMock).toHaveBeenCalledWith(
+        feeRecord.id,
+        expect.objectContaining({ deliveryFeeAmount: 42.5 }),
+      ),
+    );
   });
 });
 

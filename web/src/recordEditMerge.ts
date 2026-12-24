@@ -3,6 +3,7 @@ export type RecordEditDirtyFields = {
   observations: boolean;
   paymentStatus: boolean;
   outstandingAmount: boolean;
+  deliveryFeeAmount: boolean;
   pets: boolean;
 };
 

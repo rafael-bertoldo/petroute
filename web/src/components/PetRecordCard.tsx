@@ -67,6 +67,7 @@ export default function PetRecordCard({
     observations: false,
     paymentStatus: false,
     outstandingAmount: false,
+    deliveryFeeAmount: false,
     pets: false,
     pickupDate: false,
     pickupTime: false,
@@ -76,6 +77,7 @@ export default function PetRecordCard({
     observations: false,
     paymentStatus: false,
     outstandingAmount: false,
+    deliveryFeeAmount: false,
     pets: false,
     pickupDate: false,
     pickupTime: false,
@@ -90,6 +92,9 @@ export default function PetRecordCard({
   );
   const [outstandingAmount, setOutstandingAmount] = useState(
     record.outstandingAmount == null ? '' : String(record.outstandingAmount),
+  );
+  const [deliveryFeeAmount, setDeliveryFeeAmount] = useState(
+    record.deliveryFeeAmount == null ? '' : String(record.deliveryFeeAmount),
   );
   const [detailsErrors, setDetailsErrors] = useState<RecordFieldErrors>({});
   const [detailsError, setDetailsError] = useState<string | null>(null);
@@ -144,8 +149,8 @@ export default function PetRecordCard({
     setStatusOverride(null);
     setPending(false);
     setError(false);
-    setEditingFields({ address: false, observations: false, paymentStatus: false, outstandingAmount: false, pets: false, pickupDate: false, pickupTime: false });
-    setDirtyFields({ address: false, observations: false, paymentStatus: false, outstandingAmount: false, pets: false, pickupDate: false, pickupTime: false });
+    setEditingFields({ address: false, observations: false, paymentStatus: false, outstandingAmount: false, deliveryFeeAmount: false, pets: false, pickupDate: false, pickupTime: false });
+    setDirtyFields({ address: false, observations: false, paymentStatus: false, outstandingAmount: false, deliveryFeeAmount: false, pets: false, pickupDate: false, pickupTime: false });
     setSavingDetails(false);
     setAddress(record.address);
     setPickupDate(record.pickupDate);
@@ -153,6 +158,7 @@ export default function PetRecordCard({
     setObservations(record.observations ?? '');
     setPaymentStatus(record.paymentStatus ?? (record.paid ? 'pago' : 'pendente'));
     setOutstandingAmount(record.outstandingAmount == null ? '' : String(record.outstandingAmount));
+    setDeliveryFeeAmount(record.deliveryFeeAmount == null ? '' : String(record.deliveryFeeAmount));
     setPets(record.pets);
     setDetailsErrors({});
     setDetailsError(null);
@@ -186,6 +192,11 @@ export default function PetRecordCard({
     const serverAmount = record.outstandingAmount == null ? '' : String(record.outstandingAmount);
     setOutstandingAmount((current) => mergeRecordEditField(current, serverAmount, dirtyFields.outstandingAmount));
   }, [record.outstandingAmount, dirtyFields.outstandingAmount]);
+
+  useEffect(() => {
+    const serverFee = record.deliveryFeeAmount == null ? '' : String(record.deliveryFeeAmount);
+    setDeliveryFeeAmount((current) => mergeRecordEditField(current, serverFee, dirtyFields.deliveryFeeAmount));
+  }, [record.deliveryFeeAmount, dirtyFields.deliveryFeeAmount]);
 
   useEffect(() => {
     setPets((current) => mergeRecordEditField(current, record.pets, dirtyFields.pets));
@@ -228,6 +239,12 @@ export default function PetRecordCard({
       nextErrors.outstandingAmount = 'Informe um valor pendente positivo.';
     }
 
+    const trimmedFee = deliveryFeeAmount.trim();
+    const parsedFee = trimmedFee === '' ? null : Number(trimmedFee);
+    if (trimmedFee !== '' && (!Number.isFinite(parsedFee) || parsedFee === null || parsedFee < 0)) {
+      nextErrors.deliveryFeeAmount = 'Informe um valor de tele válido (R$ 0,00 ou mais).';
+    }
+
     if (Object.keys(nextErrors).length > 0) {
       setDetailsErrors(nextErrors);
       setDetailsError('Não foi possível salvar os detalhes.');
@@ -240,6 +257,7 @@ export default function PetRecordCard({
       paid: paymentStatus === 'pago',
       paymentStatus,
       outstandingAmount: paymentStatus === 'pendente' ? amount : null,
+      deliveryFeeAmount: parsedFee,
       pets: pets.map((pet) => pet.trim()),
       pickupDate: trimmedPickupDate,
       pickupTime: trimmedPickupTime,
@@ -251,14 +269,15 @@ export default function PetRecordCard({
 
     try {
       await updateRecordDetails(record.id, patch);
-      setEditingFields({ address: false, observations: false, paymentStatus: false, outstandingAmount: false, pets: false, pickupDate: false, pickupTime: false });
-      setDirtyFields({ address: false, observations: false, paymentStatus: false, outstandingAmount: false, pets: false, pickupDate: false, pickupTime: false });
+      setEditingFields({ address: false, observations: false, paymentStatus: false, outstandingAmount: false, deliveryFeeAmount: false, pets: false, pickupDate: false, pickupTime: false });
+      setDirtyFields({ address: false, observations: false, paymentStatus: false, outstandingAmount: false, deliveryFeeAmount: false, pets: false, pickupDate: false, pickupTime: false });
       setAddress(patch.address);
       setPickupDate(patch.pickupDate);
       setPickupTime(patch.pickupTime);
       setObservations(patch.observations ?? '');
       setPaymentStatus(patch.paymentStatus);
       setOutstandingAmount(patch.outstandingAmount == null ? '' : String(patch.outstandingAmount));
+      setDeliveryFeeAmount(patch.deliveryFeeAmount == null ? '' : String(patch.deliveryFeeAmount));
       setPets(patch.pets);
       onDetailsSaved?.();
     } catch (caught) {
@@ -317,14 +336,15 @@ export default function PetRecordCard({
   }
 
   function resetDetailsDraft(): void {
-    setEditingFields({ address: false, observations: false, paymentStatus: false, outstandingAmount: false, pets: false, pickupDate: false, pickupTime: false });
-    setDirtyFields({ address: false, observations: false, paymentStatus: false, outstandingAmount: false, pets: false, pickupDate: false, pickupTime: false });
+    setEditingFields({ address: false, observations: false, paymentStatus: false, outstandingAmount: false, deliveryFeeAmount: false, pets: false, pickupDate: false, pickupTime: false });
+    setDirtyFields({ address: false, observations: false, paymentStatus: false, outstandingAmount: false, deliveryFeeAmount: false, pets: false, pickupDate: false, pickupTime: false });
     setAddress(record.address);
     setPickupDate(record.pickupDate);
     setPickupTime(record.pickupTime ?? '');
     setObservations(record.observations ?? '');
     setPaymentStatus(record.paymentStatus ?? (record.paid ? 'pago' : 'pendente'));
     setOutstandingAmount(record.outstandingAmount == null ? '' : String(record.outstandingAmount));
+    setDeliveryFeeAmount(record.deliveryFeeAmount == null ? '' : String(record.deliveryFeeAmount));
     setPets(record.pets);
     setDetailsErrors({});
     setDetailsError(null);
@@ -753,6 +773,43 @@ export default function PetRecordCard({
             </div>
           )}
 
+          <div className="inline-detail" id={`delivery-fee-edit-${record.id}`}>
+            <div className="inline-detail-heading">
+              <span className="detail-label">Valor da tele:</span>
+              <button type="button" className="pencil-button" onClick={() => toggleEditingField('deliveryFeeAmount')} aria-label="Editar valor da tele" title="Editar valor da tele" aria-expanded={editingFields.deliveryFeeAmount} aria-controls={`delivery-fee-edit-${record.id}`} disabled={savingDetails}><span aria-hidden="true">✎</span></button>
+            </div>
+            {editingFields.deliveryFeeAmount ? (
+              <div className="form-field">
+                <label className="sr-only" htmlFor={`delivery-fee-${record.id}`}>Valor da tele</label>
+                <input
+                  id={`delivery-fee-${record.id}`}
+                  name="deliveryFeeAmount"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={deliveryFeeAmount}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    const originalFee = record.deliveryFeeAmount == null ? '' : String(record.deliveryFeeAmount);
+                    setDeliveryFeeAmount(value);
+                    setDirtyFields((current) => ({ ...current, deliveryFeeAmount: value !== originalFee }));
+                    setDetailsErrors((current) => ({ ...current, deliveryFeeAmount: undefined }));
+                  }}
+                  aria-invalid={Boolean(detailsErrors.deliveryFeeAmount)}
+                  aria-describedby={detailsErrors.deliveryFeeAmount ? `delivery-fee-error-${record.id}` : undefined}
+                  disabled={savingDetails}
+                />
+                {detailsErrors.deliveryFeeAmount && <span className="field-error" id={`delivery-fee-error-${record.id}`} role="alert">{detailsErrors.deliveryFeeAmount}</span>}
+              </div>
+            ) : (
+              <p className="record-address-value">
+                {deliveryFeeAmount
+                  ? Number(deliveryFeeAmount).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+                  : 'Não informado'}
+              </p>
+            )}
+          </div>
+
           {detailsError && <p className="status-error" role="alert">{detailsError}</p>}
           {hasUnsavedChanges && <div className="details-actions"><button type="submit" className="primary-button" disabled={savingDetails}>Salvar</button></div>}
         </form>
@@ -785,6 +842,7 @@ export default function PetRecordCard({
             {record.observations && <div><dt>Observações</dt><dd>{record.observations}</dd></div>}
             <div><dt>Pagamento</dt><dd className={(record.paymentStatus ?? (record.paid ? 'pago' : 'pendente')) === 'pendente' ? 'payment-value-pending' : ''}>{(record.paymentStatus ?? (record.paid ? 'pago' : 'pendente')) === 'indo_para_banho' ? 'Indo para banho' : (record.paymentStatus ?? (record.paid ? 'pago' : 'pendente')) === 'pago' ? 'Pago' : 'Pendente'}</dd></div>
             {(record.paymentStatus ?? (record.paid ? 'pago' : 'pendente')) === 'pendente' && record.outstandingAmount != null && <div><dt>Valor pendente</dt><dd>{record.outstandingAmount.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</dd></div>}
+            <div><dt>Valor da tele</dt><dd>{record.deliveryFeeAmount != null ? record.deliveryFeeAmount.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) : 'Não informado'}</dd></div>
           </dl>
         </>
       )}

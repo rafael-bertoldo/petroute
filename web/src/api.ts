@@ -6,6 +6,7 @@ import type {
   DashboardDayMetrics,
   DashboardMetrics,
   DashboardPeriodTotals,
+  DeliveryFeeSuggestion,
   DeliveryFeeTier,
   DeliveryFeeTierInput,
   DriverDevice,
@@ -35,6 +36,7 @@ export type RecordField =
   | 'paid'
   | 'paymentStatus'
   | 'outstandingAmount'
+  | 'deliveryFeeAmount'
   | 'pickupStatus'
   | 'returnStatus'
   | 'returningToStore'
@@ -56,6 +58,8 @@ export type RecordDetailsPatch = {
   paid: boolean;
   paymentStatus: PaymentStatus;
   outstandingAmount?: number | null;
+  /** Valor da tele salvo no card (null = sem valor / não resolvido). */
+  deliveryFeeAmount?: number | null;
   pets: string[];
   pickupDate: string;
   pickupTime: string;
@@ -154,6 +158,7 @@ const RECORD_FIELDS: RecordField[] = [
   'paid',
   'paymentStatus',
   'outstandingAmount',
+  'deliveryFeeAmount',
   'pickupStatus',
   'returnStatus',
   'returningToStore',
@@ -261,6 +266,8 @@ function isPetRecord(value: unknown): value is PetRecord {
     isPickupStatus(record.pickupStatus) &&
     isReturnStatus(record.returnStatus) &&
     (record.completed === undefined || typeof record.completed === 'boolean') &&
+    (record.outstandingAmount === undefined || record.outstandingAmount === null || typeof record.outstandingAmount === 'number') &&
+    (record.deliveryFeeAmount === undefined || record.deliveryFeeAmount === null || typeof record.deliveryFeeAmount === 'number') &&
     (record.estimatedDistanceKm === undefined || record.estimatedDistanceKm === null || typeof record.estimatedDistanceKm === 'number') &&
     (record.estimatedDurationMin === undefined || record.estimatedDurationMin === null || typeof record.estimatedDurationMin === 'number') &&
     (record.estimatedRoundTripDistanceKm === undefined || record.estimatedRoundTripDistanceKm === null || typeof record.estimatedRoundTripDistanceKm === 'number') &&
@@ -391,6 +398,63 @@ export async function createRecord(input: CreateRecordInput): Promise<PetRecord>
   }
 
   return readRecordResponse(response, CREATE_ERROR_MESSAGE);
+}
+
+const DELIVERY_FEE_SUGGESTION_ERROR_MESSAGE = 'Não foi possível sugerir o valor da tele.';
+
+function isDeliveryFeeSuggestion(value: unknown): value is DeliveryFeeSuggestion {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const row = value as Record<string, unknown>;
+  const statusOk =
+    row.status === 'matched' ||
+    row.status === 'below_minimum' ||
+    row.status === 'above_maximum' ||
+    row.status === 'no_tiers' ||
+    row.status === 'invalid_distance';
+  return (
+    typeof row.address === 'string' &&
+    (row.estimatedDistanceKm === null || typeof row.estimatedDistanceKm === 'number') &&
+    (row.estimatedRoundTripDistanceKm === null || typeof row.estimatedRoundTripDistanceKm === 'number') &&
+    typeof row.hasDeliveryFeeTiers === 'boolean' &&
+    (row.feeAmount === null || typeof row.feeAmount === 'number') &&
+    statusOk &&
+    typeof row.outOfConfiguredRange === 'boolean' &&
+    (row.lowestMinKm === null || typeof row.lowestMinKm === 'number') &&
+    (row.highestMaxKm === null || typeof row.highestMaxKm === 'number') &&
+    row.createOmitsFeeUsesSuggestion === true
+  );
+}
+
+/** Preview tier-table tele fee for an address (does not persist). */
+export async function suggestDeliveryFee(address: string): Promise<DeliveryFeeSuggestion> {
+  let response: Response;
+  try {
+    response = await request('/records/delivery-fee-suggestion', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ address }),
+    });
+  } catch (error) {
+    if (error instanceof ApiError) {
+      throw new ApiError(error.code, DELIVERY_FEE_SUGGESTION_ERROR_MESSAGE, error.fields);
+    }
+    throw new ApiError('INTERNAL_ERROR', DELIVERY_FEE_SUGGESTION_ERROR_MESSAGE);
+  }
+
+  if (!response.ok) {
+    throw await readApiError(response, DELIVERY_FEE_SUGGESTION_ERROR_MESSAGE);
+  }
+
+  try {
+    const payload: unknown = await response.json();
+    if (!isDeliveryFeeSuggestion(payload)) {
+      throw new Error('Invalid response payload');
+    }
+    return payload;
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    throw new ApiError('INTERNAL_ERROR', DELIVERY_FEE_SUGGESTION_ERROR_MESSAGE);
+  }
 }
 
 export async function updateRecordStatus(
