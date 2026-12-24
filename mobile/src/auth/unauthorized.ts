@@ -7,6 +7,7 @@
  * binding screen with a clear pt-BR message.
  */
 
+import { stopLocationSharing } from '../location/shareLocation';
 import { haltReconnect } from '../realtime/socket';
 import { clearDeviceToken } from './deviceToken';
 
@@ -23,6 +24,9 @@ export function setUnauthorizedHandler(next: UnauthorizedHandler | null): void {
 export async function reportUnauthorized(
   message: string = REVOKED_MESSAGE,
 ): Promise<void> {
+  // Tear down GPS without blocking the UI handler (realtime tests / 401 path
+  // expect the revoke callback in the same tick as token clear).
+  void stopLocationSharing();
   await clearDeviceToken();
   // Drop the dead handshake immediately so Socket.IO cannot retry with it.
   haltReconnect();

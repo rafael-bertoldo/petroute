@@ -1,6 +1,14 @@
 import * as Location from 'expo-location';
 
+import { postDriverLocationSafe } from '../api/driverLocation';
 import { emitDriverLocation, type DriverLocationUpdatePayload } from '../realtime/realtimeClient';
+import {
+  loadLocationSession,
+  markLocationSharingActive,
+  markLocationSharingInactive,
+  persistLastEmittedGpsMs,
+} from './locationSession';
+import { BACKGROUND_LOCATION_TASK } from './taskName';
 
 export type LocationShareStatus =
   | 'idle'
@@ -9,7 +17,10 @@ export type LocationShareStatus =
   | 'unavailable'
   | 'error';
 
+export type LocationShareMode = 'background' | 'foreground';
+
 export type LocationWatcher = {
+  mode: LocationShareMode;
   stop: () => void;
 };
 
@@ -19,14 +30,38 @@ const WATCH_OPTIONS: Location.LocationOptions = {
   distanceInterval: 15,
 };
 
+const BACKGROUND_UPDATE_OPTIONS: Location.LocationTaskOptions = {
+  accuracy: Location.Accuracy.Balanced,
+  timeInterval: 5000,
+  distanceInterval: 15,
+  deferredUpdatesInterval: 5000,
+  showsBackgroundLocationIndicator: true,
+  foregroundService: {
+    notificationTitle: 'PetRoute',
+    notificationBody:
+      'Compartilhando a rota enquanto você entrega ou retorna à loja.',
+    notificationColor: '#0F766E',
+  },
+};
+
 /** Drop OS-cached fixes older than this (common right after resume from background). */
 export const MAX_LOCATION_FIX_AGE_MS = 45_000;
 
 let lastEmittedGpsMs = 0;
+let foregroundSubscription: Location.LocationSubscription | null = null;
+let backgroundUpdatesStarted = false;
 
 /** Clears the monotonic emit guard when tracking becomes inactive. */
 export function resetLocationEmitGuard() {
   lastEmittedGpsMs = 0;
+}
+
+/** Hydrates the in-memory guard from SecureStore (cold background wakes). */
+export async function hydrateLocationEmitGuard(): Promise<void> {
+  const session = await loadLocationSession();
+  if (session.lastEmittedGpsMs > lastEmittedGpsMs) {
+    lastEmittedGpsMs = session.lastEmittedGpsMs;
+  }
 }
 
 /**
@@ -42,6 +77,7 @@ export function shouldEmitDriverLocation(
   if (nowMs - timestampMs > MAX_LOCATION_FIX_AGE_MS) return false;
   if (timestampMs <= lastEmittedGpsMs) return false;
   lastEmittedGpsMs = timestampMs;
+  void persistLastEmittedGpsMs(timestampMs);
   return true;
 }
 
@@ -59,7 +95,7 @@ function optionalGpsMetric(
   return value;
 }
 
-/** Builds the socket payload; omits unknown optional metrics instead of sending sentinels. */
+/** Builds the socket/HTTP payload; omits unknown optional metrics instead of sending sentinels. */
 export function buildDriverLocationPayload(
   coords: Location.LocationObjectCoords,
   timestampMs: number,
@@ -74,6 +110,11 @@ export function buildDriverLocationPayload(
   };
 }
 
+async function deliverDriverLocation(payload: DriverLocationUpdatePayload): Promise<void> {
+  if (emitDriverLocation(payload)) return;
+  await postDriverLocationSafe(payload);
+}
+
 export async function requestForegroundLocationPermission(): Promise<Location.PermissionStatus> {
   const current = await Location.getForegroundPermissionsAsync();
   if (current.status === Location.PermissionStatus.GRANTED) return current.status;
@@ -81,12 +122,106 @@ export async function requestForegroundLocationPermission(): Promise<Location.Pe
   return requested.status;
 }
 
-export async function startLocationWatch(
+/**
+ * Requests "always" / background location after foreground is already granted.
+ * Returns the resulting status without throwing when the driver denies it.
+ */
+export async function requestBackgroundLocationPermission(): Promise<Location.PermissionStatus> {
+  const current = await Location.getBackgroundPermissionsAsync();
+  if (current.status === Location.PermissionStatus.GRANTED) return current.status;
+  const requested = await Location.requestBackgroundPermissionsAsync();
+  return requested.status;
+}
+
+export async function isBackgroundLocationGranted(): Promise<boolean> {
+  try {
+    const current = await Location.getBackgroundPermissionsAsync();
+    return current.status === Location.PermissionStatus.GRANTED;
+  } catch {
+    return false;
+  }
+}
+
+function stopForegroundWatch() {
+  foregroundSubscription?.remove();
+  foregroundSubscription = null;
+}
+
+async function stopBackgroundUpdates(): Promise<void> {
+  try {
+    const started = await Location.hasStartedLocationUpdatesAsync(BACKGROUND_LOCATION_TASK);
+    if (started) {
+      await Location.stopLocationUpdatesAsync(BACKGROUND_LOCATION_TASK);
+    }
+  } catch {
+    // Already stopped or native module unavailable in tests / web.
+  }
+  backgroundUpdatesStarted = false;
+}
+
+/**
+ * Stops background + foreground emitters and clears the persisted sharing flag.
+ * Safe to call repeatedly (logout, trip end, effect cleanup).
+ */
+export async function stopLocationSharing(): Promise<void> {
+  stopForegroundWatch();
+  await stopBackgroundUpdates();
+  await markLocationSharingInactive();
+}
+
+async function startBackgroundUpdates(): Promise<boolean> {
+  try {
+    const already = await Location.hasStartedLocationUpdatesAsync(BACKGROUND_LOCATION_TASK);
+    if (!already) {
+      await Location.startLocationUpdatesAsync(BACKGROUND_LOCATION_TASK, BACKGROUND_UPDATE_OPTIONS);
+    }
+    backgroundUpdatesStarted = true;
+    await markLocationSharingActive();
+    return true;
+  } catch {
+    backgroundUpdatesStarted = false;
+    return false;
+  }
+}
+
+async function startForegroundWatch(
   onStatus: (status: LocationShareStatus) => void,
 ): Promise<LocationWatcher | null> {
+  stopForegroundWatch();
+  await markLocationSharingActive();
+  onStatus('sharing');
+
+  const subscription = await Location.watchPositionAsync(WATCH_OPTIONS, (position) => {
+    if (!shouldEmitDriverLocation(position.timestamp)) return;
+    void deliverDriverLocation(buildDriverLocationPayload(position.coords, position.timestamp));
+  });
+  foregroundSubscription = subscription;
+
+  return {
+    mode: 'foreground',
+    stop: () => {
+      stopForegroundWatch();
+      void markLocationSharingInactive();
+    },
+  };
+}
+
+/**
+ * Starts driver location sharing.
+ *
+ * Flow: foreground permission → optional background permission → either
+ * `startLocationUpdatesAsync` (covers FG+BG) or `watchPositionAsync` (FG only).
+ * Denying "Permitir o tempo todo" degrades to foreground-only without failing.
+ */
+export async function startLocationSharing(
+  onStatus: (status: LocationShareStatus) => void,
+  options: { requestBackground?: boolean } = {},
+): Promise<LocationWatcher | null> {
+  const { requestBackground = true } = options;
+
   try {
-    const permission = await requestForegroundLocationPermission();
-    if (permission !== Location.PermissionStatus.GRANTED) {
+    const foreground = await requestForegroundLocationPermission();
+    if (foreground !== Location.PermissionStatus.GRANTED) {
       onStatus('permission-denied');
       return null;
     }
@@ -97,19 +232,44 @@ export async function startLocationWatch(
       return null;
     }
 
-    onStatus('sharing');
-    const subscription = await Location.watchPositionAsync(WATCH_OPTIONS, (position) => {
-      if (!shouldEmitDriverLocation(position.timestamp)) return;
-      emitDriverLocation(buildDriverLocationPayload(position.coords, position.timestamp));
-    });
+    await hydrateLocationEmitGuard();
 
-    return {
-      stop: () => {
-        subscription.remove();
-      },
-    };
+    let backgroundGranted = await isBackgroundLocationGranted();
+    if (!backgroundGranted && requestBackground) {
+      const background = await requestBackgroundLocationPermission();
+      backgroundGranted = background === Location.PermissionStatus.GRANTED;
+    }
+
+    if (backgroundGranted) {
+      // Prefer a single background emitter (works while locked / in Waze too).
+      stopForegroundWatch();
+      const started = await startBackgroundUpdates();
+      if (started) {
+        onStatus('sharing');
+        return {
+          mode: 'background',
+          stop: () => {
+            void stopLocationSharing();
+          },
+        };
+      }
+      // Native start failed: fall through to foreground watch.
+    }
+
+    return startForegroundWatch(onStatus);
   } catch {
     onStatus('error');
     return null;
   }
+}
+
+/** @deprecated Prefer `startLocationSharing` — kept for older call sites/tests. */
+export async function startLocationWatch(
+  onStatus: (status: LocationShareStatus) => void,
+): Promise<LocationWatcher | null> {
+  return startLocationSharing(onStatus, { requestBackground: true });
+}
+
+export function isBackgroundLocationSharingActive(): boolean {
+  return backgroundUpdatesStarted;
 }
