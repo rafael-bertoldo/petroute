@@ -2827,6 +2827,13 @@ button.month-calendar-cell {
   color: var(--text-primary);
 }
 
+.agenda-day-date {
+  margin: -6px 0 0;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--text-secondary);
+}
+
 @media (max-width: 900px) {
   .agenda-layout {
     grid-template-columns: 1fr;

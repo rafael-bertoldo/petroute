@@ -96,7 +96,8 @@ export default function AgendaPage() {
           </div>
 
           <div className="agenda-day-panel" aria-live="polite">
-            <h2 className="agenda-day-title">Entregas de {formatPickupDate(selectedDate)}</h2>
+            <h2 className="agenda-day-title">Pets do dia</h2>
+            <p className="agenda-day-date">{formatPickupDate(selectedDate)}</p>
             {selectedRecords.length > 0 ? (
               <div className="record-grid record-grid--compact agenda-record-grid">
                 {selectedRecords.map((record) => {
