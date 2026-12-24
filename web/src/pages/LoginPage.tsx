@@ -7,12 +7,14 @@ type LocationState = {
   from?: { pathname?: string; search?: string; hash?: string };
 };
 
+const DEFAULT_AUTHENTICATED_PATH = '/agenda';
+
 function safeFromPath(state: unknown): string {
-  if (typeof state !== 'object' || state === null) return '/pets-do-dia';
+  if (typeof state !== 'object' || state === null) return DEFAULT_AUTHENTICATED_PATH;
   const from = (state as LocationState).from;
   const pathname = typeof from?.pathname === 'string' ? from.pathname : '';
   if (!pathname.startsWith('/') || pathname.startsWith('//') || pathname === '/login') {
-    return '/pets-do-dia';
+    return DEFAULT_AUTHENTICATED_PATH;
   }
   return `${pathname}${from?.search ?? ''}${from?.hash ?? ''}`;
 }

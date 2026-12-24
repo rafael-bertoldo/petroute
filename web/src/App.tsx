@@ -28,7 +28,7 @@ function ProtectedApp() {
       <AppStateProvider>
         <AppShell theme={theme} onToggleTheme={toggleTheme}>
           <Routes>
-            <Route path="/" element={<Navigate to="/dashboard" replace />} />
+            <Route path="/" element={<Navigate to="/agenda" replace />} />
             <Route path="/dashboard" element={<DashboardPage />} />
             <Route path="/pets-do-dia" element={<PetsDoDiaPage />} />
             <Route path="/agenda" element={<AgendaPage />} />
@@ -38,7 +38,7 @@ function ProtectedApp() {
             <Route path="/configuracoes" element={<SettingsPage />} />
             <Route path="/recepcao" element={<Navigate to="/pets-do-dia" replace />} />
             <Route path="/futuro" element={<Navigate to="/mapa" replace />} />
-            <Route path="*" element={<Navigate to="/dashboard" replace />} />
+            <Route path="*" element={<Navigate to="/agenda" replace />} />
           </Routes>
         </AppShell>
       </AppStateProvider>
