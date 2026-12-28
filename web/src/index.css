@@ -4342,19 +4342,15 @@ button.month-calendar-cell {
   min-width: 9rem;
 }
 
-.modal-dialog {
+.modal-dialog.registration-modal {
   display: flex;
   flex-direction: column;
-  max-height: min(92vh, 900px);
-  overflow: hidden;
-  background: var(--surface);
-}
-
-.modal-dialog.registration-modal {
   height: min(92vh, 900px);
+  overflow: hidden;
 }
 
-.modal-dialog > .modal-header {
+.registration-modal > .modal-header,
+.registration-modal > .discard-confirmation {
   flex: 0 0 auto;
 }
 
@@ -4372,7 +4368,9 @@ button.month-calendar-cell {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  padding-bottom: 2.5rem;
+  /* Room for the 4px focus ring, which the scroll container would clip. */
+  margin-inline: -6px;
+  padding: 6px 6px 2.5rem;
   -webkit-overflow-scrolling: touch;
 }
 
@@ -4656,14 +4654,14 @@ button.month-calendar-cell {
   }
 }
 
-/* Dark-mode AA contrast on tinted completed cards */
-:root[data-theme='dark'] .record-card--completed .record-card-details-toggle,
-:root.dark .record-card--completed .record-card-details-toggle {
-  color: var(--success-text);
+/* Dark-mode AA contrast on tinted cards */
+:root[data-theme='dark'] .record-card .record-card-details-toggle,
+:root.dark .record-card .record-card-details-toggle {
+  color: var(--service);
 }
 
-:root[data-theme='dark'] .record-card--completed .record-card-details-toggle:hover:not(:disabled),
-:root.dark .record-card--completed .record-card-details-toggle:hover:not(:disabled) {
+:root[data-theme='dark'] .record-card .record-card-details-toggle:hover:not(:disabled),
+:root.dark .record-card .record-card-details-toggle:hover:not(:disabled) {
   color: var(--text-primary);
 }
 
@@ -4708,8 +4706,8 @@ button.month-calendar-cell {
   min-width: 0;
   min-height: 36px;
   padding: 0.35rem 0.75rem;
-  border-color: var(--danger, #b42318);
-  color: var(--danger, #b42318);
+  border-color: var(--error-text);
+  color: var(--error-text);
   background: var(--surface);
   font-size: var(--text-sm);
   font-weight: 700;
@@ -4717,7 +4715,7 @@ button.month-calendar-cell {
 }
 
 .danger-button-secondary:hover:not(:disabled) {
-  background: var(--danger-surface, #fef3f2);
+  background: var(--error-bg);
 }
 
 .drivers-list-item {
@@ -4762,26 +4760,28 @@ button.month-calendar-cell {
   align-self: end;
 }
 
-.map-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1.45fr) minmax(280px, 0.95fr);
-  align-items: stretch;
-  min-height: calc(100vh - 9rem);
-}
+@media (min-width: 901px) {
+  .map-layout {
+    grid-template-columns: minmax(0, 1.45fr) minmax(280px, 0.95fr);
+    align-items: stretch;
+    height: calc(100vh - 11rem);
+    min-height: 28rem;
+  }
 
-.map-canvas-panel {
-  display: flex;
-  flex-direction: column;
-  min-height: calc(100vh - 9rem);
-  align-self: stretch;
-}
+  .map-canvas-panel,
+  .map-status-panel {
+    height: 100%;
+    min-height: 0;
+  }
 
-.map-leaflet,
-.map-leaflet.leaflet-container {
-  flex: 1 1 auto;
-  width: 100%;
-  min-height: calc(100vh - 9rem);
-  height: calc(100vh - 9rem);
+  .map-status-panel {
+    overflow-y: auto;
+  }
+
+  .map-leaflet {
+    height: 100%;
+    min-height: 0;
+  }
 }
 
 .map-status-panel .status-list {
@@ -4867,13 +4867,7 @@ button.month-calendar-cell {
 }
 
 @media (max-width: 900px) {
-  .map-layout {
-    min-height: auto;
-  }
-
-  .map-canvas-panel,
-  .map-leaflet,
-  .map-leaflet.leaflet-container {
+  .map-leaflet {
     min-height: 280px;
     height: 280px;
   }
@@ -4890,5 +4884,21 @@ button.month-calendar-cell {
   .drivers-list-item .danger-button-secondary {
     grid-column: 1;
     justify-self: start;
+  }
+}
+
+@media (max-width: 767px) {
+  .driver-invite-form.record-form {
+    grid-template-columns: 1fr;
+  }
+
+  .driver-invite-form .primary-button {
+    width: 100%;
+  }
+
+  .record-details,
+  .record-estimate-details {
+    grid-template-columns: 9rem minmax(0, 1fr);
+    column-gap: 0.75rem;
   }
 }
