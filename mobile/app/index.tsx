@@ -281,6 +281,9 @@ export default function HomeScreen() {
         )}
         ListHeaderComponent={
           <View style={styles.todayHeader}>
+            <Text style={[styles.todayKicker, { color: theme.colors.textMuted }]}>
+              Próximas paradas
+            </Text>
             <Text style={[styles.todayTitle, { color: theme.colors.text }]}>Pets de hoje</Text>
           </View>
         }
@@ -367,10 +370,18 @@ const styles = StyleSheet.create({
   },
   todayHeader: {
     marginBottom: spacing.md,
+    gap: spacing.xs,
+  },
+  todayKicker: {
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 0.6,
+    textTransform: 'uppercase',
   },
   todayTitle: {
-    fontSize: 18,
+    fontSize: 22,
     fontWeight: '700',
+    letterSpacing: -0.4,
   },
   emptyText: {
     fontSize: 15,

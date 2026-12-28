@@ -72,7 +72,10 @@ export default function LoginPage() {
     return (
       <main className="login-page" aria-busy="true">
         <div className="login-card">
-          <p className="login-brand">PetRoute</p>
+          <p className="login-brand">
+            <span className="login-brand-mark" aria-hidden="true">PR</span>
+            <span className="login-brand-name">PetRoute</span>
+          </p>
           <p className="page-description">Carregando sessão...</p>
         </div>
       </main>
@@ -87,7 +90,10 @@ export default function LoginPage() {
     <main className="login-page">
       <div className="login-card">
         <div className="login-header">
-          <p className="login-brand">PetRoute</p>
+          <p className="login-brand">
+            <span className="login-brand-mark" aria-hidden="true">PR</span>
+            <span className="login-brand-name">PetRoute</span>
+          </p>
           <h1>Entrar</h1>
           <p className="page-description">Acesse o painel da recepção.</p>
         </div>

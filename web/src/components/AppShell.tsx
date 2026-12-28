@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAppStateContext } from '../hooks/AppStateProvider';
 import { useAuth } from '../hooks/AuthProvider';
 import type { Theme } from '../theme';
@@ -56,7 +56,13 @@ export default function AppShell({ theme, onToggleTheme, children }: AppShellPro
       <div className="app-shell">
         <aside className="app-sidebar">
           <div className="brand-row">
-            <span className="brand">PetRoute</span>
+            <Link className="brand" to="/agenda" aria-label="PetRoute — ir para a Agenda">
+              <span className="brand-mark" aria-hidden="true">PR</span>
+              <span className="brand-text">
+                <span className="brand-name">PetRoute</span>
+                <span className="brand-tagline">Recepção</span>
+              </span>
+            </Link>
           </div>
 
           <PrimaryNavigation />

@@ -1,4 +1,5 @@
 import type { Theme } from '../theme';
+import { MoonIcon, SunIcon } from './icons';
 
 type ThemeToggleProps = {
   theme: Theme;
@@ -7,6 +8,7 @@ type ThemeToggleProps = {
 
 export default function ThemeToggle({ theme, onToggle }: ThemeToggleProps) {
   const label = theme === 'dark' ? 'Ativar modo claro' : 'Ativar modo escuro';
+  const Icon = theme === 'dark' ? SunIcon : MoonIcon;
 
   return (
     <button
@@ -17,7 +19,7 @@ export default function ThemeToggle({ theme, onToggle }: ThemeToggleProps) {
       title={label}
       onClick={onToggle}
     >
-      <span aria-hidden="true">{theme === 'dark' ? '☀' : '🌙'}</span>
+      <Icon className="theme-toggle-icon" />
       <span className="theme-toggle-label">{theme === 'dark' ? 'Modo claro' : 'Modo escuro'}</span>
     </button>
   );
