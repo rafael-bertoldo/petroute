@@ -4345,9 +4345,14 @@ button.month-calendar-cell {
 .modal-dialog {
   display: flex;
   flex-direction: column;
+  height: min(92vh, 900px);
   max-height: min(92vh, 900px);
   overflow: hidden;
   background: var(--surface);
+}
+
+.modal-dialog > .modal-header {
+  flex: 0 0 auto;
 }
 
 .modal-dialog > .modal-form.record-form {
@@ -4356,7 +4361,7 @@ button.month-calendar-cell {
   flex: 1 1 auto;
   min-height: 0;
   overflow: hidden;
-  gap: var(--space-4);
+  gap: var(--space-3);
   padding-bottom: 0;
 }
 
@@ -4364,7 +4369,7 @@ button.month-calendar-cell {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  padding-bottom: var(--space-5);
+  padding-bottom: 2.5rem;
   -webkit-overflow-scrolling: touch;
 }
 
@@ -4374,6 +4379,7 @@ button.month-calendar-cell {
   margin: 0;
   background: var(--surface);
   border-top: 1px solid var(--border);
+  box-shadow: none;
 }
 
 .detail-value {
