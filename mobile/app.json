@@ -25,7 +25,7 @@
       "predictiveBackGestureEnabled": false,
       "package": "com.petroute.motorista",
       "googleServicesFile": "./google-services.json",
-      "versionCode": 4,
+      "versionCode": 3,
       "permissions": [
         "ACCESS_COARSE_LOCATION",
         "ACCESS_FINE_LOCATION",

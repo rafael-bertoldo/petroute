@@ -60,7 +60,9 @@ export class LoginRateLimitService {
     const state = this.signupIpAttempts.get(key);
     if (!state) return false;
     const now = this.now();
-    if (this.pruneIfExpired(key, state, now, this.signupIpAttempts)) return false;
+    if (this.pruneIfExpired(key, state, now, this.signupIpAttempts, this.signupIpWindowMs)) {
+      return false;
+    }
     return state.blockedUntil > now;
   }
 

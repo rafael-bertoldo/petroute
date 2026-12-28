@@ -194,6 +194,24 @@ describe('Auth signup (self-service store)', () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
+  it('keeps signup IP attempt counts across more than 15 minutes within the hourly window', () => {
+    const rateLimit = new LoginRateLimitService();
+    let now = 1_700_000_000_000;
+    rateLimit.now = () => now;
+    const ip = '203.0.113.50';
+
+    for (let i = 0; i < 4; i++) {
+      rateLimit.recordSignupAttempt(ip);
+    }
+
+    // Past the login failure window (15 min) but still inside the signup IP hour.
+    now += 16 * 60 * 1000;
+    expect(rateLimit.isSignupIpBlocked(ip)).toBe(false);
+
+    rateLimit.recordSignupAttempt(ip);
+    expect(rateLimit.isSignupIpBlocked(ip)).toBe(true);
+  });
+
   it('rate-limits after 5 signup attempts per IP in one hour (including successes)', async () => {
     let n = 0;
     const prisma = {
