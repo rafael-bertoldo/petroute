@@ -7,6 +7,8 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
+  ImageBackground,
   ScrollView,
   StyleSheet,
   Text,
@@ -27,6 +29,9 @@ import { minTouchTarget, radii, spacing } from '../theme/tokens';
 import { ActionButton } from './ActionButton';
 import { InviteQrScanner } from './InviteQrScanner';
 import { BIND_OFFLINE_BANNER_MESSAGE, OfflineBanner } from './OfflineBanner';
+
+const bindBackground = require('../../assets/bg-portrait.jpg');
+const brandMark = require('../../assets/logo-mark.png');
 
 const claimsInFlight = new Set<string>();
 
@@ -136,89 +141,113 @@ export function BindDeviceScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoSubmitId, inviteDraft]);
 
+  const scrim =
+    theme.mode === 'dark' ? 'rgba(15, 23, 42, 0.72)' : 'rgba(247, 248, 252, 0.78)';
+
   return (
-    <ScrollView
-      testID="bind-screen"
-      style={{ backgroundColor: theme.colors.background }}
-      contentContainerStyle={[
-        styles.content,
-        {
-          paddingTop: insets.top + spacing.lg,
-          paddingBottom: insets.bottom + spacing.lg,
-        },
-      ]}
-      keyboardShouldPersistTaps="handled"
+    <ImageBackground
+      source={bindBackground}
+      style={styles.background}
+      imageStyle={styles.backgroundImage}
     >
-      <Text
-        accessibilityRole="header"
-        style={[styles.title, { color: theme.colors.text }]}
-      >
-        Vincular aparelho
-      </Text>
-      <Text style={[styles.description, { color: theme.colors.textMuted }]}>
-        {BIND_HELPER_COPY}
-      </Text>
-
-      {notice ? (
-        <Text
-          testID="bind-notice"
-          accessibilityLiveRegion="polite"
-          style={[styles.notice, { color: theme.colors.danger, backgroundColor: theme.colors.dangerSurface }]}
-        >
-          {notice}
-        </Text>
-      ) : null}
-
-      <OfflineBanner visible={!online} message={BIND_OFFLINE_BANNER_MESSAGE} />
-
-      <InviteQrScanner paused={submitting} onScan={handleQrScan} />
-
-      <Text style={[styles.orPaste, { color: theme.colors.textMuted }]}>
-        ou cole o código
-      </Text>
-
-      <TextInput
-        testID="invite-input"
-        accessibilityLabel="Código ou link do convite"
-        autoCapitalize="none"
-        autoCorrect={false}
-        editable={!submitting}
-        placeholder="Código ou link do convite"
-        placeholderTextColor={theme.colors.textMuted}
-        value={value}
-        onChangeText={(next) => {
-          lastScanPayload.current = null;
-          setValue(next);
-        }}
-        style={[
-          styles.input,
+      <View style={[styles.scrim, { backgroundColor: scrim }]} />
+      <ScrollView
+        testID="bind-screen"
+        style={styles.scroll}
+        contentContainerStyle={[
+          styles.content,
           {
-            color: theme.colors.text,
-            backgroundColor: theme.colors.surface,
-            borderColor: theme.colors.border,
+            paddingTop: insets.top + spacing.lg,
+            paddingBottom: insets.bottom + spacing.lg,
           },
         ]}
-      />
+        keyboardShouldPersistTaps="handled"
+      >
+        <View style={styles.brandRow} accessibilityRole="header">
+          <View
+            style={[
+              styles.brandMarkSurface,
+              theme.mode === 'dark' ? styles.brandMarkSurfaceDark : null,
+            ]}
+          >
+            <Image source={brandMark} style={styles.brandMark} accessibilityIgnoresInvertColors />
+          </View>
+          <Text style={styles.brandName}>PetRoute</Text>
+        </View>
 
-      {error ? (
-        <Text
-          testID="bind-error"
-          accessibilityLiveRegion="polite"
-          style={[styles.error, { color: theme.colors.danger }]}
-        >
-          {error}
-        </Text>
-      ) : null}
+        <View style={[styles.panel, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+          <Text
+            accessibilityRole="header"
+            style={[styles.title, { color: theme.colors.text }]}
+          >
+            Vincular aparelho
+          </Text>
+          <Text style={[styles.description, { color: theme.colors.textMuted }]}>
+            {BIND_HELPER_COPY}
+          </Text>
 
-      <ActionButton
-        testID="bind-submit"
-        label={submitting ? 'Vinculando...' : 'Vincular'}
-        busy={submitting}
-        onPress={() => {
-          void submit(value);
-        }}
-      />
-    </ScrollView>
+          {notice ? (
+            <Text
+              testID="bind-notice"
+              accessibilityLiveRegion="polite"
+              style={[styles.notice, { color: theme.colors.danger, backgroundColor: theme.colors.dangerSurface }]}
+            >
+              {notice}
+            </Text>
+          ) : null}
+
+          <OfflineBanner visible={!online} message={BIND_OFFLINE_BANNER_MESSAGE} />
+
+          <InviteQrScanner paused={submitting} onScan={handleQrScan} />
+
+          <Text style={[styles.orPaste, { color: theme.colors.textMuted }]}>
+            ou cole o código
+          </Text>
+
+          <TextInput
+            testID="invite-input"
+            accessibilityLabel="Código ou link do convite"
+            autoCapitalize="none"
+            autoCorrect={false}
+            editable={!submitting}
+            placeholder="Código ou link do convite"
+            placeholderTextColor={theme.colors.textMuted}
+            value={value}
+            onChangeText={(next) => {
+              lastScanPayload.current = null;
+              setValue(next);
+            }}
+            style={[
+              styles.input,
+              {
+                color: theme.colors.text,
+                backgroundColor: theme.colors.background,
+                borderColor: theme.colors.border,
+              },
+            ]}
+          />
+
+          {error ? (
+            <Text
+              testID="bind-error"
+              accessibilityLiveRegion="polite"
+              style={[styles.error, { color: theme.colors.danger }]}
+            >
+              {error}
+            </Text>
+          ) : null}
+
+          <ActionButton
+            testID="bind-submit"
+            label={submitting ? 'Vinculando...' : 'Vincular'}
+            busy={submitting}
+            onPress={() => {
+              void submit(value);
+            }}
+          />
+        </View>
+      </ScrollView>
+    </ImageBackground>
   );
 }
 
@@ -235,9 +264,57 @@ const styles = StyleSheet.create({
     lineHeight: 24,
     textAlign: 'center',
   },
+  background: {
+    flex: 1,
+  },
+  backgroundImage: {
+    resizeMode: 'cover',
+  },
+  scrim: {
+    ...StyleSheet.absoluteFill,
+  },
+  scroll: {
+    flex: 1,
+    backgroundColor: 'transparent',
+  },
   content: {
     flexGrow: 1,
     paddingHorizontal: spacing.lg,
+    gap: spacing.md,
+    justifyContent: 'flex-end',
+  },
+  brandRow: {
+    alignItems: 'center',
+    gap: spacing.sm,
+    marginBottom: spacing.sm,
+  },
+  brandMarkSurface: {
+    width: 88,
+    height: 88,
+    borderRadius: 16,
+    overflow: 'hidden',
+    backgroundColor: 'transparent',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  brandMarkSurfaceDark: {
+    backgroundColor: '#F7F8FC',
+    padding: 8,
+  },
+  brandMark: {
+    width: 72,
+    height: 72,
+  },
+  brandName: {
+    fontSize: 28,
+    fontWeight: '800',
+    color: '#ffffff',
+    letterSpacing: -0.4,
+  },
+  panel: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: radii.lg,
+    padding: spacing.lg,
     gap: spacing.md,
   },
   title: {

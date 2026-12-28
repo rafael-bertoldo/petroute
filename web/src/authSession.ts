@@ -106,6 +106,88 @@ export async function login(email: string, password: string): Promise<LoginRespo
   return payload;
 }
 
+export type SignupInput = {
+  shopName: string;
+  shopAddress?: string | null;
+  email: string;
+  password: string;
+};
+
+export type SignupResponse = LoginResponse & {
+  shop: { id: string; name: string; address: string | null };
+};
+
+function isSignupResponse(value: unknown): value is SignupResponse {
+  if (!isLoginResponse(value)) return false;
+  const shop = (value as Record<string, unknown>).shop as Record<string, unknown> | undefined;
+  return (
+    typeof shop === 'object' &&
+    shop !== null &&
+    !Array.isArray(shop) &&
+    typeof shop.id === 'string' &&
+    typeof shop.name === 'string' &&
+    (shop.address === null || typeof shop.address === 'string')
+  );
+}
+
+export async function fetchSignupAvailability(): Promise<boolean> {
+  try {
+    const response = await fetch(`${API_URL}/auth/signup-availability`, {
+      method: 'GET',
+      credentials: 'include',
+    });
+    if (!response.ok) return false;
+    const payload: unknown = await response.json();
+    return (
+      typeof payload === 'object' &&
+      payload !== null &&
+      !Array.isArray(payload) &&
+      (payload as { available?: unknown }).available === true
+    );
+  } catch {
+    return false;
+  }
+}
+
+export async function signup(input: SignupInput): Promise<SignupResponse> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}/auth/signup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({
+        shopName: input.shopName,
+        shopAddress: input.shopAddress ?? null,
+        email: input.email,
+        password: input.password,
+      }),
+    });
+  } catch {
+    throw new AuthApiError('NETWORK_ERROR', 'Não foi possível conectar ao servidor.', 0);
+  }
+
+  if (!response.ok) {
+    const fallback =
+      response.status === 429
+        ? 'Muitas tentativas. Tente novamente em alguns minutos.'
+        : response.status === 403
+          ? 'O cadastro de novas lojas ainda não está disponível.'
+          : response.status === 409
+            ? 'Este e-mail já está em uso.'
+            : 'Não foi possível criar a loja.';
+    throw await readAuthError(response, fallback);
+  }
+
+  const payload: unknown = await response.json();
+  if (!isSignupResponse(payload)) {
+    throw new AuthApiError('INTERNAL_ERROR', 'Resposta de cadastro inválida.', response.status);
+  }
+
+  setAccessToken(payload.accessToken);
+  return payload;
+}
+
 export async function refreshSession(): Promise<LoginResponse | null> {
   let response: Response;
   try {

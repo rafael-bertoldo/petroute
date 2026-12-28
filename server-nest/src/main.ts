@@ -45,6 +45,8 @@ export function configureFrontend(app: NestExpressApplication, startDir: string 
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { logger: ['error', 'warn', 'log'] });
+  // Railway (and similar) terminate TLS one hop in front of the app; trust first proxy for req.ip.
+  app.set('trust proxy', 1);
   app.enableCors({ origin: corsOriginCallback, credentials: true });
   app.useGlobalFilters(new ApiExceptionFilter());
   configureFrontend(app);

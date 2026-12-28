@@ -121,6 +121,20 @@ Data is persisted in PostgreSQL configured through `DATABASE_URL`, using Prisma 
   - `GET /api/auth/me` header `Authorization: Bearer <accessToken>`
     - `200`: `{ "user": { "id": string, "email": string, "role": "admin"|"reception", "shopId": string } }`
     - `401`: `{ "error": { "code": "UNAUTHORIZED", "message": "Não autenticado." } }`
+  - `GET /api/auth/signup-availability` (public)
+    - `200`: `{ "available": boolean }` — `true` only when `AUTH_ENFORCE=true`. Used by the public signup UI; does not create resources.
+  - `POST /api/auth/signup` body `{ "shopName": string, "shopAddress"?: string | null, "email": string, "password": string }`
+    - Creates a new `Shop`, its required `app_state` row, and an `admin` `User` in one transaction, then issues the same session as login (access JWT + refresh cookie).
+    - `shopName`: trimmed, required, max 120 characters. `shopAddress`: optional; trimmed; blank/omitted/null → `null`; max 300 characters.
+    - `email`: normalized (`trim` + lower-case), globally unique, same rules as login.
+    - `password`: 8–200 characters, must include at least one letter and one digit. Hashed with bcrypt (cost 12); plaintext is never stored or logged.
+    - `201`: `{ "accessToken": string, "user": { "id": string, "email": string, "role": "admin", "shopId": string }, "shop": { "id": string, "name": string, "address": string | null } }` and sets refresh cookie.
+    - `403` when `AUTH_ENFORCE` is not `true`: `{ "error": { "code": "SIGNUP_UNAVAILABLE", "message": "O cadastro de novas lojas ainda não está disponível." } }`. No shop or user is created.
+    - `409` when the email already exists (or unique race): `{ "error": { "code": "EMAIL_TAKEN", "message": "Este e-mail já está em uso." } }`.
+    - `429` (rate limited): same `RATE_LIMITED` shape as login. Signup applies **two** limits (signup namespace separate from login): `5` attempts per client `IP` in `1 h` (every attempt, success or failure) **and** `5` failures per `IP+email` in `15 min`. Nest sets Express `trust proxy` to `1` hop so `req.ip` is the client behind Railway’s reverse proxy.
+    - `400`: bad body uses existing `BAD_REQUEST` shape.
+    - Isolation: the new shop has its own `shopId`. With `AUTH_ENFORCE=true` (required for signup), business routes and Socket rooms use the actor shop only; they never fall back to the seed/default shop (`resolveShopId` fails closed if `shopId` is missing while the flag is on → `401` `{ "error": { "code": "SHOP_SCOPE_REQUIRED", "message": "Contexto da loja ausente. Autentique-se para continuar." } }`). Cross-shop record/invite/device ids remain `404` for that resource. Signup must not run with the flag off: unauthenticated default-shop fallback and shared `role:*` realtime rooms are not multi-tenant safe.
+    - Address geocode: when `shopAddress` is provided, signup geocodes it best-effort after the create transaction (same Nominatim path as `PATCH /api/shop/settings/address`) and persists `latitude`/`longitude`/`geocodedAt` when available. Geocode failure does not fail signup.
 - Access token: JWT HS256, short-lived (default `900s` / 15 min). Claims: `sub`, `shopId`, `role`, `email`, `iat`, `exp`. Secret: `JWT_ACCESS_SECRET` (required when auth endpoints are used / when `AUTH_ENFORCE=true`).
 - Refresh token: opaque random token, **only SHA-256 hash** persisted in Postgres (`refresh_sessions`) as source of truth. Rotation on refresh (previous session marked rotated/revoked and linked via `replacedByTokenId`); reuse of rotated/revoked/expired token fails with `401 UNAUTHORIZED`. Revoked on logout. TTL configurable via `JWT_REFRESH_TTL_DAYS` (default `7`).
 - Refresh cookie: `petroute_refresh`, `HttpOnly`, `SameSite=Lax`, `Path=/api/auth`, `Secure` only when `NODE_ENV=production`, not accessible to JS. CORS keeps allowlist and enables `credentials: true`.
@@ -305,10 +319,10 @@ Global button: text `Retornando a loja`, `aria-pressed={returningToStore}`, and 
 `buildWazeUrl(address) = 'https://waze.com/ul?q=' + encodeURIComponent(address.trim())`. Botão `Abrir no Waze`, `target="_blank"`, `rel="noopener noreferrer"`.
 
 ## PWA
-- `web/public/manifest.webmanifest`: `name`/`short_name` `PetRoute`, `start_url` `/motorista`, `scope` `/`, `display` `standalone`, cores `#1b4965`/`#f5f7fa`, ícones PNG 192 e 512 em `/icons/`.
+- `web/public/manifest.webmanifest`: `name`/`short_name` `PetRoute`, `start_url` `/agenda`, `scope` `/`, `display` `standalone`, cores `#5B21B6`/`#F7F8FC`, ícones PNG 192 e 512 em `/icons/` (marca pin+pata roxa).
 - `web/public/sw.js`: cache apenas do shell estático; **nunca interceptar/cachear `/api`**; navegações com network-first e fallback de cache; `skipWaiting` + `clients.claim`; limpar caches antigos no activate.
 - Registrar service worker em `web/src/main.tsx`.
-- `web/index.html` referencia o manifest e `theme-color`.
+- `web/index.html` referencia o manifest e `theme-color` (`#5B21B6` no claro; `#0F172A` no escuro).
 - Ícones devem existir como arquivos PNG reais de 192×192 e 512×512.
 
 ## Mobile (app motorista)

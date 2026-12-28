@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { ShopService } from '../shop/shop.service';
+import { resolveShopIdOrDefault } from '../shop/resolve-shop-id';
 import type { DriverLocationSnapshot, DriverLocationState, DriverLocationUpdateInput } from './driver-location.types';
 import { validateDriverLocationUpdate } from './driver-location.validation';
 
@@ -21,8 +22,7 @@ export class DriverLocationService {
   ) {}
 
   async resolveShopId(shopId?: string): Promise<string> {
-    if (typeof shopId === 'string' && shopId.length > 0) return shopId;
-    return this.shop.getDefaultShopId();
+    return resolveShopIdOrDefault(this.shop, shopId);
   }
 
   async isTrackingActive(shopId?: string): Promise<boolean> {

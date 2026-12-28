@@ -9,6 +9,7 @@ import {
   View,
 } from 'react-native';
 
+import { BrandBackdrop } from '../src/components/BrandBackdrop';
 import { LocationShareBanner } from '../src/components/LocationShareBanner';
 import { NavButton } from '../src/components/NavButton';
 import { OfflineBanner } from '../src/components/OfflineBanner';
@@ -46,10 +47,12 @@ function StateScreen({
   children: ReactNode;
 }) {
   return (
-    <View style={[styles.screen, { backgroundColor: theme.colors.background }]}>
-      <OfflineBanner visible={offline} />
-      <View style={styles.stateContent}>{children}</View>
-    </View>
+    <BrandBackdrop>
+      <View style={[styles.screen, { backgroundColor: 'transparent' }]}>
+        <OfflineBanner visible={offline} />
+        <View style={styles.stateContent}>{children}</View>
+      </View>
+    </BrandBackdrop>
   );
 }
 
@@ -179,7 +182,8 @@ export default function HomeScreen() {
       : 'Nenhum cadastro concluído para hoje.';
 
   return (
-    <View style={[styles.screen, { backgroundColor: theme.colors.background }]}>
+    <BrandBackdrop>
+    <View style={[styles.screen, { backgroundColor: 'transparent' }]}>
       <OfflineBanner visible={!online} />
       <LocationShareBanner status={locationShareStatus} theme={theme} />
       <ReturningToggle
@@ -300,6 +304,7 @@ export default function HomeScreen() {
         style={styles.list}
       />
     </View>
+    </BrandBackdrop>
   );
 }
 
