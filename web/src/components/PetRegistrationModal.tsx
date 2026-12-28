@@ -121,7 +121,7 @@ export default function PetRegistrationModal({
   return (
     <div className="modal-backdrop" onMouseDown={handleBackdropMouseDown}>
       <div
-        className="modal-dialog"
+        className="modal-dialog registration-modal"
         ref={dialogRef}
         role="dialog"
         aria-modal="true"

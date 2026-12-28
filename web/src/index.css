@@ -4345,10 +4345,13 @@ button.month-calendar-cell {
 .modal-dialog {
   display: flex;
   flex-direction: column;
-  height: min(92vh, 900px);
   max-height: min(92vh, 900px);
   overflow: hidden;
   background: var(--surface);
+}
+
+.modal-dialog.registration-modal {
+  height: min(92vh, 900px);
 }
 
 .modal-dialog > .modal-header {
