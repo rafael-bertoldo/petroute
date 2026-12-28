@@ -19,12 +19,12 @@ const FEATURES = [
   },
   {
     title: 'Taxa de entrega por distância',
-    description: 'Configure faixas de tele por quilometragem e grave o valor em cada cadastro.',
+    description: 'Configure faixas de taxa de entrega por quilometragem e grave o valor em cada cadastro.',
     icon: 'route',
   },
   {
     title: 'Dashboard',
-    description: 'Veja o resumo da semana com volumes de serviço e totais de tele registrados.',
+    description: 'Veja o resumo da semana com volumes de serviço e totais de tele-entrega registrados.',
     icon: 'chart',
   },
 ] as const;
@@ -100,25 +100,27 @@ export default function LandingPage() {
   return (
     <div className="landing-page">
       <header className="landing-topbar">
-        <Link className="landing-brand" to="/" aria-label="PetRoute — início">
-          <img
-            className="landing-brand-mark"
-            src="/brand/logo-mark-128.png"
-            width={44}
-            height={44}
-            alt=""
-            decoding="async"
-          />
-          <span className="landing-brand-name">PetRoute</span>
-        </Link>
-        <nav className="landing-topbar-actions" aria-label="Acesso">
-          <Link className="secondary-button landing-link-button" to="/login">
-            Entrar
+        <div className="landing-topbar-inner">
+          <Link className="landing-brand" to="/" aria-label="PetRoute — início">
+            <img
+              className="landing-brand-mark"
+              src="/brand/logo-mark-128.png"
+              width={44}
+              height={44}
+              alt=""
+              decoding="async"
+            />
+            <span className="landing-brand-name">PetRoute</span>
           </Link>
-          <Link className="primary-button landing-link-button landing-link-button--signup" to="/cadastro">
-            Cadastrar minha loja
-          </Link>
-        </nav>
+          <nav className="landing-topbar-actions" aria-label="Acesso">
+            <Link className="secondary-button landing-link-button" to="/login">
+              Entrar
+            </Link>
+            <Link className="primary-button landing-link-button landing-link-button--signup" to="/cadastro">
+              Cadastrar minha loja
+            </Link>
+          </nav>
+        </div>
       </header>
 
       <main>
@@ -129,7 +131,7 @@ export default function LandingPage() {
               <h1 id="landing-hero-title">Coletas e devoluções sob controle, do balcão à rua</h1>
               <p className="landing-hero-lead">
                 PetRoute conecta a recepção e o motorista: agenda do dia, status em tempo real, mapa da rota e
-                tele por distância — tudo no mesmo fluxo.
+                taxa de entrega por distância — tudo no mesmo fluxo.
               </p>
               <div className="landing-hero-actions">
                 <Link className="primary-button landing-cta" to="/cadastro">
@@ -140,19 +142,16 @@ export default function LandingPage() {
                 </Link>
               </div>
             </div>
-          </div>
-        </section>
-
-        <section className="landing-brand-panel" aria-label="Marca PetRoute">
-          <div className="landing-brand-panel-inner">
-            <img
-              className="landing-full-logo"
-              src="/brand/logo-full-on-light-280.png"
-              width={280}
-              height={266}
-              alt="PetRoute — rotas inteligentes para pets"
-              decoding="async"
-            />
+            <div className="landing-hero-logo-card">
+              <img
+                className="landing-full-logo"
+                src="/brand/logo-full-on-light-280.png"
+                width={280}
+                height={266}
+                alt="PetRoute — rotas inteligentes para pets"
+                decoding="async"
+              />
+            </div>
           </div>
         </section>
 
@@ -193,18 +192,20 @@ export default function LandingPage() {
       </main>
 
       <footer className="landing-footer">
-        <p>
-          <img
-            className="landing-footer-mark"
-            src="/brand/logo-mark-128.png"
-            width={32}
-            height={32}
-            alt=""
-            decoding="async"
-          />
-          <span>PetRoute</span>
-        </p>
-        <p className="landing-footer-note">Rotas inteligentes para pets</p>
+        <div className="landing-footer-inner">
+          <p>
+            <img
+              className="landing-footer-mark"
+              src="/brand/logo-mark-128.png"
+              width={32}
+              height={32}
+              alt=""
+              decoding="async"
+            />
+            <span>PetRoute</span>
+          </p>
+          <p className="landing-footer-note">Rotas inteligentes para pets</p>
+        </div>
       </footer>
     </div>
   );

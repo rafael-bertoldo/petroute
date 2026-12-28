@@ -48,6 +48,9 @@ describe('LandingPage', () => {
     expect(screen.getByRole('heading', { name: 'Mapa ao vivo' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Taxa de entrega por distância' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Dashboard' })).toBeTruthy();
+    expect(screen.getByText(/taxa de entrega por distância — tudo no mesmo fluxo/i)).toBeTruthy();
+    expect(screen.getByText(/totais de tele-entrega registrados/i)).toBeTruthy();
+    expect(screen.queryByText(/\btele por\b/i)).toBeNull();
     expect(screen.queryByText(/Recursos já disponíveis no produto/i)).toBeNull();
     expect(screen.getByRole('heading', { name: /Pronto para organizar as rotas/i })).toBeTruthy();
   });

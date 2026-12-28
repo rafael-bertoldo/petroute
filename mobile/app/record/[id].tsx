@@ -11,6 +11,7 @@ import {
 import { STATUS_ERROR_MESSAGE } from '../../src/api/records';
 import type { PetRecord, RecordStatusPatch } from '../../src/api/types';
 import { ActionButton } from '../../src/components/ActionButton';
+import { BrandBackdrop } from '../../src/components/BrandBackdrop';
 import { NavButton } from '../../src/components/NavButton';
 import { OfflineBanner } from '../../src/components/OfflineBanner';
 import { useAppTheme } from '../../src/hooks/useAppTheme';
@@ -103,11 +104,13 @@ export default function RecordDetailScreen() {
   }
 
   return (
-    <View style={[styles.screen, { backgroundColor: 'transparent' }]}>
-      <Stack.Screen options={{ title }} />
-      <OfflineBanner visible={!online} />
-      {content}
-    </View>
+    <BrandBackdrop>
+      <View style={[styles.screen, { backgroundColor: 'transparent' }]}>
+        <Stack.Screen options={{ title }} />
+        <OfflineBanner visible={!online} />
+        {content}
+      </View>
+    </BrandBackdrop>
   );
 }
 

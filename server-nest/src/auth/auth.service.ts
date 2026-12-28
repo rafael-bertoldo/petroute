@@ -163,9 +163,10 @@ export class AuthService {
     }
 
     const ip = (req.ip || req.socket?.remoteAddress || 'unknown').toString();
-    if (this.rateLimit.isBlocked(ip, input.email, 'signup')) {
+    if (this.rateLimit.isSignupIpBlocked(ip) || this.rateLimit.isBlocked(ip, input.email, 'signup')) {
       return { error: 'RATE_LIMITED' };
     }
+    this.rateLimit.recordSignupAttempt(ip);
 
     const existing = await this.prisma.user.findUnique({
       where: { email: input.email },

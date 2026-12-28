@@ -12,7 +12,8 @@ type BrandBackdropProps = {
 };
 
 /**
- * Subtle branded backdrop for driver main screens.
+ * Opaque branded backdrop for a single driver screen.
+ * Solid theme base under the image so stack transitions do not show the previous screen.
  * Overlay strength follows light/dark so content stays readable; cards stay opaque.
  */
 export function BrandBackdrop({ children, disabled = false }: BrandBackdropProps) {
@@ -25,9 +26,11 @@ export function BrandBackdrop({ children, disabled = false }: BrandBackdropProps
   }
 
   return (
-    <ImageBackground source={portraitBg} style={styles.fill} imageStyle={styles.image}>
-      <View style={[styles.fill, { backgroundColor: overlay }]}>{children}</View>
-    </ImageBackground>
+    <View style={[styles.fill, { backgroundColor: theme.colors.background }]}>
+      <ImageBackground source={portraitBg} style={styles.fill} imageStyle={styles.image}>
+        <View style={[styles.fill, { backgroundColor: overlay }]}>{children}</View>
+      </ImageBackground>
+    </View>
   );
 }
 

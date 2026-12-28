@@ -78,13 +78,15 @@ export default function LoginPage() {
     return (
       <main className="auth-screen" aria-busy="true">
         <div className="auth-card">
-          <img
-            className="auth-full-logo"
-            src="/brand/logo-full-on-light-280.png"
-            width={200}
-            height={190}
-            alt="PetRoute"
-          />
+          <div className="auth-logo-panel">
+            <img
+              className="auth-full-logo"
+              src="/brand/logo-full-on-light-280.png"
+              width={160}
+              height={152}
+              alt="PetRoute"
+            />
+          </div>
           <p className="page-description">Carregando sessão...</p>
         </div>
       </main>
@@ -99,14 +101,16 @@ export default function LoginPage() {
     <main className="auth-screen">
       <div className="auth-card">
         <div className="login-header">
-          <img
-            className="auth-full-logo"
-            src="/brand/logo-full-on-light-280.png"
-            width={220}
-            height={209}
-            alt="PetRoute — rotas inteligentes para pets"
-            decoding="async"
-          />
+          <div className="auth-logo-panel">
+            <img
+              className="auth-full-logo"
+              src="/brand/logo-full-on-light-280.png"
+              width={180}
+              height={171}
+              alt="PetRoute — rotas inteligentes para pets"
+              decoding="async"
+            />
+          </div>
           <h1>Entrar</h1>
           <p className="page-description">Painel da recepção</p>
         </div>

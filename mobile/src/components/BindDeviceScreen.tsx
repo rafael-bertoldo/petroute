@@ -164,7 +164,12 @@ export function BindDeviceScreen() {
         keyboardShouldPersistTaps="handled"
       >
         <View style={styles.brandRow} accessibilityRole="header">
-          <View style={styles.brandMarkSurface}>
+          <View
+            style={[
+              styles.brandMarkSurface,
+              theme.mode === 'dark' ? styles.brandMarkSurfaceDark : null,
+            ]}
+          >
             <Image source={brandMark} style={styles.brandMark} accessibilityIgnoresInvertColors />
           </View>
           <Text style={styles.brandName}>PetRoute</Text>
@@ -292,9 +297,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  brandMarkSurfaceDark: {
+    backgroundColor: '#F7F8FC',
+    padding: 8,
+  },
   brandMark: {
-    width: 88,
-    height: 88,
+    width: 72,
+    height: 72,
   },
   brandName: {
     fontSize: 28,

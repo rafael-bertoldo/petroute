@@ -194,6 +194,62 @@ describe('Auth signup (self-service store)', () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
+  it('rate-limits after 5 signup attempts per IP in one hour (including successes)', async () => {
+    let n = 0;
+    const prisma = {
+      user: { findUnique: jest.fn().mockResolvedValue(null) },
+      shop: { update: jest.fn().mockResolvedValue({}) },
+      $transaction: jest.fn(async (fn: any) => {
+        const id = `shop-${++n}`;
+        const tx = {
+          shop: {
+            create: jest.fn().mockResolvedValue({ id, name: `Loja ${n}`, address: null }),
+          },
+          appState: { create: jest.fn().mockResolvedValue({ id: `state-${id}` }) },
+          user: {
+            create: jest.fn().mockResolvedValue({
+              id: `user-${id}`,
+              email: `user${n}@loja.test`,
+              role: 'admin',
+              shopId: id,
+            }),
+          },
+          refreshSession: { create: jest.fn().mockResolvedValue({ id: `rs-${id}` }) },
+        };
+        return fn(tx);
+      }),
+    };
+    const { service } = makeService({ prisma });
+    const req = mockReq({ ip: '8.8.8.8' });
+
+    for (let i = 1; i <= 5; i++) {
+      const result = await service.signup(
+        {
+          shopName: `Loja ${i}`,
+          shopAddress: null,
+          email: `user${i}@loja.test`,
+          password: 'Senha1234',
+        },
+        req,
+        mockRes(),
+      );
+      expect('error' in result).toBe(false);
+    }
+
+    const blocked = await service.signup(
+      {
+        shopName: 'Loja 6',
+        shopAddress: null,
+        email: 'user6@loja.test',
+        password: 'Senha1234',
+      },
+      req,
+      mockRes(),
+    );
+    expect(blocked).toEqual({ error: 'RATE_LIMITED' });
+    expect(prisma.$transaction).toHaveBeenCalledTimes(5);
+  });
+
   it('rate-limits repeated signup failures for the same IP+email', async () => {
     const prisma = {
       user: { findUnique: jest.fn().mockResolvedValue({ id: 'existing' }) },

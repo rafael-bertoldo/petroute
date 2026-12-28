@@ -19,6 +19,7 @@ describe('resolveShopIdOrDefault', () => {
     const shop = { getDefaultShopId: jest.fn() };
     await expect(resolveShopIdOrDefault(shop as never, undefined)).rejects.toMatchObject({
       code: 'SHOP_SCOPE_REQUIRED',
+      message: 'shopId ausente com AUTH_ENFORCE ativo.',
     });
     expect(shop.getDefaultShopId).not.toHaveBeenCalled();
   });

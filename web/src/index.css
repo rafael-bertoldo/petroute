@@ -3207,11 +3207,46 @@ button.month-calendar-cell {
   background: transparent;
 }
 
+.auth-logo-panel {
+  display: flex;
+  justify-content: center;
+  margin: 0 auto var(--space-4);
+  width: fit-content;
+  max-width: 100%;
+  padding: 0;
+  background: transparent;
+  border-radius: var(--radius-lg);
+}
+
+:root[data-theme='dark'] .auth-logo-panel,
+:root.dark .auth-logo-panel {
+  padding: var(--space-3) var(--space-4);
+  background: #f7f8fc;
+  border: 1px solid color-mix(in srgb, #f7f8fc 70%, var(--border));
+  border-radius: 1rem;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12);
+}
+
 .auth-full-logo {
   display: block;
-  width: min(100%, 13.75rem);
+  width: min(100%, 11.25rem);
   height: auto;
-  margin: 0 auto var(--space-5);
+  margin: 0;
+}
+
+@media (max-width: 480px) {
+  .auth-full-logo {
+    width: min(100%, 8.5rem);
+  }
+
+  .auth-logo-panel {
+    margin-bottom: var(--space-3);
+  }
+
+  :root[data-theme='dark'] .auth-logo-panel,
+  :root.dark .auth-logo-panel {
+    padding: var(--space-2) var(--space-3);
+  }
 }
 
 .login-brand-name {
@@ -3813,6 +3848,18 @@ body {
   object-fit: contain;
   flex: 0 0 auto;
   background: transparent;
+  border-radius: 0.5rem;
+}
+
+:root[data-theme='dark'] .brand-logo,
+:root.dark .brand-logo,
+:root[data-theme='dark'] .landing-brand-mark,
+:root.dark .landing-brand-mark,
+:root[data-theme='dark'] .landing-footer-mark,
+:root.dark .landing-footer-mark {
+  background: #f7f8fc;
+  padding: 0.2rem;
+  box-sizing: border-box;
 }
 
 .brand-name {
@@ -5053,6 +5100,17 @@ button.month-calendar-cell {
 }
 
 .landing-topbar {
+  width: 100%;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--border);
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  box-sizing: border-box;
+}
+
+.landing-topbar-inner {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -5060,12 +5118,6 @@ button.month-calendar-cell {
   padding: var(--space-4) var(--space-6);
   width: min(100%, 960px);
   margin: 0 auto;
-  background: color-mix(in srgb, var(--surface) 92%, transparent);
-  backdrop-filter: blur(8px);
-  border-bottom: 1px solid var(--border);
-  position: sticky;
-  top: 0;
-  z-index: 10;
   box-sizing: border-box;
 }
 
@@ -5129,10 +5181,17 @@ button.month-calendar-cell {
 
 .landing-hero-inner,
 .landing-features-inner,
-.landing-brand-panel-inner,
-.landing-closing-inner {
+.landing-closing-inner,
+.landing-footer-inner {
   width: min(100%, 960px);
   margin: 0 auto;
+}
+
+.landing-hero-inner {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  gap: var(--space-8);
+  align-items: center;
 }
 
 .landing-hero-copy {
@@ -5140,6 +5199,18 @@ button.month-calendar-cell {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
+}
+
+.landing-hero-logo-card {
+  justify-self: end;
+  width: min(100%, 18rem);
+  padding: var(--space-5);
+  background: #f7f8fc;
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-md);
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .landing-eyebrow {
@@ -5197,20 +5268,10 @@ button.month-calendar-cell {
   color: #ffffff;
 }
 
-.landing-brand-panel {
-  padding: var(--space-8) var(--space-6);
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
-}
-
-.landing-brand-panel-inner {
-  display: flex;
-  justify-content: center;
-}
-
 .landing-full-logo {
-  width: min(100%, 17.5rem);
+  width: min(100%, 15rem);
   height: auto;
+  display: block;
 }
 
 .landing-features {
@@ -5237,7 +5298,17 @@ button.month-calendar-cell {
   padding: 0;
   display: grid;
   gap: var(--space-5);
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  /* 3 + 2 layout so the fifth card is not stranded alone on a wide row */
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+.landing-feature-card {
+  grid-column: span 2;
+}
+
+.landing-feature-card:nth-child(4),
+.landing-feature-card:nth-child(5) {
+  grid-column: span 3;
 }
 
 .landing-feature-card {
@@ -5249,6 +5320,7 @@ button.month-calendar-cell {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
+  min-width: 0;
 }
 
 .landing-feature-icon {
@@ -5295,16 +5367,22 @@ button.month-calendar-cell {
 
 .landing-footer {
   margin-top: auto;
-  padding: var(--space-6);
+  width: 100%;
+  padding: var(--space-6) 0;
   border-top: 1px solid var(--border);
   background: var(--surface);
+}
+
+.landing-footer-inner {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
   align-items: flex-start;
+  padding-inline: var(--space-6);
+  box-sizing: border-box;
 }
 
-.landing-footer > p:first-child {
+.landing-footer-inner > p:first-child {
   margin: 0;
   display: inline-flex;
   align-items: center;
@@ -5327,9 +5405,36 @@ button.month-calendar-cell {
   font-size: var(--text-sm);
 }
 
+@media (max-width: 900px) {
+  .landing-hero-inner {
+    grid-template-columns: 1fr;
+    gap: var(--space-6);
+  }
+
+  .landing-hero-logo-card {
+    justify-self: start;
+    width: min(100%, 14rem);
+    padding: var(--space-4);
+  }
+
+  .landing-feature-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .landing-feature-card,
+  .landing-feature-card:nth-child(4),
+  .landing-feature-card:nth-child(5) {
+    grid-column: span 1;
+  }
+
+  .landing-feature-card:nth-child(5) {
+    grid-column: 1 / -1;
+    max-width: 100%;
+  }
+}
+
 @media (max-width: 767px) {
-  .landing-topbar {
-    width: 100%;
+  .landing-topbar-inner {
     padding: var(--space-3) var(--space-4);
     gap: var(--space-3);
   }
@@ -5363,9 +5468,27 @@ button.month-calendar-cell {
     width: min(100%, 22rem);
   }
 
+  .landing-hero-logo-card {
+    width: min(100%, 12rem);
+  }
+
+  .landing-feature-list {
+    grid-template-columns: 1fr;
+  }
+
+  .landing-feature-card,
+  .landing-feature-card:nth-child(4),
+  .landing-feature-card:nth-child(5) {
+    grid-column: auto;
+    max-width: none;
+  }
+
   .landing-features,
-  .landing-brand-panel,
   .landing-closing {
+    padding-inline: var(--space-4);
+  }
+
+  .landing-footer-inner {
     padding-inline: var(--space-4);
   }
 }
@@ -5382,7 +5505,7 @@ button.month-calendar-cell {
 }
 
 @media (max-width: 360px) {
-  .landing-topbar {
+  .landing-topbar-inner {
     padding-inline: var(--space-3);
   }
 
