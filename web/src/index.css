@@ -1234,6 +1234,7 @@ textarea:focus-visible,
 }
 
 .page h1 {
+  font-family: var(--font-sans);
   font-size: 28px;
   line-height: 32px;
   font-weight: 700;
@@ -1508,6 +1509,7 @@ textarea[aria-invalid='true'] {
 }
 
 .record-pet-name {
+  font-family: var(--font-sans);
   font-size: 22px;
   line-height: 28px;
   color: var(--text-primary);
@@ -3042,6 +3044,7 @@ button.month-calendar-cell {
 }
 
 .login-brand-name {
+  font-family: var(--font-sans);
   font-weight: 700;
   font-size: var(--text-xl);
   letter-spacing: -0.02em;
@@ -3050,6 +3053,7 @@ button.month-calendar-cell {
 
 .login-card h1 {
   margin: 0;
+  font-family: var(--font-sans);
   font-size: var(--text-2xl);
   line-height: var(--leading-tight);
   letter-spacing: -0.02em;
@@ -3638,6 +3642,7 @@ body {
 }
 
 .brand-name {
+  font-family: var(--font-sans);
   font-size: var(--text-lg);
   font-weight: 700;
   letter-spacing: -0.02em;
@@ -3685,6 +3690,7 @@ body {
 
 .page h1 {
   margin: 0;
+  font-family: var(--font-sans);
   font-size: var(--text-2xl);
   line-height: var(--leading-tight);
   letter-spacing: -0.025em;
