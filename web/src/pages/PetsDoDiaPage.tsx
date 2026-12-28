@@ -63,8 +63,11 @@ export default function PetsDoDiaPage() {
 
   return (
     <section className="page">
-      <h1>Pets do dia</h1>
-      <p className="page-description">Agenda operacional do dia: cadastros, status, edição e exclusão.</p>
+      <header className="page-header">
+        <p className="page-kicker">Hoje</p>
+        <h1>Pets do dia</h1>
+        <p className="page-description">Agenda operacional do dia: cadastros, status, edição e exclusão.</p>
+      </header>
 
       <section
         className={`status-panel ${hasActiveTransit ? 'status-panel--transit' : 'status-panel--idle'}`}
