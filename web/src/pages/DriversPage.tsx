@@ -649,7 +649,7 @@ export default function DriversPage() {
                   ) : (
                     <button
                       type="button"
-                      className="danger-button"
+                      className="secondary-button danger-button-secondary"
                       aria-haspopup="dialog"
                       aria-expanded="false"
                       aria-label={`Revogar ${name}`}

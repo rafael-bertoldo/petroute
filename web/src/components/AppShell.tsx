@@ -78,7 +78,15 @@ export default function AppShell({ theme, onToggleTheme, children }: AppShellPro
             <ThemeToggle theme={theme} onToggle={onToggleTheme} />
             <div className="sidebar-account" aria-label="Conta">
               {user && (
-                <p className="sidebar-account-email" title={user.email}>
+                <details className="sidebar-account-menu">
+                  <summary className="sidebar-account-menu-summary">Conta</summary>
+                  <p className="sidebar-account-email" title={user.email}>
+                    {user.email}
+                  </p>
+                </details>
+              )}
+              {user && (
+                <p className="sidebar-account-email sidebar-account-email--desktop" title={user.email}>
                   {user.email}
                 </p>
               )}
@@ -87,7 +95,6 @@ export default function AppShell({ theme, onToggleTheme, children }: AppShellPro
                 className="secondary-button sidebar-logout-button"
                 onClick={() => void handleLogout()}
                 disabled={loggingOut}
-                title={user?.email ? `Sair (${user.email})` : 'Sair'}
               >
                 {loggingOut ? 'Saindo...' : 'Sair'}
               </button>

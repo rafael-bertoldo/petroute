@@ -11,8 +11,8 @@ type DashboardWeekBarChartProps = {
 };
 
 const CHART_WIDTH = 360;
-const CHART_HEIGHT = 168;
-const PAD_TOP = 28;
+const CHART_HEIGHT = 172;
+const PAD_TOP = 30;
 const PAD_BOTTOM = 28;
 const PAD_X = 8;
 const BAR_GAP = 10;
@@ -58,8 +58,7 @@ export default function DashboardWeekBarChart({
           const x = PAD_X + index * slotWidth + (slotWidth - barWidth) / 2;
           const y = PAD_TOP + (plotHeight - barHeight);
           const label = compactLabel(formatValue(value), metric);
-          // Stagger fee labels so neighboring R$ values do not collide.
-          const labelY = Math.max(11, y - 6 - (isFee && index % 2 === 1 ? 10 : 0));
+          const labelY = Math.max(12, y - 6);
 
           return (
             <g key={day.date} className={day.isToday ? 'dashboard-chart-day is-today' : 'dashboard-chart-day'}>

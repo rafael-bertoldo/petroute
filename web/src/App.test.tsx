@@ -465,7 +465,7 @@ describe('Auth flow (AUTH-02)', () => {
 
     expect(await screen.findByRole('heading', { name: 'Agenda' })).toBeTruthy();
     expect(authSession.refreshSession).toHaveBeenCalled();
-    expect(screen.getByText('recepcao@petroute.test')).toBeTruthy();
+    expect(screen.getAllByText('recepcao@petroute.test').length).toBeGreaterThan(0);
 
     await user.click(screen.getByRole('button', { name: 'Sair' }));
     await waitFor(() => expect(window.location.pathname).toBe('/login'));

@@ -698,6 +698,52 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
         </div>
         </section>
 
+        <section className="form-section" aria-labelledby={`${idPrefix}-section-pets`}>
+          <h3 className="form-section-title" id={`${idPrefix}-section-pets`}>Pets</h3>
+        <div className="form-field">
+          <label className="sr-only" htmlFor={`${idPrefix}-pet-0`}>Pets</label>
+          <div className="pet-inputs">
+            {pets.map((pet, index) => (
+              <div className="pet-row" key={index}>
+                <label className="sr-only" htmlFor={`${idPrefix}-pet-${index}`}>
+                  Pet {index + 1}
+                </label>
+                <input
+                  id={`${idPrefix}-pet-${index}`}
+                  type="text"
+                  value={pet}
+                  onChange={(event) => handlePetChange(index, event.target.value)}
+                  aria-invalid={Boolean(fieldErrors.pets)}
+                  aria-describedby={fieldErrors.pets ? `${idPrefix}-pets-error` : undefined}
+                  disabled={saving}
+                />
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={() => handleRemovePet(index)}
+                  disabled={saving || pets.length <= 1}
+                >
+                  Remover
+                </button>
+              </div>
+            ))}
+          </div>
+          <button
+            type="button"
+            className="secondary-button add-pet-button"
+            onClick={handleAddPet}
+            disabled={saving || pets.length >= MAX_PETS}
+          >
+            Adicionar pet
+          </button>
+          {fieldErrors.pets && (
+            <span className="field-error" id={`${idPrefix}-pets-error`} role="alert">
+              {fieldErrors.pets}
+            </span>
+          )}
+        </div>
+        </section>
+
         <section className="form-section" aria-labelledby={`${idPrefix}-section-payment`}>
           <h3 className="form-section-title" id={`${idPrefix}-section-payment`}>Pagamento e tele</h3>
         <fieldset className="payment-fieldset payment-choice">
@@ -854,51 +900,6 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
         </div>
         </section>
 
-        <section className="form-section" aria-labelledby={`${idPrefix}-section-pets`}>
-          <h3 className="form-section-title" id={`${idPrefix}-section-pets`}>Pets</h3>
-        <div className="form-field">
-          <label className="sr-only" htmlFor={`${idPrefix}-pet-0`}>Pets</label>
-          <div className="pet-inputs">
-            {pets.map((pet, index) => (
-              <div className="pet-row" key={index}>
-                <label className="sr-only" htmlFor={`${idPrefix}-pet-${index}`}>
-                  Pet {index + 1}
-                </label>
-                <input
-                  id={`${idPrefix}-pet-${index}`}
-                  type="text"
-                  value={pet}
-                  onChange={(event) => handlePetChange(index, event.target.value)}
-                  aria-invalid={Boolean(fieldErrors.pets)}
-                  aria-describedby={fieldErrors.pets ? `${idPrefix}-pets-error` : undefined}
-                  disabled={saving}
-                />
-                <button
-                  type="button"
-                  className="secondary-button"
-                  onClick={() => handleRemovePet(index)}
-                  disabled={saving || pets.length <= 1}
-                >
-                  Remover
-                </button>
-              </div>
-            ))}
-          </div>
-          <button
-            type="button"
-            className="secondary-button add-pet-button"
-            onClick={handleAddPet}
-            disabled={saving || pets.length >= MAX_PETS}
-          >
-            Adicionar pet
-          </button>
-          {fieldErrors.pets && (
-            <span className="field-error" id={`${idPrefix}-pets-error`} role="alert">
-              {fieldErrors.pets}
-            </span>
-          )}
-        </div>
-        </section>
 
         {errorMessage && (
           <p className="form-error" role="alert">

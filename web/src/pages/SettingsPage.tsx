@@ -8,6 +8,7 @@ import {
   updateShopAddress,
 } from '../api';
 import StateMessage from '../components/StateMessage';
+import { useAuth } from '../hooks/AuthProvider';
 import { resolveDeliveryFee } from '../deliveryFeeResolution';
 import type { DeliveryFeeTier, ShopSettings } from '../types';
 
@@ -108,6 +109,7 @@ function DeliveryFeePolicyPreview({ tiers }: { tiers: DeliveryFeeTier[] }) {
 }
 
 export default function SettingsPage() {
+  const { user } = useAuth();
   const [settings, setSettings] = useState<ShopSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -319,7 +321,14 @@ export default function SettingsPage() {
         </div>
       </div>
 
-      <section className="record-section settings-section" aria-labelledby="shop-address-title">
+      {user?.email ? (
+        <section className="record-section settings-section settings-card settings-account-card" aria-label="Conta">
+          <h2 className="settings-account-title">Conta</h2>
+          <p className="settings-account-email">{user.email}</p>
+        </section>
+      ) : null}
+
+      <section className="record-section settings-section settings-card" aria-labelledby="shop-address-title">
         <h2 id="shop-address-title">Endereço da loja</h2>
         <p className="settings-help">
           Usado como origem nas estimativas de distância e no retorno à loja. Sem upload de imagem nesta versão.
@@ -338,38 +347,41 @@ export default function SettingsPage() {
               placeholder="Ex.: Av. Dona Adda Mascarenhas de Moraes, 787, Porto Alegre - RS"
             />
           </div>
+          {settings.shop.latitude != null && settings.shop.longitude != null && (
+            <p className="settings-meta settings-meta--coords" role="status">
+              Coordenadas: {settings.shop.latitude.toFixed(5)}, {settings.shop.longitude.toFixed(5)}
+            </p>
+          )}
           <button type="submit" className="primary-button" disabled={addressSaving}>
             {addressSaving ? 'Salvando...' : 'Salvar endereço'}
           </button>
         </form>
         {addressError && <StateMessage message={addressError} tone="error" />}
         {addressNotice && <p className="form-success" role="status">{addressNotice}</p>}
-        {settings.shop.latitude != null && settings.shop.longitude != null && (
-          <p className="settings-meta" role="status">
-            Coordenadas: {settings.shop.latitude.toFixed(5)}, {settings.shop.longitude.toFixed(5)}
-          </p>
-        )}
       </section>
 
-      <section className="record-section settings-section" aria-labelledby="delivery-fees-title">
+      <section className="record-section settings-section settings-card" aria-labelledby="delivery-fees-title">
         <h2 id="delivery-fees-title">Taxa de entrega por quilometragem</h2>
-        <p className="settings-help">
-          Entre faixas, o limite compartilhado é semiaberto <code>[mín, máx)</code>. Ex.: 1–10 km e 10–15 km —
-          os <strong>10 km</strong> cobram a segunda faixa. O teto da <strong>última</strong> faixa é inclusivo
-          (ex.: 15 km ainda entra em 10–15).
-        </p>
-        <ul className="settings-policy-list">
-          <li>
-            Abaixo da menor quilometragem cadastrada: cobra a taxa da <strong>faixa mínima</strong> (ex.: se a
-            menor faixa for 5–10 km → R$ 15, entregas com menos de 5 km também saem por R$ 15).
-          </li>
-          <li>
-            Acima do teto da última faixa (estritamente maior que o maior <code>máx</code>): fica{' '}
-            <strong>fora do escopo</strong> — a recepção verá um aviso e poderá informar uma taxa
-            manual/personalizada para aquela tele.
-          </li>
-        </ul>
-        <DeliveryFeePolicyPreview tiers={settings.deliveryFeeTiers} />
+        <details className="settings-disclosure">
+          <summary>Como as faixas de tele são aplicadas</summary>
+          <p className="settings-help">
+            Entre faixas, o limite compartilhado é semiaberto <code>[mín, máx)</code>. Ex.: 1–10 km e 10–15 km —
+            os <strong>10 km</strong> cobram a segunda faixa. O teto da <strong>última</strong> faixa é inclusivo
+            (ex.: 15 km ainda entra em 10–15).
+          </p>
+          <ul className="settings-policy-list">
+            <li>
+              Abaixo da menor quilometragem cadastrada: cobra a taxa da <strong>faixa mínima</strong> (ex.: se a
+              menor faixa for 5–10 km → R$ 15, entregas com menos de 5 km também saem por R$ 15).
+            </li>
+            <li>
+              Acima do teto da última faixa (estritamente maior que o maior <code>máx</code>): fica{' '}
+              <strong>fora do escopo</strong> — a recepção verá um aviso e poderá informar uma taxa
+              manual/personalizada para aquela tele.
+            </li>
+          </ul>
+          <DeliveryFeePolicyPreview tiers={settings.deliveryFeeTiers} />
+        </details>
 
         {drafts.length === 0 ? (
           <p className="settings-empty">Nenhuma faixa cadastrada ainda.</p>

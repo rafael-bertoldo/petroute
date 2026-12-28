@@ -9,8 +9,20 @@ const DESTINATIONS = [
   // Keep the destination entry so /motorista can be re-enabled in the sidebar later.
   { to: '/motorista', label: 'Motorista', Icon: DriverIcon, hidden: true },
   { to: '/motoristas', label: 'Motoristas', Icon: ReceptionIcon },
-  { to: '/mapa', label: 'Mapa', Icon: MapIcon, ariaLabel: 'Mapa em tempo real' },
-  { to: '/configuracoes', label: 'Config', Icon: SettingsIcon, ariaLabel: 'Configurações' },
+  {
+    to: '/mapa',
+    label: 'Mapa em tempo real',
+    shortLabel: 'Mapa',
+    Icon: MapIcon,
+    ariaLabel: 'Mapa em tempo real',
+  },
+  {
+    to: '/configuracoes',
+    label: 'Configurações',
+    shortLabel: 'Config',
+    Icon: SettingsIcon,
+    ariaLabel: 'Configurações',
+  },
 ] as const;
 
 function navLinkClass({ isActive }: { isActive: boolean }): string {
@@ -24,6 +36,10 @@ export default function PrimaryNavigation() {
         {DESTINATIONS.filter((destination) => !('hidden' in destination && destination.hidden)).map(
           (destination) => {
             const { to, label, Icon } = destination;
+            const shortLabel =
+              'shortLabel' in destination && typeof destination.shortLabel === 'string'
+                ? destination.shortLabel
+                : label;
             const ariaLabel =
               'ariaLabel' in destination && typeof destination.ariaLabel === 'string'
                 ? destination.ariaLabel
@@ -32,7 +48,10 @@ export default function PrimaryNavigation() {
               <li key={to}>
                 <NavLink to={to} className={navLinkClass} aria-label={ariaLabel}>
                   <Icon className="primary-nav-icon" />
-                  <span className="primary-nav-label">{label}</span>
+                  <span className="primary-nav-label primary-nav-label--long">{label}</span>
+                  <span className="primary-nav-label primary-nav-label--short" aria-hidden="true">
+                    {shortLabel}
+                  </span>
                 </NavLink>
               </li>
             );
