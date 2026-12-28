@@ -34,11 +34,11 @@ export default function DashboardWeekBarChart({
   const slotWidth = (CHART_WIDTH - PAD_X * 2) / Math.max(days.length, 1);
   const barWidth = Math.max(10, slotWidth - BAR_GAP);
   const allZero = maxValue <= 0;
-  const isFee = metric === 'deliveryFeesTotal';
+  const hasShortLabels = metric !== 'kmDriven';
 
   return (
     <figure
-      className={`dashboard-chart${isFee ? ' dashboard-chart--fees' : ''}`}
+      className={`dashboard-chart${hasShortLabels ? ' dashboard-chart--large-labels' : ''}`}
       aria-labelledby={`dashboard-chart-${metric}-title`}
     >
       <figcaption id={`dashboard-chart-${metric}-title`} className="dashboard-chart-title">
