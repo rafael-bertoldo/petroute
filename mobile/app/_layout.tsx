@@ -15,6 +15,7 @@ import {
   BindDeviceScreen,
   CheckingDeviceScreen,
 } from '../src/components/BindDeviceScreen';
+import { BrandBackdrop } from '../src/components/BrandBackdrop';
 import { useAppLifecycle } from '../src/hooks/useAppLifecycle';
 import { useDriverLocationShare } from '../src/hooks/useDriverLocationShare';
 import { useAppTheme } from '../src/hooks/useAppTheme';
@@ -28,9 +29,7 @@ const headerMark = require('../assets/logo-mark.png');
 function HeaderTitle({ title, color }: { title: string; color: string }) {
   return (
     <View style={headerStyles.row} accessibilityRole="header">
-      <View style={headerStyles.markSurface}>
-        <Image source={headerMark} style={headerStyles.mark} accessibilityIgnoresInvertColors />
-      </View>
+      <Image source={headerMark} style={headerStyles.mark} accessibilityIgnoresInvertColors />
       <Text style={[headerStyles.title, { color }]} numberOfLines={1}>
         {title}
       </Text>
@@ -56,7 +55,8 @@ function buildNavigationTheme(base: Theme, appTheme: AppTheme): Theme {
     colors: {
       ...base.colors,
       primary: appTheme.colors.primary,
-      background: appTheme.colors.background,
+      // Transparent so BrandBackdrop artwork shows behind screens.
+      background: 'transparent',
       card: appTheme.colors.surface,
       text: appTheme.colors.text,
       border: appTheme.colors.border,
@@ -77,23 +77,25 @@ function DriverShell({ theme }: { theme: AppTheme }) {
         accessibilityElementsHidden={gated}
         importantForAccessibility={gated ? 'no-hide-descendants' : 'auto'}
       >
-        <Stack
-          screenOptions={{
-            headerStyle: { backgroundColor: theme.colors.surface },
-            headerTintColor: theme.colors.primary,
-            headerTitleStyle: { fontSize: 18, fontWeight: '700' },
-            headerShadowVisible: false,
-            contentStyle: { backgroundColor: theme.colors.background },
-            headerTitle: ({ children }) => (
-              <HeaderTitle title={typeof children === 'string' ? children : 'PetRoute'} color={theme.colors.primary} />
-            ),
-          }}
-        >
-          <Stack.Screen name="index" options={{ title: 'Pets do dia' }} />
-          <Stack.Screen name="record/[id]" options={{ title: 'Detalhe' }} />
-          <Stack.Screen name="settings" options={{ title: 'Configurações' }} />
-          <Stack.Screen name="invite" options={{ headerShown: false, title: 'Convite' }} />
-        </Stack>
+        <BrandBackdrop>
+          <Stack
+            screenOptions={{
+              headerStyle: { backgroundColor: theme.colors.surface },
+              headerTintColor: theme.colors.primary,
+              headerTitleStyle: { fontSize: 18, fontWeight: '700' },
+              headerShadowVisible: false,
+              contentStyle: { backgroundColor: 'transparent' },
+              headerTitle: ({ children }) => (
+                <HeaderTitle title={typeof children === 'string' ? children : 'PetRoute'} color={theme.colors.primary} />
+              ),
+            }}
+          >
+            <Stack.Screen name="index" options={{ title: 'Pets do dia' }} />
+            <Stack.Screen name="record/[id]" options={{ title: 'Detalhe' }} />
+            <Stack.Screen name="settings" options={{ title: 'Configurações' }} />
+            <Stack.Screen name="invite" options={{ headerShown: false, title: 'Convite' }} />
+          </Stack>
+        </BrandBackdrop>
       </View>
       {gated ? (
         <View
@@ -138,18 +140,9 @@ const headerStyles = StyleSheet.create({
     gap: 8,
     maxWidth: 260,
   },
-  markSurface: {
-    width: 28,
-    height: 28,
-    borderRadius: 6,
-    overflow: 'hidden',
-    backgroundColor: '#F7F8FC',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   mark: {
-    width: 22,
-    height: 22,
+    width: 32,
+    height: 32,
   },
   title: {
     fontSize: 18,

@@ -25,7 +25,7 @@ export function PlaceholderScreen({
 
   return (
     <ScrollView
-      style={{ backgroundColor: theme.colors.background }}
+      style={{ backgroundColor: 'transparent' }}
       contentContainerStyle={styles.content}
       contentInsetAdjustmentBehavior="automatic"
     >

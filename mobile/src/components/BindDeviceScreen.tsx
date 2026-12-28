@@ -141,13 +141,16 @@ export function BindDeviceScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoSubmitId, inviteDraft]);
 
+  const scrim =
+    theme.mode === 'dark' ? 'rgba(15, 23, 42, 0.72)' : 'rgba(247, 248, 252, 0.78)';
+
   return (
     <ImageBackground
       source={bindBackground}
       style={styles.background}
       imageStyle={styles.backgroundImage}
     >
-      <View style={styles.scrim} />
+      <View style={[styles.scrim, { backgroundColor: scrim }]} />
       <ScrollView
         testID="bind-screen"
         style={styles.scroll}
@@ -264,7 +267,6 @@ const styles = StyleSheet.create({
   },
   scrim: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(18, 6, 32, 0.45)',
   },
   scroll: {
     flex: 1,
@@ -282,17 +284,17 @@ const styles = StyleSheet.create({
     marginBottom: spacing.sm,
   },
   brandMarkSurface: {
-    width: 72,
-    height: 72,
+    width: 88,
+    height: 88,
     borderRadius: 16,
     overflow: 'hidden',
-    backgroundColor: '#F7F8FC',
+    backgroundColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',
   },
   brandMark: {
-    width: 60,
-    height: 60,
+    width: 88,
+    height: 88,
   },
   brandName: {
     fontSize: 28,

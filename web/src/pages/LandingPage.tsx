@@ -4,25 +4,83 @@ import { useAuth } from '../hooks/AuthProvider';
 const FEATURES = [
   {
     title: 'Agenda de coletas',
-    description: 'Organize as buscas do dia com horários, tutores, pets e status de cada cadastro.',
+    description: 'Organize as buscas do dia com horários, tutores, pets e o status de cada cadastro.',
+    icon: 'calendar',
   },
   {
     title: 'App do motorista',
     description: 'O motorista vincula o aparelho e atualiza coleta e devolução em tempo real.',
+    icon: 'phone',
   },
   {
     title: 'Mapa ao vivo',
     description: 'Acompanhe a rota e a posição do motorista enquanto as coletas estão a caminho.',
+    icon: 'map',
   },
   {
     title: 'Taxa de entrega por distância',
     description: 'Configure faixas de tele por quilometragem e grave o valor em cada cadastro.',
+    icon: 'route',
   },
   {
     title: 'Dashboard',
-    description: 'Veja o resumo da semana com volumes de serviço e totais de tele já registrados.',
+    description: 'Veja o resumo da semana com volumes de serviço e totais de tele registrados.',
+    icon: 'chart',
   },
 ] as const;
+
+function FeatureIcon({ name }: { name: (typeof FEATURES)[number]['icon'] }) {
+  const common = {
+    width: 24,
+    height: 24,
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 1.75,
+    strokeLinecap: 'round' as const,
+    strokeLinejoin: 'round' as const,
+    'aria-hidden': true,
+  };
+  switch (name) {
+    case 'calendar':
+      return (
+        <svg {...common}>
+          <rect x="3" y="5" width="18" height="16" rx="2" />
+          <path d="M3 10h18M8 3v4M16 3v4" />
+        </svg>
+      );
+    case 'phone':
+      return (
+        <svg {...common}>
+          <rect x="7" y="2" width="10" height="20" rx="2" />
+          <path d="M11 18h2" />
+        </svg>
+      );
+    case 'map':
+      return (
+        <svg {...common}>
+          <path d="M9 4l6 2 6-2v16l-6 2-6-2-6 2V6l6-2z" />
+          <path d="M9 4v16M15 6v16" />
+        </svg>
+      );
+    case 'route':
+      return (
+        <svg {...common}>
+          <circle cx="6" cy="6" r="2.5" />
+          <circle cx="18" cy="18" r="2.5" />
+          <path d="M8.5 7.5c4 0 3 9 7 9" />
+        </svg>
+      );
+    case 'chart':
+      return (
+        <svg {...common}>
+          <path d="M4 19h16M7 16V9M12 16V5M17 16v-6" />
+        </svg>
+      );
+    default:
+      return null;
+  }
+}
 
 export default function LandingPage() {
   const { status } = useAuth();
@@ -46,8 +104,8 @@ export default function LandingPage() {
           <img
             className="landing-brand-mark"
             src="/brand/logo-mark-128.png"
-            width={40}
-            height={40}
+            width={44}
+            height={44}
             alt=""
             decoding="async"
           />
@@ -65,39 +123,71 @@ export default function LandingPage() {
 
       <main>
         <section className="landing-hero" aria-labelledby="landing-hero-title">
-          <div className="landing-hero-copy">
-            <p className="landing-eyebrow">Rotas inteligentes para pets</p>
-            <h1 id="landing-hero-title">
-              <span className="landing-hero-brand">PetRoute</span>
-            </h1>
-            <p className="landing-hero-lead">
-              Painel da recepção e app do motorista para pet shops organizarem coletas, devoluções e a rota do dia.
-            </p>
-            <div className="landing-hero-actions">
-              <Link className="primary-button landing-cta" to="/cadastro">
-                Cadastrar minha loja
-              </Link>
-              <Link className="secondary-button landing-cta" to="/login">
-                Entrar
-              </Link>
+          <div className="landing-hero-inner">
+            <div className="landing-hero-copy">
+              <p className="landing-eyebrow">Para pet shops</p>
+              <h1 id="landing-hero-title">Coletas e devoluções sob controle, do balcão à rua</h1>
+              <p className="landing-hero-lead">
+                PetRoute conecta a recepção e o motorista: agenda do dia, status em tempo real, mapa da rota e
+                tele por distância — tudo no mesmo fluxo.
+              </p>
+              <div className="landing-hero-actions">
+                <Link className="primary-button landing-cta" to="/cadastro">
+                  Cadastrar minha loja
+                </Link>
+                <Link className="secondary-button landing-cta" to="/login">
+                  Entrar
+                </Link>
+              </div>
             </div>
+          </div>
+        </section>
+
+        <section className="landing-brand-panel" aria-label="Marca PetRoute">
+          <div className="landing-brand-panel-inner">
+            <img
+              className="landing-full-logo"
+              src="/brand/logo-full-on-light-280.png"
+              width={280}
+              height={266}
+              alt="PetRoute — rotas inteligentes para pets"
+              decoding="async"
+            />
           </div>
         </section>
 
         <section className="landing-features" aria-labelledby="landing-features-title">
           <div className="landing-features-inner">
-            <h2 id="landing-features-title">O que o PetRoute faz</h2>
+            <h2 id="landing-features-title">Tudo que a loja precisa no dia a dia</h2>
             <p className="landing-features-lead">
-              Recursos já disponíveis no produto para a rotina da loja e do motorista.
+              Do agendamento à devolução, com o motorista sincronizado e a recepção no comando.
             </p>
             <ul className="landing-feature-list">
               {FEATURES.map((feature) => (
-                <li key={feature.title} className="landing-feature-item">
+                <li key={feature.title} className="landing-feature-card">
+                  <span className="landing-feature-icon" aria-hidden="true">
+                    <FeatureIcon name={feature.icon} />
+                  </span>
                   <h3>{feature.title}</h3>
                   <p>{feature.description}</p>
                 </li>
               ))}
             </ul>
+          </div>
+        </section>
+
+        <section className="landing-closing" aria-labelledby="landing-closing-title">
+          <div className="landing-closing-inner">
+            <h2 id="landing-closing-title">Pronto para organizar as rotas da sua loja?</h2>
+            <p>Crie a conta da loja e entre no painel em poucos minutos.</p>
+            <div className="landing-hero-actions">
+              <Link className="primary-button landing-cta" to="/cadastro">
+                Cadastrar minha loja
+              </Link>
+              <Link className="secondary-button landing-cta" to="/login">
+                Já tenho conta — Entrar
+              </Link>
+            </div>
           </div>
         </section>
       </main>
@@ -107,8 +197,8 @@ export default function LandingPage() {
           <img
             className="landing-footer-mark"
             src="/brand/logo-mark-128.png"
-            width={28}
-            height={28}
+            width={32}
+            height={32}
             alt=""
             decoding="async"
           />

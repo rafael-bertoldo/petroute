@@ -83,10 +83,13 @@ export default function SignupPage() {
     return (
       <main className="auth-screen" aria-busy="true">
         <div className="auth-card">
-          <p className="login-brand">
-            <img className="login-brand-logo" src="/brand/logo-mark-128.png" width={36} height={36} alt="" />
-            <span className="login-brand-name">PetRoute</span>
-          </p>
+          <img
+            className="auth-full-logo"
+            src="/brand/logo-full-on-light-280.png"
+            width={200}
+            height={190}
+            alt="PetRoute"
+          />
           <p className="page-description">Carregando sessão...</p>
         </div>
       </main>
@@ -101,17 +104,14 @@ export default function SignupPage() {
     <main className="auth-screen">
       <div className="auth-card">
         <div className="login-header">
-          <p className="login-brand">
-            <img
-              className="login-brand-logo"
-              src="/brand/logo-mark-128.png"
-              width={36}
-              height={36}
-              alt=""
-              decoding="async"
-            />
-            <span className="login-brand-name">PetRoute</span>
-          </p>
+          <img
+            className="auth-full-logo"
+            src="/brand/logo-full-on-light-280.png"
+            width={220}
+            height={209}
+            alt="PetRoute — rotas inteligentes para pets"
+            decoding="async"
+          />
           <h1>Cadastrar minha loja</h1>
           <p className="page-description">Crie a loja e a conta de administrador na hora.</p>
         </div>

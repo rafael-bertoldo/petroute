@@ -43,14 +43,17 @@ describe('Auth signup (self-service store)', () => {
   function makeService(overrides: any = {}) {
     const prisma = overrides.prisma ?? {
       user: { findUnique: jest.fn().mockResolvedValue(null) },
-      shop: { create: jest.fn() },
+      shop: { create: jest.fn(), update: jest.fn() },
       appState: { create: jest.fn() },
       refreshSession: { create: jest.fn() },
       $transaction: jest.fn(),
     };
     const rateLimit = overrides.rateLimit ?? new LoginRateLimitService();
-    const service = new AuthService(prisma as any, rateLimit as any);
-    return { service, prisma, rateLimit };
+    const estimator = overrides.estimator ?? {
+      geocodeAddress: jest.fn().mockResolvedValue(null),
+    };
+    const service = new AuthService(prisma as any, rateLimit as any, estimator as any);
+    return { service, prisma, rateLimit, estimator };
   }
 
   it('reports signup availability from AUTH_ENFORCE', () => {
@@ -93,9 +96,13 @@ describe('Auth signup (self-service store)', () => {
     };
     const prisma = {
       user: { findUnique: jest.fn().mockResolvedValue(null) },
+      shop: { update: jest.fn().mockResolvedValue({}) },
       $transaction: jest.fn(async (fn: any) => fn(tx)),
     };
-    const { service } = makeService({ prisma });
+    const estimator = {
+      geocodeAddress: jest.fn().mockResolvedValue({ latitude: -30.1, longitude: -51.2 }),
+    };
+    const { service } = makeService({ prisma, estimator });
     const res = mockRes();
 
     const result = await service.signup(
@@ -156,6 +163,15 @@ describe('Auth signup (self-service store)', () => {
       expect.any(String),
       expect.objectContaining({ httpOnly: true, path: '/api/auth' }),
     );
+    expect(estimator.geocodeAddress).toHaveBeenCalledWith('Rua A, 1');
+    expect(prisma.shop.update).toHaveBeenCalledWith({
+      where: { id: 'shop-new' },
+      data: expect.objectContaining({
+        latitude: -30.1,
+        longitude: -51.2,
+        geocodedAt: expect.any(Date),
+      }),
+    });
   });
 
   it('returns EMAIL_TAKEN for duplicate email without creating a shop', async () => {

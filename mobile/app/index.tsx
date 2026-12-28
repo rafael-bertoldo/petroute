@@ -46,7 +46,7 @@ function StateScreen({
   children: ReactNode;
 }) {
   return (
-    <View style={[styles.screen, { backgroundColor: theme.colors.background }]}>
+    <View style={[styles.screen, { backgroundColor: 'transparent' }]}>
       <OfflineBanner visible={offline} />
       <View style={styles.stateContent}>{children}</View>
     </View>
@@ -179,7 +179,7 @@ export default function HomeScreen() {
       : 'Nenhum cadastro concluído para hoje.';
 
   return (
-    <View style={[styles.screen, { backgroundColor: theme.colors.background }]}>
+    <View style={[styles.screen, { backgroundColor: 'transparent' }]}>
       <OfflineBanner visible={!online} />
       <LocationShareBanner status={locationShareStatus} theme={theme} />
       <ReturningToggle

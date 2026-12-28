@@ -103,7 +103,7 @@ export default function RecordDetailScreen() {
   }
 
   return (
-    <View style={[styles.screen, { backgroundColor: theme.colors.background }]}>
+    <View style={[styles.screen, { backgroundColor: 'transparent' }]}>
       <Stack.Screen options={{ title }} />
       <OfflineBanner visible={!online} />
       {content}
@@ -196,7 +196,7 @@ function StateScreen({
 }) {
   return (
     <ScrollView
-      style={{ backgroundColor: theme.colors.background }}
+      style={{ backgroundColor: 'transparent' }}
       contentContainerStyle={styles.stateContent}
       contentInsetAdjustmentBehavior="automatic"
     >
@@ -350,7 +350,7 @@ function DetailContent({
   return (
     <ScrollView
       testID="record-detail"
-      style={{ backgroundColor: theme.colors.background }}
+      style={{ backgroundColor: 'transparent' }}
       contentContainerStyle={styles.content}
       contentInsetAdjustmentBehavior="automatic"
     >

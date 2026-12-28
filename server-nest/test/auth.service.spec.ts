@@ -39,8 +39,9 @@ describe('AuthService (AUTH-02)', () => {
       $transaction: jest.fn(),
     };
     const rateLimit = overrides.rateLimit ?? new LoginRateLimitService();
-    const service = new AuthService(prisma as any, rateLimit as any);
-    return { service, prisma, rateLimit };
+    const estimator = overrides.estimator ?? { geocodeAddress: jest.fn().mockResolvedValue(null) };
+    const service = new AuthService(prisma as any, rateLimit as any, estimator as any);
+    return { service, prisma, rateLimit, estimator };
   }
 
   it('login success returns access token + user and sets refresh cookie (hashed session persisted)', async () => {

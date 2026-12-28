@@ -9,6 +9,7 @@ import { signAccessToken, verifyAccessToken } from './jwt';
 import { LoginRateLimitService } from './login-rate-limit.service';
 import type { AuthTokenPayload, AuthUser } from './auth.types';
 import { badRequest } from '../common/errors';
+import { PickupEstimatorService } from '../records/pickup-estimator.service';
 
 type LoginInput = { email: string; password: string };
 
@@ -86,6 +87,7 @@ export class AuthService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly rateLimit: LoginRateLimitService,
+    private readonly estimator: PickupEstimatorService,
   ) {}
 
   validateLoginBody(body: unknown): LoginInput {
@@ -224,6 +226,27 @@ export class AuthService {
         return { error: 'EMAIL_TAKEN' };
       }
       throw err;
+    }
+
+    // Same as settings address update: geocode best-effort after create (do not fail signup).
+    if (created.shop.address) {
+      try {
+        const coords = await this.estimator.geocodeAddress(created.shop.address);
+        if (coords) {
+          await this.prisma.shop.update({
+            where: { id: created.shop.id },
+            data: {
+              latitude: coords.latitude,
+              longitude: coords.longitude,
+              geocodedAt: new Date(),
+            },
+          });
+        }
+      } catch (err) {
+        this.logger.warn(
+          `Signup shop geocode failed for shopId=${created.shop.id}: ${(err as Error)?.message ?? 'unknown error'}`,
+        );
+      }
     }
 
     this.rateLimit.clear(ip, input.email, 'signup');

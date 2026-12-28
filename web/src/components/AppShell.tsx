@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAppStateContext } from '../hooks/AppStateProvider';
 import { useAuth } from '../hooks/AuthProvider';
 import type { Theme } from '../theme';
@@ -18,9 +18,11 @@ export default function AppShell({ theme, onToggleTheme, children }: AppShellPro
   const { refresh, state } = useAppStateContext();
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [registrationOpen, setRegistrationOpen] = useState(false);
   const [announcement, setAnnouncement] = useState<string | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
+  const hideBrandBackdrop = location.pathname.startsWith('/mapa');
 
   const openRegistration = useCallback(() => {
     // Non-operational screens such as Dashboard do not poll GET /api/records.
@@ -53,20 +55,18 @@ export default function AppShell({ theme, onToggleTheme, children }: AppShellPro
 
   return (
     <>
-      <div className="app-shell">
+      <div className={`app-shell${hideBrandBackdrop ? ' app-shell--no-brand-bg' : ''}`}>
         <aside className="app-sidebar">
           <div className="brand-row">
             <Link className="brand" to="/agenda" aria-label="PetRoute — ir para a Agenda">
-              <span className="brand-logo-surface" aria-hidden="true">
-                <img
-                  className="brand-logo"
-                  src="/brand/logo-mark-128.png"
-                  width={28}
-                  height={28}
-                  alt=""
-                  decoding="async"
-                />
-              </span>
+              <img
+                className="brand-logo"
+                src="/brand/logo-mark-128.png"
+                width={40}
+                height={40}
+                alt=""
+                decoding="async"
+              />
               <span className="brand-name">PetRoute</span>
             </Link>
           </div>
