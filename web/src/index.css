@@ -926,14 +926,15 @@ textarea {
 
 .record-details {
   display: grid;
-  gap: 0.375rem;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: 0.75rem;
+  row-gap: 0.5rem;
   margin: 0;
+  align-items: start;
 }
 
 .record-details div {
-  display: grid;
-  grid-template-columns: minmax(110px, 0.8fr) 1.2fr;
-  gap: 0.5rem;
+  display: contents;
 }
 
 .record-details dt {
@@ -2765,14 +2766,20 @@ textarea[aria-invalid='true'] {
   }
 
   .primary-nav-label {
-    white-space: normal;
-    overflow-wrap: anywhere;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    overflow-wrap: normal;
+    word-break: keep-all;
+    max-width: 100%;
     text-align: center;
-    line-height: 1.2;
+    line-height: 1.15;
+    font-size: 11px;
   }
 
   .primary-nav-link {
-    min-height: 60px;
+    min-height: 56px;
+    padding: 6px 4px;
   }
 
   .modal-backdrop {
@@ -2807,7 +2814,8 @@ textarea[aria-invalid='true'] {
   font-size: 16px;
   line-height: 22px;
   color: var(--text-primary);
-  text-transform: capitalize;
+  font-weight: 700;
+  text-transform: none;
 }
 
 .month-calendar-nav {
@@ -2873,7 +2881,12 @@ button.month-calendar-cell {
 
 .month-calendar-cell--no-deliveries {
   color: var(--text-secondary);
-  opacity: 0.55;
+  opacity: 0.78;
+}
+
+.month-calendar-cell--no-deliveries .month-calendar-day-number {
+  font-weight: 600;
+  color: var(--text-secondary);
 }
 
 .month-calendar-cell--has-deliveries {
@@ -2887,15 +2900,35 @@ button.month-calendar-cell {
 }
 
 .month-calendar-cell--selected {
-  background: var(--info-bg);
-  border-color: var(--accent-blue);
-  box-shadow: inset 0 0 0 1px var(--accent-blue);
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+  box-shadow: none;
 }
 
-.month-calendar-cell--today .month-calendar-day-number {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
-  border-radius: 999px;
+.month-calendar-cell--selected .month-calendar-day-number {
+  color: #fff;
+  font-weight: 800;
+  outline: none;
+}
+
+.month-calendar-cell--selected .month-calendar-dot {
+  background: #fff;
+}
+
+.month-calendar-cell--selected .month-calendar-count {
+  color: #fff;
+}
+
+.month-calendar-cell--today:not(.month-calendar-cell--selected) {
+  border-color: var(--primary);
+  background: var(--surface);
+}
+
+.month-calendar-cell--today:not(.month-calendar-cell--selected) .month-calendar-day-number {
+  color: var(--primary);
+  font-weight: 800;
+  outline: none;
 }
 
 .month-calendar-day-number {
@@ -2904,7 +2937,9 @@ button.month-calendar-cell {
   justify-content: center;
   min-width: 24px;
   min-height: 24px;
-  font-size: 13px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
   line-height: 18px;
   font-weight: 600;
 }
@@ -2927,7 +2962,7 @@ button.month-calendar-cell {
 }
 
 .month-calendar-cell--selected .month-calendar-dot {
-  background: var(--accent-blue);
+  background: #fff;
 }
 
 .month-calendar-count {
@@ -3395,19 +3430,18 @@ button.month-calendar-cell {
 }
 
 .record-card-details-toggle {
-  width: 100%;
+  width: auto;
   margin: 0;
-  padding: 8px 0 0;
+  padding: 0;
   border: 0;
-  border-top: 1px solid var(--border);
   border-radius: 0;
   background: transparent;
   color: var(--primary);
   font-size: 13px;
   line-height: 18px;
-  font-weight: 700;
+  font-weight: 600;
   text-align: left;
-  min-height: 36px;
+  min-height: auto;
 }
 
 .record-card-details-toggle:hover:not(:disabled) {
@@ -3861,7 +3895,7 @@ body {
 .month-calendar-title {
   font-size: var(--text-md);
   font-weight: 700;
-  text-transform: capitalize;
+  text-transform: none;
 }
 
 .month-calendar-cell,
@@ -3872,14 +3906,14 @@ button.month-calendar-cell {
 
 .month-calendar-cell--today .month-calendar-day-number {
   font-weight: 800;
-  text-decoration: underline;
-  text-underline-offset: 2px;
+  text-decoration: none;
 }
 
 .month-calendar-cell--selected {
-  outline: 2px solid var(--primary);
-  outline-offset: -2px;
-  background: color-mix(in srgb, var(--primary) 12%, var(--surface));
+  outline: none;
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
 }
 
 .agenda-day-panel {
@@ -3941,9 +3975,21 @@ button.month-calendar-cell {
 
 .record-card-compact-identity {
   min-width: 0;
+  flex: 1 1 auto;
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+.record-card-compact-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.record-card-compact-badges .record-card-details-toggle {
+  margin-left: auto;
 }
 
 .record-compact-time {
@@ -3980,11 +4026,7 @@ button.month-calendar-cell {
 }
 
 .record-card-compact-meta {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: var(--space-1);
-  flex: 0 0 auto;
+  display: none;
 }
 
 .record-card-compact-actions {
@@ -3997,29 +4039,35 @@ button.month-calendar-cell {
 }
 
 .record-card--compact .record-notify-button {
-  min-height: 44px;
+  min-height: 40px;
   max-width: none;
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   font-size: var(--text-sm);
   font-weight: 700;
 }
 
 .record-card-details-toggle {
-  min-height: 44px;
+  width: auto;
+  min-height: auto;
   margin: 0;
-  padding: 0.5rem 0.75rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  border-top: 1px solid var(--border);
-  background: var(--surface);
+  margin-left: auto;
+  padding: 0.25rem 0;
+  border: 0;
+  border-top: 0;
+  border-radius: 0;
+  background: transparent;
   color: var(--primary);
   font-size: var(--text-sm);
-  font-weight: 700;
+  font-weight: 600;
   flex: 0 0 auto;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  text-align: right;
 }
 
 .record-card-details-toggle:hover:not(:disabled) {
-  background: var(--hover-subtle);
+  background: transparent;
+  color: var(--primary-hover);
 }
 
 .payment-chip {
@@ -4171,36 +4219,31 @@ button.month-calendar-cell {
     font-size: 1.35rem;
   }
 
-  .record-card-compact-top {
-    flex-direction: column;
-  }
-
-  .record-card-compact-meta {
-    align-items: flex-start;
-    flex-direction: row;
-    flex-wrap: wrap;
-  }
-
   .record-card-compact-actions {
-    flex-direction: column;
-    align-items: stretch;
+    flex-direction: row;
+    align-items: center;
   }
 
-  .record-card-details-toggle,
   .record-card--compact .record-notify-button {
-    width: 100%;
+    width: auto;
+    flex: 1 1 auto;
+  }
+
+  .record-card-details-toggle {
+    width: auto;
+    margin-left: 0;
   }
 }
 
 
 .payment-fieldset {
   margin: 0;
-  padding: var(--space-4);
+  padding: var(--space-3);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-3);
 }
 
 .payment-fieldset legend {
@@ -4210,15 +4253,257 @@ button.month-calendar-cell {
   color: var(--text-secondary);
 }
 
+.payment-choice {
+  border-style: solid;
+}
+
+.payment-choice-group {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: var(--surface-alt);
+}
+
+.payment-choice-option {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  margin: 0;
+  min-height: 44px;
+  padding: 0.5rem 0.4rem;
+  border-right: 1px solid var(--border);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-secondary);
+  cursor: pointer;
+  text-align: center;
+}
+
+.payment-choice-option:last-child {
+  border-right: 0;
+}
+
+.payment-choice-option input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  pointer-events: none;
+}
+
+.payment-choice-option--selected {
+  background: var(--primary);
+  color: #fff;
+}
+
+.payment-choice-option:focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+  z-index: 1;
+}
+
 .record-form-actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-3);
   justify-content: flex-end;
-  padding-top: var(--space-2);
+  padding-top: var(--space-3);
+  position: sticky;
+  bottom: 0;
+  background: linear-gradient(180deg, transparent, var(--surface) 28%);
+  padding-bottom: var(--space-1);
 }
 
 .record-form-actions .primary-button,
 .record-form-actions .secondary-button {
   min-width: 9rem;
+}
+
+.detail-value {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: var(--text-md);
+  line-height: var(--leading-snug);
+  overflow-wrap: anywhere;
+}
+
+.inline-detail .detail-label {
+  font-size: var(--text-sm);
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.dashboard-chart--fees .dashboard-chart-value {
+  font-size: 8px;
+  font-weight: 700;
+}
+
+.brand-logo,
+.login-brand-logo {
+  display: none;
+}
+
+/* Compact mobile chrome: single-row header + intact bottom labels */
+@media (max-width: 767px) {
+  .app-sidebar {
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    min-height: 52px;
+  }
+
+  .brand-row {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+
+  .brand-name {
+    font-size: 1rem;
+  }
+
+  .sidebar-footer {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    margin: 0;
+    min-width: 0;
+  }
+
+  .global-create-button {
+    min-height: 40px;
+    width: auto;
+    padding: 0 10px;
+    gap: 4px;
+  }
+
+  .global-create-label {
+    display: none;
+  }
+
+  .sidebar-account {
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    padding-top: 0;
+    border-top: 0;
+    min-width: 0;
+    max-width: none;
+  }
+
+  /* Keep email available via the Sair control title; avoid clipping in the top bar. */
+  .sidebar-account-email {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .sidebar-logout-button {
+    width: auto;
+    min-height: 40px;
+    padding: 0 10px;
+    flex: 0 0 auto;
+  }
+
+  .theme-toggle-button {
+    min-height: 40px;
+    min-width: 40px;
+  }
+
+  .month-calendar {
+    padding: 8px;
+  }
+
+  .month-calendar-nav {
+    min-width: 36px;
+    min-height: 36px;
+  }
+
+  .month-calendar-cell,
+  button.month-calendar-cell,
+  .month-calendar-cell--empty {
+    min-height: 30px;
+    padding: 1px;
+  }
+
+  .month-calendar-day-number {
+    min-width: 18px;
+    min-height: 18px;
+    font-size: 12px;
+  }
+
+  .month-calendar-title {
+    font-size: 14px;
+  }
+
+  .month-calendar-header {
+    margin-bottom: 6px;
+  }
+
+  .agenda-calendar-pane {
+    margin-bottom: var(--space-3);
+  }
+
+  .page-header {
+    margin-bottom: var(--space-3);
+  }
+
+  .page-description {
+    margin-bottom: var(--space-3);
+  }
+
+  .payment-choice-group {
+    grid-template-columns: 1fr;
+  }
+
+  .payment-choice-option {
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .payment-choice-option:last-child {
+    border-bottom: 0;
+  }
+}
+
+@media (max-width: 1199px) and (min-width: 768px) {
+  .sidebar-account {
+    flex-direction: row;
+    align-items: center;
+    border-top: 0;
+    padding-top: 0;
+    max-width: 220px;
+  }
+
+  .sidebar-account-email {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .sidebar-logout-button {
+    width: auto;
+  }
+}
+
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-color: var(--focus);
 }

@@ -593,11 +593,14 @@ export default function PetRecordCard({
       <div className="record-card-heading">
         <div className="record-primary-name">
           <h2 className="record-pet-name">{record.pets.join(' · ')}</h2>
-          <p className="record-tutor">Tutor: {record.tutor}</p>
+          {!compact && <p className="record-tutor">Tutor: {record.tutor}</p>}
         </div>
         <div className="record-card-statuses">
-          {isActiveTrip && <span className="active-trip-badge">Em rota</span>}
-          <span className={`operational-status operational-status-${operationalStatusTone}`}>Status: {operationalStatus}</span>
+          {isActiveTrip ? (
+            <span className="active-trip-badge">Em rota</span>
+          ) : (
+            <span className={`operational-status operational-status-${operationalStatusTone}`}>Status: {operationalStatus}</span>
+          )}
           {renderNotifyButton('full')}
           {!compact && renderDeleteButton()}
         </div>
@@ -605,9 +608,16 @@ export default function PetRecordCard({
 
       {editable && !readOnly && !isConcluded ? (
         <form className="details-edit-form" onSubmit={handleDetailsSubmit} noValidate>
+          <div className="inline-detail">
+            <div className="inline-detail-heading">
+              <span className="detail-label">Tutor</span>
+            </div>
+            <p className="detail-value">{record.tutor || 'Não informado'}</p>
+          </div>
+
           <div className="inline-detail" id={`address-edit-${record.id}`}>
             <div className="inline-detail-heading">
-              <span className="detail-label">Endereço:</span>
+              <span className="detail-label">Endereço</span>
               <button type="button" className="pencil-button" onClick={() => toggleEditingField('address')} aria-label="Editar endereço" title="Editar endereço" aria-expanded={editingFields.address} aria-controls={`address-edit-${record.id}`} disabled={savingDetails}><span aria-hidden="true">✎</span></button>
             </div>
             {editingFields.address ? (
@@ -617,7 +627,7 @@ export default function PetRecordCard({
                 {detailsErrors.address && <span className="field-error" id={`address-error-${record.id}`} role="alert">{detailsErrors.address}</span>}
               </div>
             ) : (
-              <p className="record-address-value">
+              <p className="detail-value">
                 {address || 'Não informado'}
               </p>
             )}
@@ -625,7 +635,7 @@ export default function PetRecordCard({
 
           <div className="inline-detail" id={`pickup-date-edit-${record.id}`}>
             <div className="inline-detail-heading">
-              <span className="detail-label">Data da coleta:</span>
+              <span className="detail-label">Data da coleta</span>
               <button
                 type="button"
                 className="pencil-button"
@@ -660,13 +670,13 @@ export default function PetRecordCard({
                 {detailsErrors.pickupDate && <span className="field-error" id={`pickupDate-error-${record.id}`} role="alert">{detailsErrors.pickupDate}</span>}
               </div>
             ) : (
-              <p className="record-address-value">{formatPickupDate(pickupDate || 'Não informada')}</p>
+              <p className="detail-value">{formatPickupDate(pickupDate || 'Não informada')}</p>
             )}
           </div>
 
           <div className="inline-detail" id={`pickup-time-edit-${record.id}`}>
             <div className="inline-detail-heading">
-              <span className="detail-label">Horário da coleta:</span>
+              <span className="detail-label">Horário da coleta</span>
               <button
                 type="button"
                 className="pencil-button"
@@ -701,13 +711,13 @@ export default function PetRecordCard({
                 {detailsErrors.pickupTime && <span className="field-error" id={`pickupTime-error-${record.id}`} role="alert">{detailsErrors.pickupTime}</span>}
               </div>
             ) : (
-              <p className="record-address-value">{pickupTime || 'Não informado'}</p>
+              <p className="detail-value">{pickupTime || 'Não informado'}</p>
             )}
           </div>
 
           <div className="inline-detail record-pets-edit" id={`pets-edit-${record.id}`}>
             <div className="inline-detail-heading">
-              <span className="detail-label">Pets:</span>
+              <span className="detail-label">Pets</span>
               <button type="button" className="pencil-button" onClick={() => toggleEditingField('pets')} aria-label="Editar pets" title="Editar pets" aria-expanded={editingFields.pets} aria-controls={`pets-edit-${record.id}`} disabled={savingDetails}><span aria-hidden="true">✎</span></button>
             </div>
             {editingFields.pets ? (
@@ -731,7 +741,7 @@ export default function PetRecordCard({
 
           <div className="inline-detail" id={`observations-edit-${record.id}`}>
             <div className="inline-detail-heading">
-              <span className="detail-label">Observações:</span>
+              <span className="detail-label">Observações</span>
               <button type="button" className="pencil-button" onClick={() => toggleEditingField('observations')} aria-label="Editar observações" title="Editar observações" aria-expanded={editingFields.observations} aria-controls={`observations-edit-${record.id}`} disabled={savingDetails}><span aria-hidden="true">✎</span></button>
             </div>
             {editingFields.observations ? (
@@ -740,7 +750,7 @@ export default function PetRecordCard({
                 <textarea id={`observations-${record.id}`} name="observations" rows={3} value={observations} onChange={(event) => { const value = event.target.value; setObservations(value); setDirtyFields((current) => ({ ...current, observations: value !== (record.observations ?? '') })); setDetailsErrors((current) => ({ ...current, observations: undefined })); }} aria-invalid={Boolean(detailsErrors.observations)} aria-describedby={detailsErrors.observations ? `observations-error-${record.id}` : undefined} disabled={savingDetails} />
                 {detailsErrors.observations && <span className="field-error" id={`observations-error-${record.id}`} role="alert">{detailsErrors.observations}</span>}
               </div>
-            ) : <p className="record-address-value">{observations || 'Nenhuma observação'}</p>}
+            ) : <p className="detail-value">{observations || 'Nenhuma observação'}</p>}
           </div>
 
           <fieldset className="payment-fieldset details-payment" id={`payment-edit-${record.id}`}>
@@ -760,7 +770,7 @@ export default function PetRecordCard({
           {paymentStatus === 'pendente' && (
             <div className="inline-detail" id={`outstanding-edit-${record.id}`}>
               <div className="inline-detail-heading">
-                <span className="detail-label">Valor pendente:</span>
+                <span className="detail-label">Valor pendente</span>
                 <button type="button" className="pencil-button" onClick={() => toggleEditingField('outstandingAmount')} aria-label="Editar valor pendente" title="Editar valor pendente" aria-expanded={editingFields.outstandingAmount} aria-controls={`outstanding-edit-${record.id}`} disabled={savingDetails}><span aria-hidden="true">✎</span></button>
               </div>
               {editingFields.outstandingAmount ? (
@@ -769,13 +779,13 @@ export default function PetRecordCard({
                   <input id={`outstanding-${record.id}`} name="outstandingAmount" type="number" min="0.01" step="0.01" value={outstandingAmount} onChange={(event) => { const value = event.target.value; const originalAmount = record.outstandingAmount == null ? '' : String(record.outstandingAmount); setOutstandingAmount(value); setDirtyFields((current) => ({ ...current, outstandingAmount: value !== originalAmount })); setDetailsErrors((current) => ({ ...current, outstandingAmount: undefined })); }} aria-invalid={Boolean(detailsErrors.outstandingAmount)} aria-describedby={detailsErrors.outstandingAmount ? `outstanding-error-${record.id}` : undefined} disabled={savingDetails} />
                   {detailsErrors.outstandingAmount && <span className="field-error" id={`outstanding-error-${record.id}`} role="alert">{detailsErrors.outstandingAmount}</span>}
                 </div>
-              ) : <p className="record-address-value">{outstandingAmount ? Number(outstandingAmount).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) : 'Não informado'}</p>}
+              ) : <p className="detail-value">{outstandingAmount ? Number(outstandingAmount).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) : 'Não informado'}</p>}
             </div>
           )}
 
           <div className="inline-detail" id={`delivery-fee-edit-${record.id}`}>
             <div className="inline-detail-heading">
-              <span className="detail-label">Valor da tele:</span>
+              <span className="detail-label">Valor da tele</span>
               <button type="button" className="pencil-button" onClick={() => toggleEditingField('deliveryFeeAmount')} aria-label="Editar valor da tele" title="Editar valor da tele" aria-expanded={editingFields.deliveryFeeAmount} aria-controls={`delivery-fee-edit-${record.id}`} disabled={savingDetails}><span aria-hidden="true">✎</span></button>
             </div>
             {editingFields.deliveryFeeAmount ? (
@@ -802,7 +812,7 @@ export default function PetRecordCard({
                 {detailsErrors.deliveryFeeAmount && <span className="field-error" id={`delivery-fee-error-${record.id}`} role="alert">{detailsErrors.deliveryFeeAmount}</span>}
               </div>
             ) : (
-              <p className="record-address-value">
+              <p className="detail-value">
                 {deliveryFeeAmount
                   ? Number(deliveryFeeAmount).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
                   : 'Não informado'}
@@ -815,28 +825,36 @@ export default function PetRecordCard({
         </form>
       ) : (
         <>
-          <p className="record-address">
-            <span className="detail-label">Endereço:</span>{' '}
-            <span className="record-address-row">
-              <span>{record.address}</span>
-              {!readOnly && !editable && record.address.trim() && (
-                <a
-                  className="waze-navigation-icon"
-                  href={buildWazeUrl(record.address)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label={`Abrir endereço no Waze: ${record.address}`}
-                  title="Abrir no Waze"
-                >
-                  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                    <path d="M12 2 4.5 20l7.5-3.2 7.5 3.2L12 2Zm0 5.1 3.8 9.2-3.8-1.6-3.8 1.6L12 7.1Z" />
-                  </svg>
-                  <span>Abrir no Waze</span>
-                </a>
-              )}
-            </span>
-          </p>
           <dl className="record-details">
+            {compact ? (
+              <div>
+                <dt>Tutor</dt>
+                <dd>{record.tutor || 'Não informado'}</dd>
+              </div>
+            ) : null}
+            <div>
+              <dt>Endereço</dt>
+              <dd>
+                <span className="record-address-row">
+                  <span>{record.address || 'Não informado'}</span>
+                  {!readOnly && !editable && record.address.trim() && (
+                    <a
+                      className="waze-navigation-icon"
+                      href={buildWazeUrl(record.address)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`Abrir endereço no Waze: ${record.address}`}
+                      title="Abrir no Waze"
+                    >
+                      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                        <path d="M12 2 4.5 20l7.5-3.2 7.5 3.2L12 2Zm0 5.1 3.8 9.2-3.8-1.6-3.8 1.6L12 7.1Z" />
+                      </svg>
+                      <span>Abrir no Waze</span>
+                    </a>
+                  )}
+                </span>
+              </dd>
+            </div>
             <div><dt>Data da coleta</dt><dd>{formatPickupDate(record.pickupDate || 'Não informada')}</dd></div>
             <div><dt>Horário da coleta</dt><dd>{record.pickupTime || 'Não informado'}</dd></div>
             {record.observations && <div><dt>Observações</dt><dd>{record.observations}</dd></div>}
@@ -926,24 +944,24 @@ export default function PetRecordCard({
             <p className="record-compact-tutor"><span className="sr-only">Tutor: </span>{record.tutor}</p>
             <p className="record-compact-address"><span className="sr-only">Endereço: </span>{record.address}</p>
           </div>
-          <div className="record-card-compact-meta">
-            {isActiveTrip && <span className="active-trip-badge">Em rota</span>}
+        </div>
+        <div className="record-card-compact-badges" aria-label="Status e pagamento">
+          {isActiveTrip ? (
+            <span className="active-trip-badge">Em rota</span>
+          ) : (
             <span className={`operational-status operational-status-${operationalStatusTone}`}>
               {operationalStatus}
             </span>
-            <span
-              className={`payment-chip payment-chip--${record.paymentStatus ?? (record.paid ? 'pago' : 'pendente')}`}
-            >
-              {(record.paymentStatus ?? (record.paid ? 'pago' : 'pendente')) === 'indo_para_banho'
-                ? 'Indo para banho'
-                : (record.paymentStatus ?? (record.paid ? 'pago' : 'pendente')) === 'pago'
-                  ? 'Pago'
-                  : 'Pendente'}
-            </span>
-          </div>
-        </div>
-        <div className="record-card-compact-actions">
-          {!detailsOpen && renderNotifyButton('compact')}
+          )}
+          <span
+            className={`payment-chip payment-chip--${record.paymentStatus ?? (record.paid ? 'pago' : 'pendente')}`}
+          >
+            {(record.paymentStatus ?? (record.paid ? 'pago' : 'pendente')) === 'indo_para_banho'
+              ? 'Indo para banho'
+              : (record.paymentStatus ?? (record.paid ? 'pago' : 'pendente')) === 'pago'
+                ? 'Pago'
+                : 'Pendente'}
+          </span>
           <button
             ref={detailsToggleRef}
             type="button"
@@ -955,6 +973,11 @@ export default function PetRecordCard({
             Exibir detalhes
           </button>
         </div>
+        {!detailsOpen && canNotifyDriver ? (
+          <div className="record-card-compact-actions">
+            {renderNotifyButton('compact')}
+          </div>
+        ) : null}
         {!detailsOpen && notifyMessage && <p className="form-success" role="status">{notifyMessage}</p>}
         {!detailsOpen && notifyError && <p className="status-error" role="alert">{notifyError}</p>}
       </article>

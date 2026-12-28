@@ -24,7 +24,9 @@ function daysInMonth(year: number, month: number): number {
 
 function formatMonthYear(year: number, month: number): string {
   const date = new Date(year, month - 1, 1);
-  return new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric' }).format(date);
+  const raw = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric' }).format(date);
+  // Capitalize only the month name ("dezembro de 2026" → "Dezembro de 2026").
+  return raw.replace(/^\p{L}/u, (letter) => letter.toLocaleUpperCase('pt-BR'));
 }
 
 function formatFullDatePtBr(value: string): string {

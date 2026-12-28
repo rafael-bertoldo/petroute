@@ -57,7 +57,6 @@ export default function AppShell({ theme, onToggleTheme, children }: AppShellPro
         <aside className="app-sidebar">
           <div className="brand-row">
             <Link className="brand" to="/agenda" aria-label="PetRoute — ir para a Agenda">
-              <img className="brand-logo" src="/icons/icon-192.png" alt="" width={28} height={28} />
               <span className="brand-name">PetRoute</span>
             </Link>
           </div>
@@ -69,9 +68,12 @@ export default function AppShell({ theme, onToggleTheme, children }: AppShellPro
               type="button"
               className="primary-button global-create-button"
               onClick={openRegistration}
+              aria-label="Cadastrar"
             >
               <span aria-hidden="true">+</span>
-              <span>Cadastrar</span>
+              <span className="global-create-label" aria-hidden="true">
+                Cadastrar
+              </span>
             </button>
             <ThemeToggle theme={theme} onToggle={onToggleTheme} />
             <div className="sidebar-account" aria-label="Conta">
@@ -85,6 +87,7 @@ export default function AppShell({ theme, onToggleTheme, children }: AppShellPro
                 className="secondary-button sidebar-logout-button"
                 onClick={() => void handleLogout()}
                 disabled={loggingOut}
+                title={user?.email ? `Sair (${user.email})` : 'Sair'}
               >
                 {loggingOut ? 'Saindo...' : 'Sair'}
               </button>

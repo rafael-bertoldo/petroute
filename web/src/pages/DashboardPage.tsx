@@ -181,10 +181,15 @@ export default function DashboardPage() {
               emptyHint="Sem quilometragem estimada nesta semana."
             />
             <DashboardWeekBarChart
-              title="Valor das teles"
+              title="Valor das teles (R$)"
               metric="deliveryFeesTotal"
               days={metrics.daily}
-              formatValue={formatBrl}
+              formatValue={(value) =>
+                value.toLocaleString('pt-BR', {
+                  minimumFractionDigits: 0,
+                  maximumFractionDigits: 0,
+                })
+              }
               emptyHint={
                 metrics.hasDeliveryFeeTiers
                   ? 'Nenhuma tele resolvida nesta semana.'

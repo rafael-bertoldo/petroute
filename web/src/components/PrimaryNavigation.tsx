@@ -9,8 +9,8 @@ const DESTINATIONS = [
   // Keep the destination entry so /motorista can be re-enabled in the sidebar later.
   { to: '/motorista', label: 'Motorista', Icon: DriverIcon, hidden: true },
   { to: '/motoristas', label: 'Motoristas', Icon: ReceptionIcon },
-  { to: '/mapa', label: 'Mapa em tempo real', Icon: MapIcon },
-  { to: '/configuracoes', label: 'Configurações', Icon: SettingsIcon },
+  { to: '/mapa', label: 'Mapa', Icon: MapIcon, ariaLabel: 'Mapa em tempo real' },
+  { to: '/configuracoes', label: 'Config', Icon: SettingsIcon, ariaLabel: 'Configurações' },
 ] as const;
 
 function navLinkClass({ isActive }: { isActive: boolean }): string {
@@ -22,14 +22,21 @@ export default function PrimaryNavigation() {
     <nav className="primary-nav" aria-label="Navegação principal">
       <ul className="primary-nav-list">
         {DESTINATIONS.filter((destination) => !('hidden' in destination && destination.hidden)).map(
-          ({ to, label, Icon }) => (
-            <li key={to}>
-              <NavLink to={to} className={navLinkClass}>
-                <Icon className="primary-nav-icon" />
-                <span className="primary-nav-label">{label}</span>
-              </NavLink>
-            </li>
-          ),
+          (destination) => {
+            const { to, label, Icon } = destination;
+            const ariaLabel =
+              'ariaLabel' in destination && typeof destination.ariaLabel === 'string'
+                ? destination.ariaLabel
+                : label;
+            return (
+              <li key={to}>
+                <NavLink to={to} className={navLinkClass} aria-label={ariaLabel}>
+                  <Icon className="primary-nav-icon" />
+                  <span className="primary-nav-label">{label}</span>
+                </NavLink>
+              </li>
+            );
+          },
         )}
       </ul>
     </nav>

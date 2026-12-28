@@ -523,6 +523,8 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
         aria-busy={saving}
         noValidate
       >
+        <section className="form-section" aria-labelledby={`${idPrefix}-section-tutor`}>
+          <h3 className="form-section-title" id={`${idPrefix}-section-tutor`}>Tutor e endereço</h3>
         <div className="form-field tutor-autocomplete-field" ref={tutorFieldRef}>
           <label htmlFor={`${idPrefix}-tutor`}>Nome do tutor</label>
           <input
@@ -629,7 +631,10 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
             </div>
           )}
         </div>
+        </section>
 
+        <section className="form-section" aria-labelledby={`${idPrefix}-section-pickup`}>
+          <h3 className="form-section-title" id={`${idPrefix}-section-pickup`}>Coleta</h3>
         <div className="form-row">
           <div className="form-field">
             <label htmlFor={`${idPrefix}-pickup-date`}>Data da coleta</label>
@@ -691,39 +696,48 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
             disabled={saving}
           />
         </div>
+        </section>
 
-        <fieldset className="payment-fieldset">
-          <legend>Pagamento</legend>
-          <label className="radio-row">
-            <input
-              type="radio"
-              name={`${idPrefix}-paymentStatus`}
-              checked={paymentStatus === 'pago'}
-              onChange={() => handlePaymentStatusChange('pago')}
-              disabled={saving}
-            />
-            Pago
-          </label>
-          <label className="radio-row">
-            <input
-              type="radio"
-              name={`${idPrefix}-paymentStatus`}
-              checked={paymentStatus === 'pendente'}
-              onChange={() => handlePaymentStatusChange('pendente')}
-              disabled={saving}
-            />
-            Pendente
-          </label>
-          <label className="radio-row">
-            <input
-              type="radio"
-              name={`${idPrefix}-paymentStatus`}
-              checked={paymentStatus === 'indo_para_banho'}
-              onChange={() => handlePaymentStatusChange('indo_para_banho')}
-              disabled={saving}
-            />
-            Indo para banho
-          </label>
+        <section className="form-section" aria-labelledby={`${idPrefix}-section-payment`}>
+          <h3 className="form-section-title" id={`${idPrefix}-section-payment`}>Pagamento e tele</h3>
+        <fieldset className="payment-fieldset payment-choice">
+          <legend className="sr-only">Status do pagamento</legend>
+          <div
+            className="payment-choice-group"
+            role="radiogroup"
+            aria-label="Status do pagamento"
+          >
+            <label className={`payment-choice-option${paymentStatus === 'pago' ? ' payment-choice-option--selected' : ''}`}>
+              <input
+                type="radio"
+                name={`${idPrefix}-paymentStatus`}
+                checked={paymentStatus === 'pago'}
+                onChange={() => handlePaymentStatusChange('pago')}
+                disabled={saving}
+              />
+              <span>Pago</span>
+            </label>
+            <label className={`payment-choice-option${paymentStatus === 'pendente' ? ' payment-choice-option--selected' : ''}`}>
+              <input
+                type="radio"
+                name={`${idPrefix}-paymentStatus`}
+                checked={paymentStatus === 'pendente'}
+                onChange={() => handlePaymentStatusChange('pendente')}
+                disabled={saving}
+              />
+              <span>Pendente</span>
+            </label>
+            <label className={`payment-choice-option${paymentStatus === 'indo_para_banho' ? ' payment-choice-option--selected' : ''}`}>
+              <input
+                type="radio"
+                name={`${idPrefix}-paymentStatus`}
+                checked={paymentStatus === 'indo_para_banho'}
+                onChange={() => handlePaymentStatusChange('indo_para_banho')}
+                disabled={saving}
+              />
+              <span>Indo para banho</span>
+            </label>
+          </div>
           {paymentStatus === 'pendente' && (
             <div className="form-field">
               <label htmlFor={`${idPrefix}-outstanding-amount`}>Valor pendente</label>
@@ -838,9 +852,12 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
             </span>
           )}
         </div>
+        </section>
 
+        <section className="form-section" aria-labelledby={`${idPrefix}-section-pets`}>
+          <h3 className="form-section-title" id={`${idPrefix}-section-pets`}>Pets</h3>
         <div className="form-field">
-          <label htmlFor={`${idPrefix}-pet-0`}>Pets</label>
+          <label className="sr-only" htmlFor={`${idPrefix}-pet-0`}>Pets</label>
           <div className="pet-inputs">
             {pets.map((pet, index) => (
               <div className="pet-row" key={index}>
@@ -881,6 +898,7 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
             </span>
           )}
         </div>
+        </section>
 
         {errorMessage && (
           <p className="form-error" role="alert">
