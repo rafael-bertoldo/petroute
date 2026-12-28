@@ -10,10 +10,10 @@ export class LoginRateLimitService {
   // Injectable field so tests can override clock without DI changes.
   now: () => number = () => Date.now();
 
-  private key(ip: string, email: string): string {
+  private key(ip: string, email: string, kind: 'login' | 'signup' = 'login'): string {
     const normalizedIp = (ip || 'unknown').trim().toLowerCase();
     const normalizedEmail = (email || '').trim().toLowerCase();
-    return `${normalizedIp}::${normalizedEmail}`;
+    return `${kind}::${normalizedIp}::${normalizedEmail}`;
   }
 
   private pruneIfExpired(key: string, state: AttemptState, now: number) {
@@ -28,8 +28,8 @@ export class LoginRateLimitService {
     return false;
   }
 
-  isBlocked(ip: string, email: string): boolean {
-    const key = this.key(ip, email);
+  isBlocked(ip: string, email: string, kind: 'login' | 'signup' = 'login'): boolean {
+    const key = this.key(ip, email, kind);
     const state = this.attempts.get(key);
     if (!state) return false;
     const now = this.now();
@@ -37,8 +37,8 @@ export class LoginRateLimitService {
     return state.blockedUntil > now;
   }
 
-  recordFailure(ip: string, email: string): void {
-    const key = this.key(ip, email);
+  recordFailure(ip: string, email: string, kind: 'login' | 'signup' = 'login'): void {
+    const key = this.key(ip, email, kind);
     const now = this.now();
     const existing = this.attempts.get(key);
     if (!existing || this.pruneIfExpired(key, existing, now)) {
@@ -60,8 +60,8 @@ export class LoginRateLimitService {
     this.attempts.set(key, existing);
   }
 
-  clear(ip: string, email: string): void {
-    this.attempts.delete(this.key(ip, email));
+  clear(ip: string, email: string, kind: 'login' | 'signup' = 'login'): void {
+    this.attempts.delete(this.key(ip, email, kind));
   }
 
   // For tests / operational visibility (not exposed by API).

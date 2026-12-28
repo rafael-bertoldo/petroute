@@ -7,6 +7,11 @@
     "icon": "./assets/icon.png",
     "scheme": "petroute",
     "userInterfaceStyle": "automatic",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#5B21B6"
+    },
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.petroute.motorista",
@@ -17,7 +22,7 @@
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#5B21B6",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
@@ -51,7 +56,7 @@
       [
         "expo-notifications",
         {
-          "color": "#ffffff"
+          "color": "#5B21B6"
         }
       ],
       [

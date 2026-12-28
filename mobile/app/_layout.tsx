@@ -7,7 +7,7 @@ import {
   type Theme,
 } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { StyleSheet, View } from 'react-native';
+import { Image, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { AuthProvider, useAuth } from '../src/auth/AuthProvider';
@@ -22,6 +22,21 @@ import { useAppTheme } from '../src/hooks/useAppTheme';
 import '../src/location/backgroundLocationTask';
 import { queryClient } from '../src/query/queryClient';
 import type { AppTheme } from '../src/theme/tokens';
+
+const headerMark = require('../assets/logo-mark.png');
+
+function HeaderTitle({ title, color }: { title: string; color: string }) {
+  return (
+    <View style={headerStyles.row} accessibilityRole="header">
+      <View style={headerStyles.markSurface}>
+        <Image source={headerMark} style={headerStyles.mark} accessibilityIgnoresInvertColors />
+      </View>
+      <Text style={[headerStyles.title, { color }]} numberOfLines={1}>
+        {title}
+      </Text>
+    </View>
+  );
+}
 
 /**
  * Must live inside `QueryClientProvider`: it wires online/focus managers and
@@ -69,6 +84,9 @@ function DriverShell({ theme }: { theme: AppTheme }) {
             headerTitleStyle: { fontSize: 18, fontWeight: '700' },
             headerShadowVisible: false,
             contentStyle: { backgroundColor: theme.colors.background },
+            headerTitle: ({ children }) => (
+              <HeaderTitle title={typeof children === 'string' ? children : 'PetRoute'} color={theme.colors.primary} />
+            ),
           }}
         >
           <Stack.Screen name="index" options={{ title: 'Pets do dia' }} />
@@ -110,5 +128,32 @@ export default function RootLayout() {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
+  },
+});
+
+const headerStyles = StyleSheet.create({
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    maxWidth: 260,
+  },
+  markSurface: {
+    width: 28,
+    height: 28,
+    borderRadius: 6,
+    overflow: 'hidden',
+    backgroundColor: '#F7F8FC',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  mark: {
+    width: 22,
+    height: 22,
+  },
+  title: {
+    fontSize: 18,
+    fontWeight: '700',
+    flexShrink: 1,
   },
 });

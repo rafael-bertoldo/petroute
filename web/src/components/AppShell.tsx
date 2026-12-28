@@ -39,7 +39,7 @@ export default function AppShell({ theme, onToggleTheme, children }: AppShellPro
     setLoggingOut(true);
     try {
       await logout();
-      navigate('/login', { replace: true });
+      navigate('/', { replace: true });
     } finally {
       setLoggingOut(false);
     }
@@ -57,6 +57,16 @@ export default function AppShell({ theme, onToggleTheme, children }: AppShellPro
         <aside className="app-sidebar">
           <div className="brand-row">
             <Link className="brand" to="/agenda" aria-label="PetRoute — ir para a Agenda">
+              <span className="brand-logo-surface" aria-hidden="true">
+                <img
+                  className="brand-logo"
+                  src="/brand/logo-mark-128.png"
+                  width={28}
+                  height={28}
+                  alt=""
+                  decoding="async"
+                />
+              </span>
               <span className="brand-name">PetRoute</span>
             </Link>
           </div>

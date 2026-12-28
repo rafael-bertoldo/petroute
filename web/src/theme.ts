@@ -30,7 +30,7 @@ export function applyTheme(theme: Theme, persist = false): void {
   root.style.colorScheme = theme;
 
   const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-  themeColor?.setAttribute('content', theme === 'dark' ? '#111827' : '#1b4965');
+  themeColor?.setAttribute('content', theme === 'dark' ? '#0F172A' : '#5B21B6');
 
   if (persist) {
     try {

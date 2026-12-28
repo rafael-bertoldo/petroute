@@ -3,7 +3,8 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#1b4965" />
+    <meta name="theme-color" content="#5B21B6" />
+    <meta name="description" content="PetRoute — rotas inteligentes para pets. Agenda de coletas, app do motorista, mapa ao vivo e dashboard para pet shops." />
     <script>
       (() => {
         try {
@@ -14,7 +15,7 @@
           document.documentElement.dataset.theme = theme;
           document.documentElement.classList.toggle('dark', theme === 'dark');
           document.documentElement.style.colorScheme = theme;
-          document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#111827' : '#1b4965');
+          document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#0F172A' : '#5B21B6');
         } catch {
           const theme = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
           document.documentElement.dataset.theme = theme;
@@ -25,6 +26,7 @@
     </script>
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/png" href="/icons/icon-192.png" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <title>PetRoute</title>
   </head>
   <body>

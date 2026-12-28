@@ -15,6 +15,8 @@ import {
   onUnauthorized,
   refreshSession,
   setAccessToken,
+  signup as signupRequest,
+  type SignupInput,
 } from '../authSession';
 import { disconnectRealtime, setRealtimeAuthTokenGetter, syncRealtimeAuth } from '../realtime';
 import type { AuthUser } from '../types';
@@ -25,6 +27,7 @@ type AuthContextValue = {
   status: AuthStatus;
   user: AuthUser | null;
   login: (email: string, password: string) => Promise<void>;
+  signup: (input: SignupInput) => Promise<void>;
   logout: () => Promise<void>;
 };
 
@@ -94,14 +97,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     syncRealtimeAuth();
   }, []);
 
+  const signup = useCallback(async (input: SignupInput) => {
+    const result = await signupRequest(input);
+    setAccessToken(result.accessToken);
+    setUser(result.user);
+    setStatus('authenticated');
+    syncRealtimeAuth();
+  }, []);
+
   const logout = useCallback(async () => {
     await logoutSession();
     markAnonymous();
   }, [markAnonymous]);
 
   const value = useMemo<AuthContextValue>(
-    () => ({ status, user, login, logout }),
-    [status, user, login, logout],
+    () => ({ status, user, login, signup, logout }),
+    [status, user, login, signup, logout],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

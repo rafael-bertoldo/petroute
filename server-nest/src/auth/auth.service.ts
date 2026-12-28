@@ -12,6 +12,18 @@ import { badRequest } from '../common/errors';
 
 type LoginInput = { email: string; password: string };
 
+export type SignupInput = {
+  shopName: string;
+  shopAddress: string | null;
+  email: string;
+  password: string;
+};
+
+const MIN_SIGNUP_PASSWORD_LENGTH = 8;
+const MAX_SHOP_NAME_LENGTH = 120;
+const MAX_SHOP_ADDRESS_LENGTH = 300;
+const BCRYPT_COST = 12;
+
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -29,6 +41,30 @@ function readPassword(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   if (value.length < 1 || value.length > 200) return null;
   return value;
+}
+
+function readSignupPassword(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  if (value.length < MIN_SIGNUP_PASSWORD_LENGTH || value.length > 200) return null;
+  // Require at least one letter and one digit (reasonable self-service policy).
+  if (!/[A-Za-zÀ-ÿ]/.test(value) || !/\d/.test(value)) return null;
+  return value;
+}
+
+function readShopName(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const name = value.trim().replace(/\s+/g, ' ');
+  if (!name || name.length > MAX_SHOP_NAME_LENGTH) return null;
+  return name;
+}
+
+function readShopAddress(value: unknown): string | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'string') return null;
+  const address = value.trim().replace(/\s+/g, ' ');
+  if (!address) return null;
+  if (address.length > MAX_SHOP_ADDRESS_LENGTH) return null;
+  return address;
 }
 
 function hashRefreshToken(token: string): string {
@@ -62,6 +98,29 @@ export class AuthService {
     return { email: email!, password: password! };
   }
 
+  validateSignupBody(body: unknown): SignupInput {
+    if (!isObject(body)) badRequest();
+    const shopName = readShopName(body.shopName);
+    const shopAddress = readShopAddress(body.shopAddress);
+    // Reject non-string address when provided (null/undefined ok → null).
+    if (body.shopAddress !== undefined && body.shopAddress !== null && typeof body.shopAddress !== 'string') {
+      badRequest();
+    }
+    if (typeof body.shopAddress === 'string' && body.shopAddress.trim() && !shopAddress) {
+      badRequest();
+    }
+    const email = normalizeEmail(body.email);
+    const password = readSignupPassword(body.password);
+    if (!shopName || !email || !password) {
+      badRequest();
+    }
+    return { shopName: shopName!, shopAddress, email: email!, password: password! };
+  }
+
+  isSignupAvailable(env: NodeJS.ProcessEnv = process.env): boolean {
+    return readAuthConfig(env).authEnforce;
+  }
+
   private refreshMaxAgeMs(): number {
     const { refreshTtlDays } = readAuthConfig();
     return refreshTtlDays * 24 * 60 * 60 * 1000;
@@ -75,6 +134,106 @@ export class AuthService {
     const config = readAuthConfig();
     const secret = requireAccessSecret(config);
     return signAccessToken({ sub: user.id, shopId: user.shopId, role: user.role, email: user.email }, secret, config.accessTtlSeconds);
+  }
+
+  async signup(
+    input: SignupInput,
+    req: Request,
+    res: Response,
+  ): Promise<
+    | { accessToken: string; user: AuthUser; shop: { id: string; name: string; address: string | null } }
+    | { error: 'SIGNUP_UNAVAILABLE' }
+    | { error: 'EMAIL_TAKEN' }
+    | { error: 'RATE_LIMITED' }
+    | { error: 'CONFIG' }
+  > {
+    const config = readAuthConfig();
+    if (!config.authEnforce) {
+      return { error: 'SIGNUP_UNAVAILABLE' };
+    }
+
+    let secret: string;
+    try {
+      secret = requireAccessSecret(config);
+    } catch {
+      this.logger.error('Auth signup unavailable: JWT_ACCESS_SECRET is not configured');
+      return { error: 'CONFIG' };
+    }
+
+    const ip = (req.ip || req.socket?.remoteAddress || 'unknown').toString();
+    if (this.rateLimit.isBlocked(ip, input.email, 'signup')) {
+      return { error: 'RATE_LIMITED' };
+    }
+
+    const existing = await this.prisma.user.findUnique({
+      where: { email: input.email },
+      select: { id: true },
+    });
+    if (existing) {
+      this.rateLimit.recordFailure(ip, input.email, 'signup');
+      return { error: 'EMAIL_TAKEN' };
+    }
+
+    const passwordHash = await bcrypt.hash(input.password, BCRYPT_COST);
+    const refreshToken = generateRefreshToken();
+    const tokenHash = hashRefreshToken(refreshToken);
+
+    let created: { user: AuthUser; shop: { id: string; name: string; address: string | null } };
+    try {
+      created = await this.prisma.$transaction(async (tx) => {
+        const shop = await tx.shop.create({
+          data: {
+            name: input.shopName,
+            address: input.shopAddress,
+          },
+          select: { id: true, name: true, address: true },
+        });
+
+        await tx.appState.create({
+          data: { shopId: shop.id, returningToStore: false },
+        });
+
+        const user = await tx.user.create({
+          data: {
+            shopId: shop.id,
+            email: input.email,
+            passwordHash,
+            role: 'admin',
+          },
+          select: { id: true, email: true, role: true, shopId: true },
+        });
+
+        await tx.refreshSession.create({
+          data: {
+            shopId: shop.id,
+            userId: user.id,
+            tokenHash,
+            expiresAt: this.refreshExpiresAt(),
+            lastUsedAt: new Date(),
+          },
+          select: { id: true },
+        });
+
+        return { user: toAuthUser(user), shop };
+      });
+    } catch (err) {
+      // Unique email race: treat as EMAIL_TAKEN without leaking internals.
+      const code = typeof err === 'object' && err !== null && 'code' in err ? String((err as { code?: unknown }).code) : '';
+      if (code === 'P2002') {
+        this.rateLimit.recordFailure(ip, input.email, 'signup');
+        return { error: 'EMAIL_TAKEN' };
+      }
+      throw err;
+    }
+
+    this.rateLimit.clear(ip, input.email, 'signup');
+    setRefreshCookie(res, refreshToken, this.refreshMaxAgeMs());
+    const accessToken = signAccessToken(
+      { sub: created.user.id, shopId: created.user.shopId, role: created.user.role, email: created.user.email },
+      secret,
+      config.accessTtlSeconds,
+    );
+    return { accessToken, user: created.user, shop: created.shop };
   }
 
   async login(input: LoginInput, req: Request, res: Response): Promise<{ accessToken: string; user: AuthUser } | { error: 'INVALID_CREDENTIALS' } | { error: 'RATE_LIMITED' } | { error: 'CONFIG' }> {

@@ -8,10 +8,12 @@ import AgendaPage from './pages/AgendaPage';
 import DashboardPage from './pages/DashboardPage';
 import DriverPage from './pages/DriverPage';
 import DriversPage from './pages/DriversPage';
+import LandingPage from './pages/LandingPage';
 import LoginPage from './pages/LoginPage';
 import MapPage from './pages/MapPage';
 import PetsDoDiaPage from './pages/PetsDoDiaPage';
 import SettingsPage from './pages/SettingsPage';
+import SignupPage from './pages/SignupPage';
 import { applyTheme, getInitialTheme, type Theme } from './theme';
 
 function ProtectedApp() {
@@ -51,7 +53,9 @@ export default function App() {
     <BrowserRouter>
       <AuthProvider>
         <Routes>
+          <Route path="/" element={<LandingPage />} />
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/cadastro" element={<SignupPage />} />
           <Route path="/*" element={<ProtectedApp />} />
         </Routes>
       </AuthProvider>
