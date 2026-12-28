@@ -11,11 +11,15 @@ type DashboardWeekBarChartProps = {
 };
 
 const CHART_WIDTH = 360;
-const CHART_HEIGHT = 148;
-const PAD_TOP = 22;
+const CHART_HEIGHT = 172;
+const PAD_TOP = 30;
 const PAD_BOTTOM = 28;
 const PAD_X = 8;
-const BAR_GAP = 8;
+const BAR_GAP = 10;
+
+function compactLabel(raw: string, _metric: DashboardChartMetric): string {
+  return raw;
+}
 
 export default function DashboardWeekBarChart({
   title,
@@ -28,11 +32,15 @@ export default function DashboardWeekBarChart({
   const maxValue = Math.max(0, ...values);
   const plotHeight = CHART_HEIGHT - PAD_TOP - PAD_BOTTOM;
   const slotWidth = (CHART_WIDTH - PAD_X * 2) / Math.max(days.length, 1);
-  const barWidth = Math.max(12, slotWidth - BAR_GAP);
+  const barWidth = Math.max(10, slotWidth - BAR_GAP);
   const allZero = maxValue <= 0;
+  const isFee = metric === 'deliveryFeesTotal';
 
   return (
-    <figure className="dashboard-chart" aria-labelledby={`dashboard-chart-${metric}-title`}>
+    <figure
+      className={`dashboard-chart${isFee ? ' dashboard-chart--fees' : ''}`}
+      aria-labelledby={`dashboard-chart-${metric}-title`}
+    >
       <figcaption id={`dashboard-chart-${metric}-title`} className="dashboard-chart-title">
         {title}
       </figcaption>
@@ -49,7 +57,8 @@ export default function DashboardWeekBarChart({
             maxValue <= 0 ? 0 : Math.max(value > 0 ? 4 : 0, (value / maxValue) * plotHeight);
           const x = PAD_X + index * slotWidth + (slotWidth - barWidth) / 2;
           const y = PAD_TOP + (plotHeight - barHeight);
-          const label = formatValue(value);
+          const label = compactLabel(formatValue(value), metric);
+          const labelY = Math.max(12, y - 6);
 
           return (
             <g key={day.date} className={day.isToday ? 'dashboard-chart-day is-today' : 'dashboard-chart-day'}>
@@ -64,7 +73,7 @@ export default function DashboardWeekBarChart({
               <text
                 className="dashboard-chart-value"
                 x={x + barWidth / 2}
-                y={Math.max(12, y - 6)}
+                y={labelY}
                 textAnchor="middle"
               >
                 {label}

@@ -194,9 +194,7 @@ describe('daily list screen', () => {
     expect(await screen.findByText('Rex · Mimi')).toBeOnTheScreen();
     expect(screen.getByText('Tutor: Maria')).toBeOnTheScreen();
     expect(screen.getByText('Rua A, 123')).toBeOnTheScreen();
-    expect(screen.getByText('Data da coleta')).toBeOnTheScreen();
     expect(screen.getAllByText('03/12/26').length).toBeGreaterThan(0);
-    expect(screen.getByText('Horário da coleta')).toBeOnTheScreen();
     expect(screen.getByText('14:30')).toBeOnTheScreen();
     expect(screen.getByText('Em rota')).toBeOnTheScreen();
     expect(
@@ -207,9 +205,8 @@ describe('daily list screen', () => {
         'Rex e Mimi. Tutor: Maria. Em rota. Distância e tempo ida e volta: Estimativa indisponível. Status: Retirada: a caminho',
       ),
     ).toBeOnTheScreen();
-    expect(screen.getByText('Distância e tempo (ida e volta)')).toBeOnTheScreen();
     expect(screen.getByTestId('record-estimate-rec-1')).toHaveTextContent(
-      'Estimativa indisponível',
+      'Ida e volta: Estimativa indisponível',
     );
 
     // Card A7 owns mutations and card A8 owns Waze: neither exists yet.
@@ -261,7 +258,7 @@ describe('daily list screen', () => {
 
     expect(await screen.findByText('Rex')).toBeOnTheScreen();
     expect(screen.queryByText('Mimi')).toBeNull();
-    expect(screen.getByText('Pets de hoje')).toBeOnTheScreen();
+    expect(screen.getByText('Em andamento hoje')).toBeOnTheScreen();
   });
 
   it('shows the today empty state when there are only future or past records', async () => {

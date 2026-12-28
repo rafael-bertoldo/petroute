@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { getTodayIsoDate } from '../date';
+import { ChevronLeftIcon, ChevronRightIcon } from './icons';
 
 const WEEKDAY_LABELS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 
@@ -23,7 +24,9 @@ function daysInMonth(year: number, month: number): number {
 
 function formatMonthYear(year: number, month: number): string {
   const date = new Date(year, month - 1, 1);
-  return new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric' }).format(date);
+  const raw = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric' }).format(date);
+  // Capitalize only the month name ("dezembro de 2026" → "Dezembro de 2026").
+  return raw.replace(/^\p{L}/u, (letter) => letter.toLocaleUpperCase('pt-BR'));
 }
 
 function formatFullDatePtBr(value: string): string {
@@ -99,7 +102,7 @@ export default function MonthCalendar({
           aria-label="Mês anterior"
           onClick={() => go(-1)}
         >
-          ‹
+          <ChevronLeftIcon className="month-calendar-nav-icon" />
         </button>
         <h2 className="month-calendar-title" aria-live="polite">
           {formatMonthYear(year, month)}
@@ -110,7 +113,7 @@ export default function MonthCalendar({
           aria-label="Próximo mês"
           onClick={() => go(1)}
         >
-          ›
+          <ChevronRightIcon className="month-calendar-nav-icon" />
         </button>
       </div>
 

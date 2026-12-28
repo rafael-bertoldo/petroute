@@ -37,9 +37,8 @@ export default function MapPage() {
   return (
     <section className="page">
       <header className="page-header">
-        <p className="page-kicker">Rastreamento</p>
         <h1>Mapa em tempo real</h1>
-        <p className="page-description">Acompanhamento operacional do motorista.</p>
+        <p className="page-description">Localização e paradas do motorista.</p>
       </header>
 
       <div className="map-layout">

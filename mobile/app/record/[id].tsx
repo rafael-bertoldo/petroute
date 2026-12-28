@@ -358,11 +358,16 @@ function DetailContent({
         style={[
           styles.statusBlock,
           {
-            backgroundColor: theme.colors.surface,
-            borderColor: activeTrip ? theme.colors.info : theme.colors.border,
+            backgroundColor: activeTrip ? theme.colors.infoSurface : theme.colors.surface,
+            borderColor: activeTrip ? theme.colors.infoBorder : theme.colors.border,
+            borderLeftWidth: activeTrip ? 4 : StyleSheet.hairlineWidth,
+            borderLeftColor: activeTrip ? theme.colors.info : theme.colors.border,
           },
         ]}
       >
+        <Text style={[styles.timeHero, { color: theme.colors.text }]}>
+          {pickupTime}
+        </Text>
         <View style={styles.statusRow}>
           {activeTrip && (
             <View
@@ -380,6 +385,9 @@ function DetailContent({
             Status: {operationalStatus.label}
           </Text>
         </View>
+        <Text style={[styles.addressHero, { color: theme.colors.text }]}>
+          {record.address || 'Endereço não informado'}
+        </Text>
         {completed && (
           <Text
             style={[styles.completedNote, { color: theme.colors.textMuted }]}
@@ -495,7 +503,7 @@ function DetailContent({
         {hasAddress && (
           <ActionButton
             testID="waze-action"
-            variant="secondary"
+            variant={activeTrip ? 'primary' : 'secondary'}
             label="Abrir no Waze"
             accessibilityLabel={`Abrir endereço no Waze: ${record.address.trim()}`}
             onPress={() => {
@@ -630,6 +638,16 @@ const styles = StyleSheet.create({
     borderRadius: radii.lg,
     padding: spacing.md,
     gap: spacing.sm,
+  },
+  timeHero: {
+    fontSize: 28,
+    fontWeight: '800',
+    letterSpacing: -0.5,
+  },
+  addressHero: {
+    fontSize: 16,
+    lineHeight: 22,
+    fontWeight: '600',
   },
   statusRow: {
     flexDirection: 'row',

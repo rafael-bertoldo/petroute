@@ -364,9 +364,8 @@ export default function DriversPage() {
     <section className="page drivers-page">
       <div className="page-header-row">
         <header className="page-header">
-          <p className="page-kicker">Frota</p>
           <h1>Motoristas</h1>
-          <p className="page-description">Convites e aparelhos do aplicativo do motorista.</p>
+          <p className="page-description">Convites e aparelhos vinculados.</p>
         </header>
         <div className="header-actions">
           <button
@@ -650,7 +649,7 @@ export default function DriversPage() {
                   ) : (
                     <button
                       type="button"
-                      className="danger-button"
+                      className="secondary-button danger-button-secondary"
                       aria-haspopup="dialog"
                       aria-expanded="false"
                       aria-label={`Revogar ${name}`}
