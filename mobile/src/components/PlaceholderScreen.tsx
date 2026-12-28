@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { ScrollView, StyleSheet, Text } from 'react-native';
 
+import { BrandBackdrop } from './BrandBackdrop';
 import { useAppTheme } from '../hooks/useAppTheme';
 import { spacing } from '../theme/tokens';
 
@@ -24,21 +25,23 @@ export function PlaceholderScreen({
   const theme = useAppTheme();
 
   return (
-    <ScrollView
-      style={{ backgroundColor: theme.colors.background }}
-      contentContainerStyle={styles.content}
-      contentInsetAdjustmentBehavior="automatic"
-    >
-      <Text style={[styles.eyebrow, { color: theme.colors.textMuted }]}>{eyebrow}</Text>
-      <Text
-        accessibilityRole="header"
-        style={[styles.title, { color: theme.colors.text }]}
+    <BrandBackdrop>
+      <ScrollView
+        style={{ backgroundColor: 'transparent' }}
+        contentContainerStyle={styles.content}
+        contentInsetAdjustmentBehavior="automatic"
       >
-        {title}
-      </Text>
-      <Text style={[styles.description, { color: theme.colors.textMuted }]}>{description}</Text>
-      {children}
-    </ScrollView>
+        <Text style={[styles.eyebrow, { color: theme.colors.textMuted }]}>{eyebrow}</Text>
+        <Text
+          accessibilityRole="header"
+          style={[styles.title, { color: theme.colors.text }]}
+        >
+          {title}
+        </Text>
+        <Text style={[styles.description, { color: theme.colors.textMuted }]}>{description}</Text>
+        {children}
+      </ScrollView>
+    </BrandBackdrop>
   );
 }
 

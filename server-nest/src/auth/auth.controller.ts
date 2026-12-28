@@ -31,9 +31,48 @@ function configError(): never {
   );
 }
 
+function signupUnavailable(): never {
+  throw new HttpException(
+    {
+      error: {
+        code: 'SIGNUP_UNAVAILABLE',
+        message: 'O cadastro de novas lojas ainda não está disponível.',
+      },
+    },
+    HttpStatus.FORBIDDEN,
+  );
+}
+
+function emailTaken(): never {
+  throw new HttpException(
+    { error: { code: 'EMAIL_TAKEN', message: 'Este e-mail já está em uso.' } },
+    HttpStatus.CONFLICT,
+  );
+}
+
 @Controller('api/auth')
 export class AuthController {
   constructor(private readonly auth: AuthService) {}
+
+  @Get('signup-availability')
+  @HttpCode(HttpStatus.OK)
+  signupAvailability() {
+    return { available: this.auth.isSignupAvailable() };
+  }
+
+  @Post('signup')
+  @HttpCode(HttpStatus.CREATED)
+  async signup(@Body() body: unknown, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const input = this.auth.validateSignupBody(body);
+    const result = await this.auth.signup(input, req, res);
+    if ('error' in result) {
+      if (result.error === 'SIGNUP_UNAVAILABLE') signupUnavailable();
+      if (result.error === 'EMAIL_TAKEN') emailTaken();
+      if (result.error === 'RATE_LIMITED') rateLimited();
+      configError();
+    }
+    return { accessToken: result.accessToken, user: result.user, shop: result.shop };
+  }
 
   @Post('login')
   @HttpCode(HttpStatus.OK)

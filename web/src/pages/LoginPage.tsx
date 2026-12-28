@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { AuthApiError } from '../authSession';
 import { useAuth } from '../hooks/AuthProvider';
 
@@ -13,7 +13,13 @@ function safeFromPath(state: unknown): string {
   if (typeof state !== 'object' || state === null) return DEFAULT_AUTHENTICATED_PATH;
   const from = (state as LocationState).from;
   const pathname = typeof from?.pathname === 'string' ? from.pathname : '';
-  if (!pathname.startsWith('/') || pathname.startsWith('//') || pathname === '/login') {
+  if (
+    !pathname.startsWith('/') ||
+    pathname.startsWith('//') ||
+    pathname === '/login' ||
+    pathname === '/cadastro' ||
+    pathname === '/'
+  ) {
     return DEFAULT_AUTHENTICATED_PATH;
   }
   return `${pathname}${from?.search ?? ''}${from?.hash ?? ''}`;
@@ -70,11 +76,17 @@ export default function LoginPage() {
 
   if (status === 'loading') {
     return (
-      <main className="login-page" aria-busy="true">
-        <div className="login-card">
-          <p className="login-brand">
-            <span className="login-brand-name">PetRoute</span>
-          </p>
+      <main className="auth-screen" aria-busy="true">
+        <div className="auth-card">
+          <div className="auth-logo-panel">
+            <img
+              className="auth-full-logo"
+              src="/brand/logo-full-on-light-280.png"
+              width={160}
+              height={152}
+              alt="PetRoute"
+            />
+          </div>
           <p className="page-description">Carregando sessão...</p>
         </div>
       </main>
@@ -86,12 +98,19 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="login-page">
-      <div className="login-card">
+    <main className="auth-screen">
+      <div className="auth-card">
         <div className="login-header">
-          <p className="login-brand">
-            <span className="login-brand-name">PetRoute</span>
-          </p>
+          <div className="auth-logo-panel">
+            <img
+              className="auth-full-logo"
+              src="/brand/logo-full-on-light-280.png"
+              width={180}
+              height={171}
+              alt="PetRoute — rotas inteligentes para pets"
+              decoding="async"
+            />
+          </div>
           <h1>Entrar</h1>
           <p className="page-description">Painel da recepção</p>
         </div>
@@ -126,11 +145,20 @@ export default function LoginPage() {
             />
           </div>
 
-          {error && <p className="form-error" role="alert">{error}</p>}
+          {error && (
+            <p className="form-error" role="alert">
+              {error}
+            </p>
+          )}
 
           <button type="submit" className="primary-button login-submit" disabled={submitting}>
             {submitting ? 'Entrando...' : 'Entrar'}
           </button>
+
+          <p className="auth-alt-links">
+            <Link to="/cadastro">Cadastrar minha loja</Link>
+            <Link to="/">Voltar ao início</Link>
+          </p>
         </form>
       </div>
     </main>

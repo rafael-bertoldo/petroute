@@ -1,11 +1,12 @@
 {
   "name": "PetRoute",
   "short_name": "PetRoute",
-  "start_url": "/motorista",
+  "description": "Rotas inteligentes para pets — painel da recepção",
+  "start_url": "/agenda",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#f5f7fa",
-  "theme_color": "#1b4965",
+  "background_color": "#F7F8FC",
+  "theme_color": "#5B21B6",
   "icons": [
     {
       "src": "/icons/icon-192.png",

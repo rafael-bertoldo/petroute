@@ -55,6 +55,7 @@ Não reabrir:
 
 - Primeiro admin: seed idempotente por variáveis de ambiente. Preferir `ADMIN_PASSWORD_HASH`; `ADMIN_PASSWORD` é fallback de bootstrap. Não há senha padrão no código.
 - `AUTH_ENFORCE` é a flag de rollout, padrão `false`. Ligar só depois do smoke. Rollback da exigência é desligar a flag.
+- Cadastro self-service de novas lojas (`POST /api/auth/signup`) só funciona com `AUTH_ENFORCE=true`. Com a flag desligada, a API responde `403 SIGNUP_UNAVAILABLE` e a UI pública informa que o cadastro ainda não está disponível. Não criar lojas multi-tenant com a flag off (fallback da loja padrão + rooms `role:*` compartilhadas).
 - Unicidade de e-mail é global.
 - Refresh tokens vivem no Postgres, com rotação e revogação.
 - Convite do motorista: TTL padrão 24 h, configurável por `DRIVER_INVITE_TTL_HOURS`. Um convite novo **não** revoga um aparelho já ativo.

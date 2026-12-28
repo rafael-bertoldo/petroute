@@ -3,9 +3,10 @@ import { PrismaService } from '../prisma/prisma.service';
 import { STORE_ADDRESS } from '../records/pickup-estimator.service';
 
 /**
- * Transitional helper for AUTH-01 (single-shop runtime, no request identity yet).
- * Resolves and caches the default shop id so existing endpoints keep working after
- * shopId becomes required. AUTH-02+ will replace this with request-scoped shop context.
+ * Fallback shop resolver used only when AUTH_ENFORCE=false (no request actor).
+ * Returns the earliest shop by createdAt so legacy unauthenticated clients keep working.
+ * With AUTH_ENFORCE=true, business routes must use the actor/JWT shopId — never this helper —
+ * so self-service shops stay isolated from the default/seed shop.
  */
 @Injectable()
 export class ShopService {

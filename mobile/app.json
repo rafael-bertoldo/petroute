@@ -2,7 +2,7 @@
   "expo": {
     "name": "PetRoute Motorista",
     "slug": "petroute-motorista",
-    "version": "1.0.1",
+    "version": "1.0.2",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "scheme": "petroute",
@@ -17,7 +17,7 @@
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#F7F8FC",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
@@ -41,6 +41,15 @@
       "expo-router",
       "expo-status-bar",
       [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#F7F8FC"
+        }
+      ],
+      [
         "expo-camera",
         {
           "cameraPermission": "O PetRoute Motorista usa a câmera para ler o QR do convite e vincular o aparelho.",
@@ -51,7 +60,7 @@
       [
         "expo-notifications",
         {
-          "color": "#ffffff"
+          "color": "#5B21B6"
         }
       ],
       [

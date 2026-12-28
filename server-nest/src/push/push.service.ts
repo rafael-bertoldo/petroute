@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { isAuthEnforced } from '../auth/auth.config';
 import { PrismaService } from '../prisma/prisma.service';
 import { ShopService } from '../shop/shop.service';
+import { resolveShopIdOrDefault } from '../shop/resolve-shop-id';
 
 type PushPlatform = 'android' | 'ios';
 type PushClient = 'driver';
@@ -31,8 +32,7 @@ export class PushService {
   ) {}
 
   private async resolveShopId(shopId?: string): Promise<string> {
-    if (typeof shopId === 'string' && shopId.length > 0) return shopId;
-    return this.shop.getDefaultShopId();
+    return resolveShopIdOrDefault(this.shop, shopId);
   }
 
   async register(input: RegisterPushDeviceInput, shopId?: string) {

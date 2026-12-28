@@ -7,7 +7,7 @@ import {
   type Theme,
 } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { StyleSheet, View } from 'react-native';
+import { Image, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { AuthProvider, useAuth } from '../src/auth/AuthProvider';
@@ -22,6 +22,26 @@ import { useAppTheme } from '../src/hooks/useAppTheme';
 import '../src/location/backgroundLocationTask';
 import { queryClient } from '../src/query/queryClient';
 import type { AppTheme } from '../src/theme/tokens';
+
+const headerMark = require('../assets/logo-mark.png');
+
+function HeaderTitle({ title, color, isDark }: { title: string; color: string; isDark: boolean }) {
+  return (
+    <View style={headerStyles.row} accessibilityRole="header">
+      <View
+        style={[
+          headerStyles.markSurface,
+          isDark ? headerStyles.markSurfaceDark : null,
+        ]}
+      >
+        <Image source={headerMark} style={headerStyles.mark} accessibilityIgnoresInvertColors />
+      </View>
+      <Text style={[headerStyles.title, { color }]} numberOfLines={1}>
+        {title}
+      </Text>
+    </View>
+  );
+}
 
 /**
  * Must live inside `QueryClientProvider`: it wires online/focus managers and
@@ -53,6 +73,7 @@ function buildNavigationTheme(base: Theme, appTheme: AppTheme): Theme {
 function DriverShell({ theme }: { theme: AppTheme }) {
   const { status, sessionConfirmed } = useAuth();
   const gated = status !== 'ready';
+  const isDark = theme.mode === 'dark';
 
   return (
     <View style={styles.root}>
@@ -69,6 +90,13 @@ function DriverShell({ theme }: { theme: AppTheme }) {
             headerTitleStyle: { fontSize: 18, fontWeight: '700' },
             headerShadowVisible: false,
             contentStyle: { backgroundColor: theme.colors.background },
+            headerTitle: ({ children }) => (
+              <HeaderTitle
+                title={typeof children === 'string' ? children : 'PetRoute'}
+                color={theme.colors.primary}
+                isDark={isDark}
+              />
+            ),
           }}
         >
           <Stack.Screen name="index" options={{ title: 'Pets do dia' }} />
@@ -110,5 +138,34 @@ export default function RootLayout() {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
+  },
+});
+
+const headerStyles = StyleSheet.create({
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    maxWidth: 260,
+  },
+  markSurface: {
+    width: 36,
+    height: 36,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'transparent',
+  },
+  markSurfaceDark: {
+    backgroundColor: '#F7F8FC',
+  },
+  mark: {
+    width: 28,
+    height: 28,
+  },
+  title: {
+    fontSize: 18,
+    fontWeight: '700',
+    flexShrink: 1,
   },
 });

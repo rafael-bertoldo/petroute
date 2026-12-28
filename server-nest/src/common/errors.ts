@@ -36,6 +36,26 @@ export function notFound(): never {
   throw new HttpException({ error: { code: 'NOT_FOUND', message: 'Cadastro não encontrado.' } }, HttpStatus.NOT_FOUND);
 }
 
+export function shopScopeRequired(): never {
+  throw new HttpException(
+    {
+      error: {
+        code: 'SHOP_SCOPE_REQUIRED',
+        message: 'Contexto da loja ausente. Autentique-se para continuar.',
+      },
+    },
+    HttpStatus.UNAUTHORIZED,
+  );
+}
+
+type CodedError = Error & { code?: string };
+
+function codedError(exception: unknown): CodedError | null {
+  if (!(exception instanceof Error)) return null;
+  const code = (exception as CodedError).code;
+  return typeof code === 'string' && code.length > 0 ? (exception as CodedError) : null;
+}
+
 @Catch()
 export class ApiExceptionFilter implements ExceptionFilter {
   catch(exception: unknown, host: ArgumentsHost): void {
@@ -46,6 +66,17 @@ export class ApiExceptionFilter implements ExceptionFilter {
       const status = exception.getStatus();
       const payload = exception.getResponse();
       response.status(status).json(payload);
+      return;
+    }
+
+    const coded = codedError(exception);
+    if (coded?.code === 'SHOP_SCOPE_REQUIRED') {
+      response.status(HttpStatus.UNAUTHORIZED).json({
+        error: {
+          code: 'SHOP_SCOPE_REQUIRED',
+          message: 'Contexto da loja ausente. Autentique-se para continuar.',
+        },
+      });
       return;
     }
 

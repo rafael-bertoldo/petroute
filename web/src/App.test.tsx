@@ -14,6 +14,8 @@ const getDashboardMetricsMock = vi.hoisted(() => vi.fn());
 const authSessionMock = vi.hoisted(() => ({
   refreshSession: vi.fn(),
   login: vi.fn(),
+  signup: vi.fn(),
+  fetchSignupAvailability: vi.fn(async () => false),
   logoutSession: vi.fn(),
   getAccessToken: vi.fn(),
   setAccessToken: vi.fn(),
@@ -468,7 +470,7 @@ describe('Auth flow (AUTH-02)', () => {
     expect(screen.getAllByText('recepcao@petroute.test').length).toBeGreaterThan(0);
 
     await user.click(screen.getByRole('button', { name: 'Sair' }));
-    await waitFor(() => expect(window.location.pathname).toBe('/login'));
+    await waitFor(() => expect(window.location.pathname).toBe('/'));
     expect(authSession.logoutSession).toHaveBeenCalled();
   });
 
