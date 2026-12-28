@@ -363,10 +363,11 @@ export default function DriversPage() {
   return (
     <section className="page drivers-page">
       <div className="page-header-row">
-        <div>
+        <header className="page-header">
+          <p className="page-kicker">Frota</p>
           <h1>Motoristas</h1>
           <p className="page-description">Convites e aparelhos do aplicativo do motorista.</p>
-        </div>
+        </header>
         <div className="header-actions">
           <button
             type="button"

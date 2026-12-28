@@ -66,7 +66,7 @@ function DriverShell({ theme }: { theme: AppTheme }) {
           screenOptions={{
             headerStyle: { backgroundColor: theme.colors.surface },
             headerTintColor: theme.colors.primary,
-            headerTitleStyle: { fontSize: 18, fontWeight: '600' },
+            headerTitleStyle: { fontSize: 18, fontWeight: '700' },
             headerShadowVisible: false,
             contentStyle: { backgroundColor: theme.colors.background },
           }}

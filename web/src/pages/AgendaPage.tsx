@@ -64,8 +64,14 @@ export default function AgendaPage() {
 
   return (
     <section className="page">
-      <h1>Agenda</h1>
-      <p className="page-description">Todos os pets agendados por data de coleta. O dia atual já abre selecionado; escolha outra data no calendário se precisar.</p>
+      <header className="page-header">
+        <p className="page-kicker">Operação diária</p>
+        <h1>Agenda</h1>
+        <p className="page-description">
+          Todos os pets agendados por data de coleta. O dia atual já abre selecionado; escolha outra
+          data no calendário se precisar.
+        </p>
+      </header>
 
       {loading && state === null && <StateMessage message="Carregando cadastros..." />}
 

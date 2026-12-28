@@ -281,8 +281,11 @@ export default function SettingsPage() {
   if (loading) {
     return (
       <section className="page settings-page">
-        <h1>Configurações</h1>
-        <p className="page-description">Carregando configurações da loja...</p>
+        <header className="page-header">
+          <p className="page-kicker">Loja</p>
+          <h1>Configurações</h1>
+          <p className="page-description">Carregando configurações da loja...</p>
+        </header>
       </section>
     );
   }
@@ -290,7 +293,10 @@ export default function SettingsPage() {
   if (loadError || !settings) {
     return (
       <section className="page settings-page">
-        <h1>Configurações</h1>
+        <header className="page-header">
+          <p className="page-kicker">Loja</p>
+          <h1>Configurações</h1>
+        </header>
         <StateMessage message={loadError ?? 'Não foi possível carregar as configurações.'} tone="error" />
         <button type="button" className="secondary-button" onClick={() => void loadSettings()}>
           Tentar novamente
@@ -302,12 +308,13 @@ export default function SettingsPage() {
   return (
     <section className="page settings-page">
       <div className="page-header-row">
-        <div>
+        <header className="page-header">
+          <p className="page-kicker">Loja</p>
           <h1>Configurações</h1>
           <p className="page-description">
             Dados da loja <strong>{settings.shop.name}</strong>. Alterações valem só para esta loja.
           </p>
-        </div>
+        </header>
         <div className="header-actions">
           <button type="button" className="secondary-button" onClick={() => void loadSettings()}>
             Atualizar

@@ -99,11 +99,14 @@ export default function DashboardPage() {
 
   return (
     <section className="page dashboard-page">
-      <h1>Dashboard</h1>
-      <p className="page-description">
-        Resumo operacional da loja — pets, quilômetros e teles do dia e da semana
-        {weekHint ? ` (${weekHint})` : ''}.
-      </p>
+      <header className="page-header">
+        <p className="page-kicker">Indicadores</p>
+        <h1>Dashboard</h1>
+        <p className="page-description">
+          Resumo operacional da loja — pets, quilômetros e teles do dia e da semana
+          {weekHint ? ` (${weekHint})` : ''}.
+        </p>
+      </header>
 
       {loading ? <StateMessage message="Carregando indicadores…" /> : null}
       {error ? (

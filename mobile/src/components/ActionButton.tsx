@@ -121,14 +121,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: spacing.sm,
     paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.sm,
+    paddingVertical: spacing.md - 2,
     borderRadius: radii.md,
     borderWidth: StyleSheet.hairlineWidth,
   },
   label: {
-    fontSize: 16,
-    fontWeight: '600',
+    fontSize: 17,
+    fontWeight: '700',
     textAlign: 'center',
+    letterSpacing: -0.2,
   },
   badge: {
     borderRadius: radii.sm,

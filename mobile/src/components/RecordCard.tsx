@@ -7,7 +7,7 @@ import { isActiveTrip } from '../lib/driverPriority';
 import { formatRoundTripEstimate } from '../lib/estimate';
 import { formatPetNames } from '../lib/petNames';
 import { getOperationalStatus } from '../lib/status';
-import { minTouchTarget, radii, spacing } from '../theme/tokens';
+import { minTouchTarget, radii, spacing, type } from '../theme/tokens';
 
 type RecordCardProps = {
   record: PetRecord;
@@ -52,8 +52,13 @@ export function RecordCard({ record, onPress }: RecordCardProps) {
         styles.card,
         {
           backgroundColor: theme.colors.surface,
-          borderColor: activeTrip ? theme.colors.info : theme.colors.border,
-          opacity: pressed ? 0.85 : 1,
+          borderColor: activeTrip ? theme.colors.infoBorder : theme.colors.border,
+          opacity: pressed ? 0.92 : 1,
+        },
+        activeTrip && {
+          borderLeftWidth: 4,
+          borderLeftColor: theme.colors.info,
+          backgroundColor: theme.colors.infoSurface,
         },
       ]}
     >
@@ -120,6 +125,17 @@ export function RecordCard({ record, onPress }: RecordCardProps) {
       <Text style={[styles.status, { color: toneColor }]}>
         Status: {operationalStatus.label}
       </Text>
+
+      <View
+        style={[
+          styles.primaryCue,
+          { backgroundColor: theme.colors.primary },
+        ]}
+      >
+        <Text style={[styles.primaryCueText, { color: theme.colors.onPrimary }]}>
+          Abrir parada
+        </Text>
+      </View>
     </Pressable>
   );
 }
@@ -142,11 +158,12 @@ const styles = StyleSheet.create({
     gap: spacing.xs / 2,
   },
   pets: {
-    fontSize: 18,
+    fontSize: type.title,
     fontWeight: '700',
+    letterSpacing: -0.3,
   },
   tutor: {
-    fontSize: 15,
+    fontSize: type.body,
   },
   badge: {
     borderRadius: radii.sm,
@@ -154,11 +171,11 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.xs,
   },
   badgeText: {
-    fontSize: 13,
+    fontSize: type.caption,
     fontWeight: '700',
   },
   address: {
-    fontSize: 15,
+    fontSize: type.body,
     lineHeight: 21,
   },
   details: {
@@ -170,15 +187,29 @@ const styles = StyleSheet.create({
     gap: spacing.xs / 2,
   },
   detailLabel: {
-    fontSize: 13,
-    fontWeight: '600',
+    fontSize: type.caption,
+    fontWeight: '700',
+    letterSpacing: 0.2,
+    textTransform: 'uppercase',
   },
   detailValue: {
-    fontSize: 15,
+    fontSize: type.body,
     fontWeight: '600',
   },
   status: {
-    fontSize: 14,
-    fontWeight: '600',
+    fontSize: type.body,
+    fontWeight: '700',
+  },
+  primaryCue: {
+    marginTop: spacing.xs,
+    minHeight: minTouchTarget,
+    borderRadius: radii.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: spacing.md,
+  },
+  primaryCueText: {
+    fontSize: type.bodyStrong,
+    fontWeight: '700',
   },
 });
