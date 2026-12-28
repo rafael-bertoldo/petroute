@@ -60,7 +60,7 @@ function KpiCard({
 }) {
   return (
     <article className="dashboard-kpi">
-      <h2 className="dashboard-kpi-label">{label}</h2>
+      <h3 className="dashboard-kpi-label">{label}</h3>
       <p className="dashboard-kpi-value">{value}</p>
       {hint ? <p className="dashboard-kpi-hint">{hint}</p> : null}
     </article>
@@ -100,11 +100,9 @@ export default function DashboardPage() {
   return (
     <section className="page dashboard-page">
       <header className="page-header">
-        <p className="page-kicker">Indicadores</p>
         <h1>Dashboard</h1>
         <p className="page-description">
-          Resumo operacional da loja — pets, quilômetros e teles do dia e da semana
-          {weekHint ? ` (${weekHint})` : ''}.
+          Pets, quilômetros e teles{weekHint ? ` · ${weekHint}` : ''}.
         </p>
       </header>
 
@@ -120,42 +118,47 @@ export default function DashboardPage() {
       {metrics ? (
         <>
           <section className="dashboard-kpi-grid" aria-label="Indicadores do dia e da semana">
-            <KpiCard
-              label="Pets no dia"
-              value={formatPets(metrics.todayTotals.petsCount)}
-            />
-            <KpiCard
-              label="Pets na semana"
-              value={formatPets(metrics.weekTotals.petsCount)}
-            />
-            <KpiCard
-              label="Km rodados no dia"
-              value={formatKm(metrics.todayTotals.kmDriven)}
-              hint={
-                metrics.todayTotals.petsMissingDistance > 0
-                  ? `${metrics.todayTotals.petsMissingDistance} sem distância`
-                  : null
-              }
-            />
-            <KpiCard
-              label="Km rodados na semana"
-              value={formatKm(metrics.weekTotals.kmDriven)}
-              hint={
-                metrics.weekTotals.petsMissingDistance > 0
-                  ? `${metrics.weekTotals.petsMissingDistance} sem distância`
-                  : null
-              }
-            />
-            <KpiCard
-              label="Valor das teles no dia"
-              value={formatBrl(metrics.todayTotals.deliveryFeesTotal)}
-              hint={todayCoverage}
-            />
-            <KpiCard
-              label="Valor das teles na semana"
-              value={formatBrl(metrics.weekTotals.deliveryFeesTotal)}
-              hint={weekCoverage}
-            />
+            <div className="dashboard-kpi-group">
+              <h2 className="dashboard-section-title">Hoje</h2>
+              <div className="dashboard-kpi-row">
+                <KpiCard label="Pets no dia" value={formatPets(metrics.todayTotals.petsCount)} />
+                <KpiCard
+                  label="Km rodados no dia"
+                  value={formatKm(metrics.todayTotals.kmDriven)}
+                  hint={
+                    metrics.todayTotals.petsMissingDistance > 0
+                      ? `${metrics.todayTotals.petsMissingDistance} sem distância`
+                      : null
+                  }
+                />
+                <KpiCard
+                  label="Valor das teles no dia"
+                  value={formatBrl(metrics.todayTotals.deliveryFeesTotal)}
+                  hint={todayCoverage}
+                />
+              </div>
+            </div>
+
+            <div className="dashboard-kpi-group">
+              <h2 className="dashboard-section-title">Semana</h2>
+              <div className="dashboard-kpi-row">
+                <KpiCard label="Pets na semana" value={formatPets(metrics.weekTotals.petsCount)} />
+                <KpiCard
+                  label="Km rodados na semana"
+                  value={formatKm(metrics.weekTotals.kmDriven)}
+                  hint={
+                    metrics.weekTotals.petsMissingDistance > 0
+                      ? `${metrics.weekTotals.petsMissingDistance} sem distância`
+                      : null
+                  }
+                />
+                <KpiCard
+                  label="Valor das teles na semana"
+                  value={formatBrl(metrics.weekTotals.deliveryFeesTotal)}
+                  hint={weekCoverage}
+                />
+              </div>
+            </div>
           </section>
 
           {!metrics.hasDeliveryFeeTiers ? (
@@ -178,10 +181,15 @@ export default function DashboardPage() {
               emptyHint="Sem quilometragem estimada nesta semana."
             />
             <DashboardWeekBarChart
-              title="Valor das teles"
+              title="Valor das teles (R$)"
               metric="deliveryFeesTotal"
               days={metrics.daily}
-              formatValue={formatBrl}
+              formatValue={(value) =>
+                value.toLocaleString('pt-BR', {
+                  minimumFractionDigits: 0,
+                  maximumFractionDigits: 0,
+                })
+              }
               emptyHint={
                 metrics.hasDeliveryFeeTiers
                   ? 'Nenhuma tele resolvida nesta semana.'

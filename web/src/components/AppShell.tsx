@@ -57,11 +57,7 @@ export default function AppShell({ theme, onToggleTheme, children }: AppShellPro
         <aside className="app-sidebar">
           <div className="brand-row">
             <Link className="brand" to="/agenda" aria-label="PetRoute — ir para a Agenda">
-              <span className="brand-mark" aria-hidden="true">PR</span>
-              <span className="brand-text">
-                <span className="brand-name">PetRoute</span>
-                <span className="brand-tagline">Recepção</span>
-              </span>
+              <span className="brand-name">PetRoute</span>
             </Link>
           </div>
 
@@ -72,14 +68,25 @@ export default function AppShell({ theme, onToggleTheme, children }: AppShellPro
               type="button"
               className="primary-button global-create-button"
               onClick={openRegistration}
+              aria-label="Cadastrar"
             >
               <span aria-hidden="true">+</span>
-              <span>Cadastrar</span>
+              <span className="global-create-label" aria-hidden="true">
+                Cadastrar
+              </span>
             </button>
             <ThemeToggle theme={theme} onToggle={onToggleTheme} />
             <div className="sidebar-account" aria-label="Conta">
               {user && (
-                <p className="sidebar-account-email" title={user.email}>
+                <details className="sidebar-account-menu">
+                  <summary className="sidebar-account-menu-summary">Conta</summary>
+                  <p className="sidebar-account-email" title={user.email}>
+                    {user.email}
+                  </p>
+                </details>
+              )}
+              {user && (
+                <p className="sidebar-account-email sidebar-account-email--desktop" title={user.email}>
                   {user.email}
                 </p>
               )}

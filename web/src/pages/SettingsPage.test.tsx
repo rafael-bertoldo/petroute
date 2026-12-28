@@ -28,6 +28,13 @@ vi.mock('../api', () => {
   };
 });
 
+vi.mock('../hooks/AuthProvider', () => ({
+  useAuth: () => ({
+    user: { id: 'user-1', email: 'recepcao@petshop.exemplo', role: 'reception' },
+    logout: vi.fn(),
+  }),
+}));
+
 import {
   ApiError,
   createDeliveryFeeTier,
@@ -79,11 +86,18 @@ describe('SettingsPage', () => {
   });
 
   it('loads store address and fee tiers for the authenticated store', async () => {
+    const user = userEvent.setup();
     render(<SettingsPage />);
 
     expect(await screen.findByRole('heading', { name: 'Configurações' })).toBeTruthy();
     expect(screen.getByText(/Pet Store é o bicho/)).toBeTruthy();
+    expect(screen.getByText('recepcao@petshop.exemplo')).toBeTruthy();
     expect(screen.getByLabelText('Endereço')).toHaveProperty('value', 'Av. Original, 1');
+    expect(screen.getByText(/Coordenadas:/i)).toBeTruthy();
+
+    const disclosure = screen.getByText('Como as faixas de tele são aplicadas');
+    await user.click(disclosure);
+
     expect(screen.getAllByText(/1–10 km/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/faixa mínima/i).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/fora do escopo/i).length).toBeGreaterThan(0);

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PetRecord } from '../types';
 
@@ -318,7 +318,8 @@ describe('PetRecordCard compact summary', () => {
 
     const dialog = screen.getByRole('dialog', { name: 'Detalhes do cadastro' });
     expect(dialog.getAttribute('aria-modal')).toBe('true');
-    expect(screen.getByText('Tutor: Ana')).toBeTruthy();
+    expect(within(dialog).getByText('Tutor')).toBeTruthy();
+    expect(within(dialog).getByText('Ana')).toBeTruthy();
     expect(screen.getByText('Deslocamento loja → tutor (ida e volta)')).toBeTruthy();
     expect(screen.getByText('Portão azul')).toBeTruthy();
 
@@ -389,7 +390,7 @@ describe('PetRecordCard delivery fee', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: 'Exibir detalhes' }));
-    expect(screen.getByText('Valor da tele:')).toBeTruthy();
+    expect(screen.getByText('Valor da tele')).toBeTruthy();
     expect(screen.getByText(/R\$\s*15,00/)).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Editar valor da tele' }));

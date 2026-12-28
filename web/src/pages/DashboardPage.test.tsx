@@ -110,7 +110,7 @@ describe('DashboardPage', () => {
     const charts = screen.getByLabelText('Gráficos diários da semana');
     expect(within(charts).getByText('Pets')).toBeTruthy();
     expect(within(charts).getByText('Km rodados')).toBeTruthy();
-    expect(within(charts).getByText('Valor das teles')).toBeTruthy();
+    expect(within(charts).getByText('Valor das teles (R$)')).toBeTruthy();
     expect(within(charts).getAllByText('qui').length).toBeGreaterThan(0);
   });
 

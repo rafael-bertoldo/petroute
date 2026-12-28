@@ -88,9 +88,8 @@ export default function DriverPage() {
     <section className="page">
       <div className="page-header-row">
         <header className="page-header">
-          <p className="page-kicker">Operação</p>
           <h1>Motorista</h1>
-          <p className="page-description">Cadastros prontos para a entrega.</p>
+          <p className="page-description">Cadastros prontos para entrega.</p>
         </header>
 
         <div className="header-actions">

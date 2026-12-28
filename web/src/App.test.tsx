@@ -218,6 +218,7 @@ describe('App admin navigation', () => {
     const nav = screen.getByRole('navigation', { name: 'Navegação principal' });
     expect(nav).toBeTruthy();
     for (const label of ['Dashboard', 'Agenda', 'Motoristas', 'Mapa em tempo real', 'Configurações']) {
+      // Nav accessible names stay full (aria-label); visible labels may be shorter on mobile chrome.
       expect(within(nav).getByRole('link', { name: label })).toBeTruthy();
     }
     expect(within(nav).queryByRole('link', { name: 'Pets do dia' })).toBeNull();
@@ -464,7 +465,7 @@ describe('Auth flow (AUTH-02)', () => {
 
     expect(await screen.findByRole('heading', { name: 'Agenda' })).toBeTruthy();
     expect(authSession.refreshSession).toHaveBeenCalled();
-    expect(screen.getByText('recepcao@petroute.test')).toBeTruthy();
+    expect(screen.getAllByText('recepcao@petroute.test').length).toBeGreaterThan(0);
 
     await user.click(screen.getByRole('button', { name: 'Sair' }));
     await waitFor(() => expect(window.location.pathname).toBe('/login'));
