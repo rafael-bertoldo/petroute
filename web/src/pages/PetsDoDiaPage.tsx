@@ -64,9 +64,8 @@ export default function PetsDoDiaPage() {
   return (
     <section className="page">
       <header className="page-header">
-        <p className="page-kicker">Hoje</p>
         <h1>Pets do dia</h1>
-        <p className="page-description">Agenda operacional do dia: cadastros, status, edição e exclusão.</p>
+        <p className="page-description">Cadastros, status e edição do dia.</p>
       </header>
 
       <section

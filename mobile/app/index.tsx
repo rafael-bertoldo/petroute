@@ -281,10 +281,9 @@ export default function HomeScreen() {
         )}
         ListHeaderComponent={
           <View style={styles.todayHeader}>
-            <Text style={[styles.todayKicker, { color: theme.colors.textMuted }]}>
-              Próximas paradas
+            <Text style={[styles.todayTitle, { color: theme.colors.text }]}>
+              {segment === 'active' ? 'Em andamento hoje' : 'Concluídas hoje'}
             </Text>
-            <Text style={[styles.todayTitle, { color: theme.colors.text }]}>Pets de hoje</Text>
           </View>
         }
         ListEmptyComponent={
@@ -370,18 +369,11 @@ const styles = StyleSheet.create({
   },
   todayHeader: {
     marginBottom: spacing.md,
-    gap: spacing.xs,
-  },
-  todayKicker: {
-    fontSize: 12,
-    fontWeight: '700',
-    letterSpacing: 0.6,
-    textTransform: 'uppercase',
   },
   todayTitle: {
-    fontSize: 22,
+    fontSize: 18,
     fontWeight: '700',
-    letterSpacing: -0.4,
+    letterSpacing: -0.2,
   },
   emptyText: {
     fontSize: 15,

@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { getTodayIsoDate } from '../date';
+import { ChevronLeftIcon, ChevronRightIcon } from './icons';
 
 const WEEKDAY_LABELS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 
@@ -99,7 +100,7 @@ export default function MonthCalendar({
           aria-label="Mês anterior"
           onClick={() => go(-1)}
         >
-          ‹
+          <ChevronLeftIcon className="month-calendar-nav-icon" />
         </button>
         <h2 className="month-calendar-title" aria-live="polite">
           {formatMonthYear(year, month)}
@@ -110,7 +111,7 @@ export default function MonthCalendar({
           aria-label="Próximo mês"
           onClick={() => go(1)}
         >
-          ›
+          <ChevronRightIcon className="month-calendar-nav-icon" />
         </button>
       </div>
 

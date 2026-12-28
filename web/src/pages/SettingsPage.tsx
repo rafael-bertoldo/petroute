@@ -282,9 +282,8 @@ export default function SettingsPage() {
     return (
       <section className="page settings-page">
         <header className="page-header">
-          <p className="page-kicker">Loja</p>
           <h1>Configurações</h1>
-          <p className="page-description">Carregando configurações da loja...</p>
+          <p className="page-description">Carregando...</p>
         </header>
       </section>
     );
@@ -294,7 +293,6 @@ export default function SettingsPage() {
     return (
       <section className="page settings-page">
         <header className="page-header">
-          <p className="page-kicker">Loja</p>
           <h1>Configurações</h1>
         </header>
         <StateMessage message={loadError ?? 'Não foi possível carregar as configurações.'} tone="error" />
@@ -309,10 +307,9 @@ export default function SettingsPage() {
     <section className="page settings-page">
       <div className="page-header-row">
         <header className="page-header">
-          <p className="page-kicker">Loja</p>
           <h1>Configurações</h1>
           <p className="page-description">
-            Dados da loja <strong>{settings.shop.name}</strong>. Alterações valem só para esta loja.
+            Loja <strong>{settings.shop.name}</strong>
           </p>
         </header>
         <div className="header-actions">

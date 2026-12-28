@@ -63,14 +63,10 @@ export default function AgendaPage() {
   }
 
   return (
-    <section className="page">
+    <section className="page agenda-page">
       <header className="page-header">
-        <p className="page-kicker">Operação diária</p>
         <h1>Agenda</h1>
-        <p className="page-description">
-          Todos os pets agendados por data de coleta. O dia atual já abre selecionado; escolha outra
-          data no calendário se precisar.
-        </p>
+        <p className="page-description">Pets do dia por data de coleta.</p>
       </header>
 
       {loading && state === null && <StateMessage message="Carregando cadastros..." />}
@@ -102,8 +98,15 @@ export default function AgendaPage() {
           </div>
 
           <div className="agenda-day-panel" aria-live="polite">
-            <h2 className="agenda-day-title">Pets do dia</h2>
-            <p className="agenda-day-date">{formatPickupDate(selectedDate)}</p>
+            <div className="agenda-day-header">
+              <h2 className="agenda-day-title">Pets do dia</h2>
+              <p className="agenda-day-date">{formatPickupDate(selectedDate)}</p>
+              <p className="agenda-day-count">
+                {selectedRecords.length === 1
+                  ? '1 cadastro'
+                  : `${selectedRecords.length} cadastros`}
+              </p>
+            </div>
             {selectedRecords.length > 0 ? (
               <div className="record-grid record-grid--compact agenda-record-grid">
                 {selectedRecords.map((record) => {

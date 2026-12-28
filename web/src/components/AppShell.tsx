@@ -57,11 +57,8 @@ export default function AppShell({ theme, onToggleTheme, children }: AppShellPro
         <aside className="app-sidebar">
           <div className="brand-row">
             <Link className="brand" to="/agenda" aria-label="PetRoute — ir para a Agenda">
-              <span className="brand-mark" aria-hidden="true">PR</span>
-              <span className="brand-text">
-                <span className="brand-name">PetRoute</span>
-                <span className="brand-tagline">Recepção</span>
-              </span>
+              <img className="brand-logo" src="/icons/icon-192.png" alt="" width={28} height={28} />
+              <span className="brand-name">PetRoute</span>
             </Link>
           </div>
 

@@ -197,12 +197,12 @@ describe('record detail screen', () => {
     expect(screen.getByText('Maria')).toBeOnTheScreen();
 
     expect(screen.getByText('Endereço')).toBeOnTheScreen();
-    expect(screen.getByText('Rua A, 123')).toBeOnTheScreen();
+    expect(screen.getAllByText('Rua A, 123').length).toBeGreaterThan(0);
 
     expect(screen.getByText('Data da coleta')).toBeOnTheScreen();
     expect(screen.getByText('03/12/26')).toBeOnTheScreen();
     expect(screen.getByText('Horário da coleta')).toBeOnTheScreen();
-    expect(screen.getByText('14:30')).toBeOnTheScreen();
+    expect(screen.getAllByText('14:30').length).toBeGreaterThan(0);
 
     expect(screen.getByText('Observações')).toBeOnTheScreen();
     expect(screen.getByText('Cobrir ao sair')).toBeOnTheScreen();

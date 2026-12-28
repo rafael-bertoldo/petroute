@@ -918,24 +918,45 @@ export default function PetRecordCard({
       <article className={`record-card record-card--compact ${cardStateClass}${isActiveTrip ? ' record-card-active-trip' : ''}`}>
         <div className="record-card-compact-top">
           <div className="record-card-compact-identity">
+            <p className="record-compact-time">
+              <span className="sr-only">Horário da coleta: </span>
+              {record.pickupTime || 'Sem horário'}
+            </p>
+            <h2 className="record-pet-name">{record.pets.join(' · ') || 'Sem pets'}</h2>
             <p className="record-compact-tutor"><span className="sr-only">Tutor: </span>{record.tutor}</p>
-            <h2 className="record-pet-name">{record.pets.join(' · ')}</h2>
             <p className="record-compact-address"><span className="sr-only">Endereço: </span>{record.address}</p>
           </div>
+          <div className="record-card-compact-meta">
+            {isActiveTrip && <span className="active-trip-badge">Em rota</span>}
+            <span className={`operational-status operational-status-${operationalStatusTone}`}>
+              {operationalStatus}
+            </span>
+            <span
+              className={`payment-chip payment-chip--${record.paymentStatus ?? (record.paid ? 'pago' : 'pendente')}`}
+            >
+              {(record.paymentStatus ?? (record.paid ? 'pago' : 'pendente')) === 'indo_para_banho'
+                ? 'Indo para banho'
+                : (record.paymentStatus ?? (record.paid ? 'pago' : 'pendente')) === 'pago'
+                  ? 'Pago'
+                  : 'Pendente'}
+            </span>
+          </div>
+        </div>
+        <div className="record-card-compact-actions">
           {!detailsOpen && renderNotifyButton('compact')}
+          <button
+            ref={detailsToggleRef}
+            type="button"
+            className="record-card-details-toggle"
+            onClick={() => setDetailsOpen(true)}
+            aria-haspopup="dialog"
+            aria-expanded={detailsOpen}
+          >
+            Exibir detalhes
+          </button>
         </div>
         {!detailsOpen && notifyMessage && <p className="form-success" role="status">{notifyMessage}</p>}
         {!detailsOpen && notifyError && <p className="status-error" role="alert">{notifyError}</p>}
-        <button
-          ref={detailsToggleRef}
-          type="button"
-          className="record-card-details-toggle"
-          onClick={() => setDetailsOpen(true)}
-          aria-haspopup="dialog"
-          aria-expanded={detailsOpen}
-        >
-          Exibir detalhes
-        </button>
       </article>
 
       {detailsOpen && createPortal(
