@@ -523,6 +523,7 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
         aria-busy={saving}
         noValidate
       >
+        <div className="record-form-scroll">
         <section className="form-section" aria-labelledby={`${idPrefix}-section-tutor`}>
           <h3 className="form-section-title" id={`${idPrefix}-section-tutor`}>Tutor e endereço</h3>
         <div className="form-field tutor-autocomplete-field" ref={tutorFieldRef}>
@@ -906,6 +907,7 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
             {errorMessage}
           </p>
         )}
+        </div>
 
         <div className="record-form-actions">
           {onCancel && (
