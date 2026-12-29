@@ -17,6 +17,7 @@ export default function PetsDoDiaPage() {
   const { state, loading, error, refresh, removeRecord } = useAppStateContext();
 
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [successWarning, setSuccessWarning] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [topTab, setTopTab] = useState<'active' | 'completed'>('active');
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -31,6 +32,7 @@ export default function PetsDoDiaPage() {
 
     setDeletingId(record.id);
     setSuccessMessage(null);
+    setSuccessWarning(false);
     setErrorMessage(null);
 
     try {
@@ -54,8 +56,10 @@ export default function PetsDoDiaPage() {
     setErrorMessage(null);
     if (isAddressUnlocated(created)) {
       setSuccessMessage(ADDRESS_UNLOCATED_SAVE_NOTICE);
+      setSuccessWarning(true);
       return;
     }
+    setSuccessWarning(false);
     setSuccessMessage(
       created.pickupDate === today
         ? `Cadastro de ${created.tutor} salvo.`
@@ -112,7 +116,11 @@ export default function PetsDoDiaPage() {
         />
       </section>
 
-      {successMessage && <p className="form-success" role="status">{successMessage}</p>}
+      {successMessage && (
+        <p className={successWarning ? 'field-warning' : 'form-success'} role="status">
+          {successMessage}
+        </p>
+      )}
       {errorMessage && <p className="form-error" role="alert">{errorMessage}</p>}
 
       <section className="reception-records" aria-label="Cadastros de hoje">

@@ -96,6 +96,13 @@ Registros antigos em disco (sem os campos de status) devem ser migrados na leitu
 - Persistence: DB stores outbound estimate fields + coords; round-trip API fields derived in serialization.
 - Future provider/key: stop and ask PO; never hardcode secrets.
 
+### Stage 2 — Geocode on save + reception warning + opt-in backfill
+- On create and on details update when `address` or `cep` changes: geocode destination **once** with the shared `PickupEstimatorService` (process-wide Nominatim gate). Persist `latitude`/`longitude`/`geocodedAt` when found.
+- If geocode fails or times out: **still save**; persist `latitude`/`longitude`/`geocodedAt` as `null` and set internal `geocodeFailedAt`. When address/CEP changes and the new geocode fails, **clear** previous coordinates (do not leave stale pins).
+- Unchanged address+CEP → do not call Nominatim again.
+- Public wire: keep exposing `latitude`/`longitude`/`geocodedAt` only. **Do not** expose `geocodeFailedAt`. Reception treats `latitude == null && longitude == null` as “endereço não localizado” (legacy gaps and permanent misses). A record **with** coordinates must never be labeled unlocated even if estimate fields are null (route-only / OSRM failure). Distinct from `missing_shop_address` (loja sem endereço).
+- Historical backfill is a **manual CLI** (`server-nest/scripts/geocode-backfill.ts`), **off by default** (`GEOCODE_BACKFILL_ENABLED=true` required). Dry-run lists ids; live run is slow (default 15s / 4 req/min for bulk policy), small batches, resumable, idempotent, Postgres advisory lock (no two runners), race-safe `updateMany` (skip if reception changed address/CEP or already filled coords), shop-filterable, no address text mutation, no PII in logs. See `docs/geocode-backfill.md`. Nest must **not** start backfill on boot or block health/create.
+
 ### Stage 1 — Address CEP (reception)
 - Storage: keep `address` as the composed display string. Add nullable `cep` (`TEXT`, 8 digits when set). Additive Prisma migration; existing rows get `cep = null`.
 - Composed `address` format (web): `{logradouro}, {numero} - {bairro}, {cidade}`. **Do not** append CEP, UF, or complement. Bloco/apto and reference points belong in `observations` (reception types them; web shows a short hint on that field).

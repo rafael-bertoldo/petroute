@@ -159,6 +159,9 @@ model PetRecord {
   latitude             Float?
   longitude            Float?
   geocodedAt           DateTime?
+  /// Set when a geocode attempt returns no coords. Cleared on address/CEP change or success.
+  /// Backfill skips rows with this set to avoid permanent-fail loops.
+  geocodeFailedAt      DateTime?
   createdAt            DateTime      @default(now())
   pickupStatus         PickupStatus  @default(pendente)
   returnStatus         ReturnStatus  @default(pendente)
@@ -169,6 +172,7 @@ model PetRecord {
   @@index([createdAt])
   @@index([shopId])
   @@index([shopId, createdAt])
+  @@index([shopId, latitude, geocodeFailedAt])
   @@map("pet_records")
 }
 

@@ -26,7 +26,6 @@ export class RecordsService {
   private readonly logger = new Logger(RecordsService.name);
   // Injectable field (not constructor param) so Nest DI metadata is unaffected.
   private now: () => Date = () => new Date();
-  private readonly geocodeAttempted = new Set<string>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -50,31 +49,11 @@ export class RecordsService {
       this.prisma.petRecord.findMany({ where: { shopId: resolvedShopId }, orderBy: { createdAt: 'desc' } }),
       this.prisma.appState.findUnique({ where: { shopId: resolvedShopId } }),
     ]);
-    await this.backfillMissingGeocodes(items, resolvedShopId);
+    // Stage 2: do not geocode on read. Historical gaps use the opt-in backfill CLI.
     return {
       items: items.map((item) => this.serialize(item)),
       returningToStore: state?.returningToStore ?? false,
     };
-  }
-
-  private async backfillMissingGeocodes(items: Array<{ id: string; address: string; latitude?: number | null }>, shopId: string) {
-    const missing = items.filter((item) => item.latitude == null && !this.geocodeAttempted.has(item.id)).slice(0, 5);
-    for (const item of missing) {
-      this.geocodeAttempted.add(item.id);
-      const geocode = await this.geocodeSafely(item.address);
-      if (geocode.latitude == null || geocode.longitude == null) continue;
-      try {
-        await this.prisma.petRecord.updateMany({
-          where: { id: item.id, shopId },
-          data: this.geocodePersistenceData(geocode),
-        });
-        item.latitude = geocode.latitude;
-        (item as { longitude?: number | null }).longitude = geocode.longitude;
-        (item as { geocodedAt?: Date | null }).geocodedAt = geocode.geocodedAt;
-      } catch (error) {
-        this.logger.warn(`Record geocode persist failed: ${(error as Error)?.message ?? 'unknown error'}`);
-      }
-    }
   }
 
   async create(input: CreateInput, shopId?: string) {
@@ -389,12 +368,21 @@ export class RecordsService {
     latitude: number | null;
     longitude: number | null;
     geocodedAt: Date | null;
+    geocodeFailedAt: Date | null;
   } {
-    if (!coords) return { latitude: null, longitude: null, geocodedAt: null };
+    if (!coords) {
+      return {
+        latitude: null,
+        longitude: null,
+        geocodedAt: null,
+        geocodeFailedAt: this.now(),
+      };
+    }
     return {
       latitude: coords.latitude,
       longitude: coords.longitude,
       geocodedAt: this.now(),
+      geocodeFailedAt: null,
     };
   }
 
@@ -455,12 +443,14 @@ export class RecordsService {
     latitude: number | null;
     longitude: number | null;
     geocodedAt: Date | null;
+    geocodeFailedAt: Date | null;
   } | null) {
     if (!geocode) return {};
     return {
       latitude: geocode.latitude,
       longitude: geocode.longitude,
       geocodedAt: geocode.geocodedAt,
+      geocodeFailedAt: geocode.geocodeFailedAt,
     };
   }
 
@@ -496,6 +486,7 @@ export class RecordsService {
       latitude: _latitude,
       longitude: _longitude,
       geocodedAt: _geocodedAt,
+      geocodeFailedAt: _geocodeFailedAt,
       ...serialized
     } = record;
     const estimatedDistanceKm = record.estimatedDistanceKm == null

@@ -2,7 +2,6 @@ import { Module } from '@nestjs/common';
 import { RecordsController } from './records/records.controller';
 import { HealthController } from './health/health.controller';
 import { RecordsService } from './records/records.service';
-import { PickupEstimatorService } from './records/pickup-estimator.service';
 import { RealtimeModule } from './realtime/realtime.module';
 import { PushModule } from './push/push.module';
 import { PrismaModule } from './prisma/prisma.module';
@@ -12,10 +11,12 @@ import { DriverInvitesModule } from './driver-invites/driver-invites.module';
 import { DriverLocationModule } from './driver-location/driver-location.module';
 import { ShopSettingsModule } from './shop-settings/shop-settings.module';
 import { DashboardModule } from './dashboard/dashboard.module';
+import { GeocodeModule } from './geocode/geocode.module';
 
 @Module({
   imports: [
     PrismaModule,
+    GeocodeModule,
     ShopModule,
     AuthModule,
     DriverInvitesModule,
@@ -26,6 +27,6 @@ import { DashboardModule } from './dashboard/dashboard.module';
     DashboardModule,
   ],
   controllers: [RecordsController, HealthController],
-  providers: [PickupEstimatorService, RecordsService],
+  providers: [RecordsService],
 })
 export class AppModule {}

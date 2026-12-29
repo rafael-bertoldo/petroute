@@ -254,8 +254,75 @@ describe('RecordsService', () => {
         latitude: null,
         longitude: null,
         geocodedAt: null,
+        geocodeFailedAt: expect.any(Date),
       },
     });
+  });
+
+  it('clears previous coordinates when address changes and geocode fails', async () => {
+    const date = new Date('2026-12-03T21:00:00.000Z');
+    const existing = {
+      id: '1',
+      shopId: 'shop-1',
+      address: 'Rua Antiga',
+      cep: '90000000',
+      pickupStatus: 'pendente',
+      returnStatus: 'pendente',
+      latitude: -30.1,
+      longitude: -51.2,
+      geocodedAt: new Date('2026-12-01T12:00:00.000Z'),
+      geocodeFailedAt: null,
+      estimatedDistanceKm: 7,
+      estimatedDurationMin: 10,
+      estimatedOriginAddress: 'Loja PetRoute',
+      estimatedProvider: 'osrm-nominatim',
+    };
+    const unavailable = {
+      estimatedDistanceKm: null,
+      estimatedDurationMin: null,
+      estimatedRoundTripDistanceKm: null,
+      estimatedRoundTripDurationMin: null,
+      estimatedOriginAddress: 'Loja PetRoute',
+      estimatedProvider: 'unavailable' as const,
+    };
+    const prisma = {
+      petRecord: {
+        findFirst: jest.fn().mockResolvedValue(existing),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+    };
+    const estimator = {
+      estimate: jest.fn().mockResolvedValue(unavailable),
+      geocodeAddress: jest.fn().mockResolvedValue(null),
+    };
+    const { realtime, push, shop, now } = makeDeps();
+    const service = new RecordsService(prisma as never, realtime as never, push as never, estimator as never, shop as never);
+    (service as any).now = now;
+
+    const result = await service.updateDetails('1', {
+      address: 'Rua Nova Inexistente',
+      pets: ['Rex'],
+      observations: null,
+      paymentStatus: 'pago',
+      outstandingAmount: null,
+      deliveryFeeAmount: null,
+      pickupDate: new Date('2026-12-10T00:00:00.000Z'),
+      pickupTime: '16:15',
+    });
+
+    expect(prisma.petRecord.updateMany).toHaveBeenCalledWith({
+      where: { id: '1', shopId: 'shop-1' },
+      data: expect.objectContaining({
+        address: 'Rua Nova Inexistente',
+        latitude: null,
+        longitude: null,
+        geocodedAt: null,
+        geocodeFailedAt: now(),
+      }),
+    });
+    expect(result.latitude).toBeNull();
+    expect(result.longitude).toBeNull();
+    expect(result).not.toHaveProperty('geocodeFailedAt');
   });
 
   it('does not recalculate estimate when address is unchanged (trimmed comparison)', async () => {
@@ -389,6 +456,9 @@ describe('RecordsService', () => {
         estimatedDistanceKm: null,
         estimatedDurationMin: null,
         estimatedProvider: 'unavailable',
+        latitude: null,
+        longitude: null,
+        geocodeFailedAt: expect.any(Date),
       }),
     }));
     expect(result.estimatedRoundTripDistanceKm).toBeNull();

@@ -1,7 +1,14 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
+import { NominatimThrottle, sharedNominatimThrottle } from './nominatim-throttle';
 
 export const DEFAULT_ESTIMATE_DEADLINE_MS = 8000;
-const NOMINATIM_MIN_INTERVAL_MS = 1000;
+
+/** Identifiable User-Agent per Nominatim usage policy (contact via env when set). */
+export function nominatimUserAgent(): string {
+  const contact = (process.env.NOMINATIM_CONTACT_EMAIL ?? '').trim();
+  const contactPart = contact ? `; ${contact}` : '';
+  return `PetRoute/1.0 (https://github.com/rafael-bertoldo/petroute${contactPart})`;
+}
 
 export type PickupEstimate = {
   estimatedDistanceKm: number | null;
@@ -47,6 +54,8 @@ type NominatimHit = {
 export type PickupEstimatorDeps = {
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
+  /** Override process-wide gate (tests). Defaults to sharedNominatimThrottle. */
+  nominatimThrottle?: NominatimThrottle;
 };
 
 @Injectable()
@@ -54,14 +63,15 @@ export class PickupEstimatorService {
   private readonly logger = new Logger(PickupEstimatorService.name);
   private readonly cache = new Map<string, PickupEstimate>();
   private readonly now: () => number;
-  private readonly sleep: (ms: number) => Promise<void>;
-  private lastNominatimAt = 0;
-  private nominatimQueue: Promise<void> = Promise.resolve();
+  private readonly nominatimThrottle: NominatimThrottle;
 
   constructor(@Optional() deps?: PickupEstimatorDeps) {
     const resolved = deps ?? {};
     this.now = resolved.now ?? (() => Date.now());
-    this.sleep = resolved.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+    this.nominatimThrottle = resolved.nominatimThrottle
+      ?? (resolved.now || resolved.sleep
+        ? new NominatimThrottle({ now: resolved.now, sleep: resolved.sleep })
+        : sharedNominatimThrottle);
   }
 
   async estimate(
@@ -101,7 +111,7 @@ export class PickupEstimatorService {
       const response = await fetch(
         `https://router.project-osrm.org/route/v1/driving/${coords}?overview=false&steps=false`,
         {
-          headers: { 'User-Agent': 'PetRoute/1.0 (public no-key pickup routing)' },
+          headers: { 'User-Agent': nominatimUserAgent() },
           signal: AbortSignal.timeout(Math.max(500, deadline - this.now())),
         },
       );
@@ -210,7 +220,7 @@ export class PickupEstimatorService {
     });
     const response = await fetch(`https://nominatim.openstreetmap.org/search?${search}`, {
       headers: {
-        'User-Agent': 'PetRoute/1.0 (public no-key pickup routing)',
+        'User-Agent': nominatimUserAgent(),
         'Accept-Language': 'pt-BR',
       },
       signal: AbortSignal.timeout(Math.max(500, deadline - this.now())),
@@ -220,24 +230,7 @@ export class PickupEstimatorService {
   }
 
   private async throttleNominatim(): Promise<void> {
-    const run = async () => {
-      const elapsed = this.now() - this.lastNominatimAt;
-      if (elapsed < NOMINATIM_MIN_INTERVAL_MS) {
-        await this.sleep(NOMINATIM_MIN_INTERVAL_MS - elapsed);
-      }
-      this.lastNominatimAt = this.now();
-    };
-    const previous = this.nominatimQueue;
-    let release!: () => void;
-    this.nominatimQueue = new Promise((resolve) => {
-      release = resolve;
-    });
-    await previous;
-    try {
-      await run();
-    } finally {
-      release();
-    }
+    await this.nominatimThrottle.waitTurn();
   }
 
   private isPastDeadline(deadline: number): boolean {
