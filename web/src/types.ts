@@ -82,7 +82,13 @@ export type DeliveryFeeSuggestion = {
   estimatedRoundTripDistanceKm: number | null;
   hasDeliveryFeeTiers: boolean;
   feeAmount: number | null;
-  status: 'matched' | 'below_minimum' | 'above_maximum' | 'no_tiers' | 'invalid_distance';
+  status:
+    | 'matched'
+    | 'below_minimum'
+    | 'above_maximum'
+    | 'no_tiers'
+    | 'invalid_distance'
+    | 'missing_shop_address';
   outOfConfiguredRange: boolean;
   lowestMinKm: number | null;
   highestMaxKm: number | null;

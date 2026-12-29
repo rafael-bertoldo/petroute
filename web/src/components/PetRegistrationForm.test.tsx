@@ -11,23 +11,13 @@ vi.mock('../hooks/AppStateProvider', () => ({
 }));
 
 const createRecordMock = vi.fn();
+const suggestDeliveryFeeMock = vi.hoisted(() => vi.fn());
 vi.mock('../api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api')>();
   return {
     ...actual,
     createRecord: (...args: unknown[]) => createRecordMock(...args),
-    suggestDeliveryFee: vi.fn(async () => ({
-      address: '',
-      estimatedDistanceKm: null,
-      estimatedRoundTripDistanceKm: null,
-      hasDeliveryFeeTiers: false,
-      feeAmount: null,
-      status: 'no_tiers' as const,
-      outOfConfiguredRange: false,
-      lowestMinKm: null,
-      highestMaxKm: null,
-      createOmitsFeeUsesSuggestion: true as const,
-    })),
+    suggestDeliveryFee: (...args: unknown[]) => suggestDeliveryFeeMock(...args),
   };
 });
 
@@ -86,6 +76,19 @@ describe('PetRegistrationForm CEP address', () => {
 
   beforeEach(() => {
     createRecordMock.mockReset();
+    suggestDeliveryFeeMock.mockReset();
+    suggestDeliveryFeeMock.mockResolvedValue({
+      address: '',
+      estimatedDistanceKm: null,
+      estimatedRoundTripDistanceKm: null,
+      hasDeliveryFeeTiers: false,
+      feeAmount: null,
+      status: 'no_tiers' as const,
+      outOfConfiguredRange: false,
+      lowestMinKm: null,
+      highestMaxKm: null,
+      createOmitsFeeUsesSuggestion: true as const,
+    });
     createRecordMock.mockResolvedValue({
       id: 'r1',
       tutor: 'Maria',
@@ -353,6 +356,79 @@ describe('PetRegistrationForm CEP address', () => {
     );
     expect((ui.getByLabelText('Observações') as HTMLTextAreaElement).value).toBe('apto 302');
     expect((ui.getByLabelText('Número') as HTMLInputElement).value).toBe('50');
+  });
+
+  it('shows Configurações warning when shop has no address for tele suggestion', async () => {
+    const user = userEvent.setup();
+    suggestDeliveryFeeMock.mockResolvedValue({
+      address: 'Rua Longe, 99 - Centro, Porto Alegre',
+      estimatedDistanceKm: null,
+      estimatedRoundTripDistanceKm: null,
+      hasDeliveryFeeTiers: true,
+      feeAmount: null,
+      status: 'missing_shop_address' as const,
+      outOfConfiguredRange: false,
+      lowestMinKm: 0,
+      highestMaxKm: 10,
+      createOmitsFeeUsesSuggestion: true as const,
+    });
+
+    const { container } = render(<PetRegistrationForm idPrefix="shop-addr" onCreated={vi.fn()} />);
+    const ui = within(container);
+    await fillMinimalForm(
+      user,
+      {
+        logradouro: 'Rua Longe',
+        numero: '99',
+        bairro: 'Centro',
+        cidade: 'Porto Alegre',
+      },
+      container,
+    );
+
+    expect(
+      await ui.findByText(
+        /Cadastre o endereço da loja em Configurações para estimar a distância e sugerir o valor da tele\./,
+      ),
+    ).toBeTruthy();
+    expect(ui.queryByText(/localizar este endereço/i)).toBeNull();
+    expect((ui.getByLabelText('Valor da tele') as HTMLInputElement).value).toBe('');
+  });
+
+  it('shows tutor address hint when distance cannot be estimated', async () => {
+    const user = userEvent.setup();
+    suggestDeliveryFeeMock.mockResolvedValue({
+      address: 'Rua X, 1 - Centro, Porto Alegre',
+      estimatedDistanceKm: null,
+      estimatedRoundTripDistanceKm: null,
+      hasDeliveryFeeTiers: true,
+      feeAmount: null,
+      status: 'invalid_distance' as const,
+      outOfConfiguredRange: false,
+      lowestMinKm: 0,
+      highestMaxKm: 10,
+      createOmitsFeeUsesSuggestion: true as const,
+    });
+
+    const { container } = render(<PetRegistrationForm idPrefix="tutor-geo" onCreated={vi.fn()} />);
+    const ui = within(container);
+    await fillMinimalForm(
+      user,
+      {
+        logradouro: 'Rua X',
+        numero: '1',
+        bairro: 'Centro',
+        cidade: 'Porto Alegre',
+      },
+      container,
+    );
+
+    expect(
+      await ui.findByText(
+        /Não foi possível localizar este endereço para estimar a distância\. Informe o valor da tele manualmente\./,
+      ),
+    ).toBeTruthy();
+    expect(ui.queryByText(/endereço da loja em Configurações/i)).toBeNull();
   });
 
   it('keeps número from inline legacy street segment after ViaCEP', async () => {

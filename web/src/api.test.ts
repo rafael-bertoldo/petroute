@@ -19,6 +19,7 @@ import {
   getDriverInvites,
   getState,
   revokeDriverDevice,
+  suggestDeliveryFee,
 } from './api';
 import * as authSession from './authSession';
 
@@ -33,6 +34,36 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+describe('suggestDeliveryFee', () => {
+  it('accepts missing_shop_address from the API', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            address: 'Rua B, 2 - Centro, Porto Alegre',
+            estimatedDistanceKm: null,
+            estimatedRoundTripDistanceKm: null,
+            hasDeliveryFeeTiers: true,
+            feeAmount: null,
+            status: 'missing_shop_address',
+            outOfConfiguredRange: false,
+            lowestMinKm: 0,
+            highestMaxKm: 12,
+            createOmitsFeeUsesSuggestion: true,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      ),
+    );
+
+    const result = await suggestDeliveryFee('Rua B, 2 - Centro, Porto Alegre');
+    expect(result.status).toBe('missing_shop_address');
+    expect(result.feeAmount).toBeNull();
+    expect(result.estimatedDistanceKm).toBeNull();
+  });
 });
 
 describe('deleteRecord', () => {

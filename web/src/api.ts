@@ -414,7 +414,8 @@ function isDeliveryFeeSuggestion(value: unknown): value is DeliveryFeeSuggestion
     row.status === 'below_minimum' ||
     row.status === 'above_maximum' ||
     row.status === 'no_tiers' ||
-    row.status === 'invalid_distance';
+    row.status === 'invalid_distance' ||
+    row.status === 'missing_shop_address';
   return (
     typeof row.address === 'string' &&
     (row.estimatedDistanceKm === null || typeof row.estimatedDistanceKm === 'number') &&

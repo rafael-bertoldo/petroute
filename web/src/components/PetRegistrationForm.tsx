@@ -31,6 +31,7 @@ import {
   seedAddressFieldsFromComposed,
 } from '../address/seedAddressFieldsFromComposed';
 import { EMPTY_ADDRESS_FIELDS, type AddressFieldValues } from '../address/types';
+import { getDeliveryFeeSuggestionHint } from '../deliveryFeeSuggestionUi';
 import type { CreateRecordInput, DeliveryFeeSuggestion, PaymentStatus, PetRecord } from '../types';
 
 const SAVE_ERROR_MESSAGE = 'Não foi possível salvar o cadastro.';
@@ -376,6 +377,11 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
     const sameStreetMatches = useMemo(
       () => findActiveSameStreetRecords(state?.items ?? [], composedAddress, getTodayIsoDate()),
       [composedAddress, state?.items],
+    );
+
+    const feeSuggestionHint = useMemo(
+      () => getDeliveryFeeSuggestionHint(feeSuggestion),
+      [feeSuggestion],
     );
 
     const filteredTutorSuggestions = useMemo(() => {
@@ -884,6 +890,7 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
               [
                 fieldErrors.deliveryFeeAmount ? `${idPrefix}-delivery-fee-amount-error` : null,
                 feeSuggestion?.outOfConfiguredRange ? `${idPrefix}-delivery-fee-out-of-range` : null,
+                feeSuggestionHint ? `${idPrefix}-delivery-fee-hint-${feeSuggestionHint.id}` : null,
                 feeSuggestionLoading ? `${idPrefix}-delivery-fee-loading` : null,
               ]
                 .filter(Boolean)
@@ -922,7 +929,19 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
               . Informe um valor customizado para esta tele.
             </p>
           ) : null}
-          {!feeSuggestionLoading && feeSuggestion && !feeSuggestion.hasDeliveryFeeTiers ? (
+          {!feeSuggestionLoading && feeSuggestionHint ? (
+            <p
+              className={feeSuggestionHint.tone === 'warning' ? 'field-warning' : 'field-hint'}
+              id={`${idPrefix}-delivery-fee-hint-${feeSuggestionHint.id}`}
+              role={feeSuggestionHint.tone === 'warning' ? 'alert' : 'status'}
+            >
+              {feeSuggestionHint.message}
+            </p>
+          ) : null}
+          {!feeSuggestionLoading &&
+          feeSuggestion &&
+          !feeSuggestionHint &&
+          !feeSuggestion.hasDeliveryFeeTiers ? (
             <p className="field-hint">
               Faixas de tele não configuradas. Informe o valor cobrado nesta entrega.
             </p>
