@@ -11,7 +11,7 @@ import { useAppStateContext } from '../hooks/AppStateProvider';
 import { useRouteMetrics } from '../hooks/useRouteMetrics';
 import { formatPickupDate, getRecordDates, getTodayIsoDate, reconcileRecordDate } from '../date';
 import { sortActiveTripRecords } from '../driverPriority';
-import { formatKm, formatRouteTotals, stopKey } from '../route';
+import { formatKm, formatRouteTotals, routeMetricsKey, stopKey } from '../route';
 
 export default function DriverPage() {
   const { state, loading, error, refresh } = useAppStateContext();
@@ -76,7 +76,7 @@ export default function DriverPage() {
   const savedPlan = state?.routePlan?.routeDate === today ? state.routePlan : null;
   const { metrics, refresh: refreshMetrics } = useRouteMetrics(
     savedPlan != null,
-    savedPlan ? `${savedPlan.version}:${savedPlan.updatedAt}` : null,
+    routeMetricsKey(savedPlan),
   );
 
   const activeDates = [...getRecordDates(activeItems)];

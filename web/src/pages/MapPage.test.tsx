@@ -125,7 +125,7 @@ describe('MapPage', () => {
 
     expect(await screen.findByText(/Última localização ativa em/)).toBeTruthy();
     expect(screen.getByText('tracking-idle')).toBeTruthy();
-    expect(screen.getByText('Sem localização no mapa')).toBeTruthy();
+    expect(screen.getAllByText('Sem localização no mapa').length).toBeGreaterThan(0);
   });
 
   it('treats returning-to-store as live tracking even without an a_caminho trip', async () => {
@@ -199,9 +199,9 @@ describe('MapPage', () => {
     expect(screen.getByRole('heading', { name: /Próximas coletas \(1\)/ })).toBeTruthy();
     expect(screen.getByRole('heading', { name: /Em serviço \(1\)/ })).toBeTruthy();
     expect(screen.getByRole('heading', { name: /Próximas devoluções \(1\)/ })).toBeTruthy();
-    expect(screen.getByText('Rex')).toBeTruthy();
+    expect(screen.getAllByText('Rex').length).toBeGreaterThan(0);
     expect(screen.getByText('Mimi e Bob')).toBeTruthy();
-    expect(screen.getByText('Nina')).toBeTruthy();
+    expect(screen.getAllByText('Nina').length).toBeGreaterThan(0);
     expect(screen.getByText('Aguardando coleta')).toBeTruthy();
     expect(screen.getByText('Devolução a caminho')).toBeTruthy();
     expect(screen.queryByText('Done')).toBeNull();

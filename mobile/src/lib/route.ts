@@ -162,3 +162,12 @@ export function formatRouteTotals(
 export function stopKey(stop: { recordId: string; kind: RouteStopKind }): string {
   return `${stop.kind}:${stop.recordId}`;
 }
+
+/** Stable key so a list refetch does not hit TomTom when the saved order is unchanged. */
+export function routeMetricsKey(
+  plan: Pick<RoutePlan, 'version' | 'updatedAt' | 'stops'> | null | undefined,
+): string | null {
+  if (!plan) return null;
+  const stops = plan.stops.map((stop) => `${stop.kind}:${stop.recordId}`).join(',');
+  return `${plan.version}:${plan.updatedAt}:${stops}`;
+}

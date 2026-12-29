@@ -201,6 +201,58 @@ export function stopKey(stop: { recordId: string; kind: RouteStopKind }): string
   return `${stop.kind}:${stop.recordId}`;
 }
 
+function compareText(a: string, b: string): number {
+  if (a === b) return 0;
+  return a < b ? -1 : 1;
+}
+
+type EligibleRecord = {
+  id: string;
+  pickupDate: string;
+  pickupTime: string;
+  pickupStatus: string;
+  returnStatus: string;
+  returnReadyAt?: string | null;
+};
+
+/** Same membership as the server: pickup today, or a return that is ready / a_caminho. */
+export function eligibleKind(record: EligibleRecord, routeDate: string): RouteStopKind | null {
+  if (record.pickupStatus !== 'coletado') {
+    return record.pickupDate === routeDate ? 'pickup' : null;
+  }
+  if (record.returnStatus === 'a_caminho') return 'return';
+  return record.returnStatus === 'pendente' && Boolean(record.returnReadyAt) ? 'return' : null;
+}
+
+/** Eligible stops in stable order (pickupTime, recordId, kind). Does not persist. */
+export function eligibleRouteStops(records: EligibleRecord[], routeDate: string): Array<{
+  recordId: string;
+  kind: RouteStopKind;
+  pickupTime: string;
+}> {
+  const stops: Array<{ recordId: string; kind: RouteStopKind; pickupTime: string }> = [];
+  for (const record of records) {
+    const kind = eligibleKind(record, routeDate);
+    if (!kind) continue;
+    stops.push({ recordId: record.id, kind, pickupTime: record.pickupTime });
+  }
+  return stops.sort(
+    (a, b) =>
+      compareText(a.pickupTime, b.pickupTime)
+      || compareText(a.recordId, b.recordId)
+      || compareText(a.kind, b.kind),
+  );
+}
+
+/** Stable key so a records reload does not refetch metrics when the saved order is unchanged. */
+export function routeMetricsKey(
+  plan: Pick<RoutePlan, 'version' | 'updatedAt' | 'stops'> | null | undefined,
+): string | null {
+  if (!plan) return null;
+  const stops = plan.stops.map((stop) => `${stop.kind}:${stop.recordId}`).join(',');
+  return `${plan.version}:${plan.updatedAt}:${stops}`;
+}
+
 export function moveStop<T>(stops: T[], from: number, to: number): T[] {
   if (from === to || from < 0 || to < 0 || from >= stops.length || to >= stops.length) return stops;
   const next = [...stops];

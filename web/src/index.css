@@ -2681,6 +2681,8 @@ textarea[aria-invalid='true'] {
   border: 1px solid var(--border);
   border-radius: 12px;
   background: var(--surface);
+  min-width: 0;
+  overflow-x: clip;
 }
 
 .day-route-header,
@@ -2728,6 +2730,8 @@ textarea[aria-invalid='true'] {
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--surface-muted, var(--surface));
+  min-width: 0;
+  overflow-x: clip;
 }
 
 .driver-route-list {
@@ -2763,6 +2767,23 @@ textarea[aria-invalid='true'] {
     grid-template-columns: 1fr;
     padding: 10px;
   }
+
+  .day-route-stop {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .day-route-move {
+    grid-column: 1 / -1;
+    width: 100%;
+    justify-content: stretch;
+    flex-wrap: nowrap;
+  }
+
+  .day-route-move-button {
+    flex: 1;
+    min-width: 44px;
+    min-height: 44px;
+  }
 }
 
 .day-route-index {
@@ -2782,6 +2803,12 @@ textarea[aria-invalid='true'] {
   flex-direction: column;
   gap: 4px;
   min-width: 0;
+}
+
+.day-route-stop-body span,
+.day-route-stop-body strong {
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .day-route-stop-unlocated {

@@ -1,11 +1,24 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { ApiError, getRouteMetrics, optimizeRoute, saveRouteOrder } from '../api';
-import { formatKm, formatRouteTotals, moveStop, stopKey, type OptimizeRouteResponse, type RouteMetrics, type RoutePlan, type RouteStopKind } from '../route';
+import { useRef, useState } from 'react';
+import { ApiError, optimizeRoute, saveRouteOrder } from '../api';
+import { useRouteMetrics } from '../hooks/useRouteMetrics';
+import {
+  eligibleRouteStops,
+  formatKm,
+  formatRouteTotals,
+  moveStop,
+  routeMetricsKey,
+  stopKey,
+  type OptimizeRouteResponse,
+  type RoutePlan,
+  type RouteStopKind,
+} from '../route';
 import type { PetRecord } from '../types';
 
 export const SCHEDULE_NOTE = 'O horário agendado não é considerado na ordem.';
 export const DISTANCE_NOTE = 'A ordem segue a menor distância; o trânsito entra só no tempo estimado.';
 export const ORIGIN_NOTE = 'O cálculo começa na loja.';
+export const UNSAVED_NOTE = 'Ordem ainda não salva';
+export const EMPTY_ROUTE_MESSAGE = 'Nenhuma parada na rota de hoje.';
 
 type DraftStop = { recordId: string; kind: RouteStopKind };
 
@@ -24,48 +37,30 @@ function kindLabel(kind: RouteStopKind): string {
   return kind === 'pickup' ? 'Coleta' : 'Devolução';
 }
 
+function petLabel(record: PetRecord | undefined, fallback: string): string {
+  if (!record) return fallback;
+  return record.pets.join(', ') || record.tutor || fallback;
+}
+
 export default function DayRoute({ today, items, routePlan, onSaved }: DayRouteProps) {
   const savedPlan = routePlan?.routeDate === today ? routePlan : null;
+  const eligible = eligibleRouteStops(items, today);
   const [suggestion, setSuggestion] = useState<OptimizeRouteResponse | null>(null);
   const [draft, setDraft] = useState<DraftStop[] | null>(null);
   const [optimizing, setOptimizing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState<{ tone: 'ok' | 'error' | 'info'; text: string } | null>(null);
-  const [metrics, setMetrics] = useState<RouteMetrics | null>(null);
-  const [metricsLoading, setMetricsLoading] = useState(false);
-  const inFlight = useRef<Promise<unknown> | null>(null);
   const dragFrom = useRef<number | null>(null);
+  const { metrics, loading: metricsLoading, refresh: loadMetrics } = useRouteMetrics(
+    savedPlan != null,
+    routeMetricsKey(savedPlan),
+  );
 
   const displayed: DraftStop[] = suggestion
     ? suggestion.orderedStops
-    : draft ?? savedPlan?.stops ?? [];
+    : draft ?? savedPlan?.stops ?? eligible;
 
-  const loadMetrics = useCallback(async () => {
-    if (!savedPlan || suggestion) {
-      setMetrics(null);
-      return;
-    }
-    if (inFlight.current) return;
-    setMetricsLoading(true);
-    const pending = getRouteMetrics()
-      .then((next) => setMetrics(next))
-      .catch((error) => {
-        if (error instanceof ApiError && error.code === 'NOT_FOUND') setMetrics(null);
-      })
-      .finally(() => {
-        inFlight.current = null;
-        setMetricsLoading(false);
-      });
-    inFlight.current = pending;
-    await pending;
-  }, [savedPlan, suggestion]);
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      void loadMetrics();
-    }, 300);
-    return () => window.clearTimeout(timer);
-  }, [loadMetrics, savedPlan?.version, savedPlan?.updatedAt]);
+  const unsaved = !savedPlan && !suggestion && displayed.length > 0;
 
   async function handleOptimize(): Promise<void> {
     if (optimizing || saving) return;
@@ -92,7 +87,7 @@ export default function DayRoute({ today, items, routePlan, onSaved }: DayRouteP
     setSaving(true);
     try {
       await saveRouteOrder({
-        expectedVersion: savedPlan?.version,
+        expectedVersion: savedPlan?.version ?? 0,
         source,
         stops: stops.map(({ recordId, kind }) => ({ recordId, kind })),
       });
@@ -171,6 +166,12 @@ export default function DayRoute({ today, items, routePlan, onSaved }: DayRouteP
         </p>
       )}
 
+      {unsaved && (
+        <p className="day-route-status day-route-status-info" role="status">
+          {UNSAVED_NOTE}
+        </p>
+      )}
+
       {totals && <p className="day-route-totals">{totals}</p>}
       {attribution && <p className="day-route-attribution">{attribution}</p>}
 
@@ -199,35 +200,38 @@ export default function DayRoute({ today, items, routePlan, onSaved }: DayRouteP
         </div>
       )}
 
-      {draft && !suggestion && (
+      {(unsaved || (draft && !suggestion)) && (
         <div className="day-route-suggestion-actions">
           <button
             type="button"
             className="primary-button"
             disabled={saving}
-            onClick={() => void persist(draft, 'manual')}
+            onClick={() => void persist(displayed, 'manual')}
           >
             Salvar ordem
           </button>
-          <button
-            type="button"
-            className="secondary-button"
-            disabled={saving}
-            onClick={() => setDraft(null)}
-          >
-            Cancelar
-          </button>
+          {draft && (
+            <button
+              type="button"
+              className="secondary-button"
+              disabled={saving}
+              onClick={() => setDraft(null)}
+            >
+              Cancelar
+            </button>
+          )}
         </div>
       )}
 
       {displayed.length === 0 ? (
-        <p className="status-panel-empty">Nenhuma parada na rota de hoje. Otimize para gerar uma ordem.</p>
+        <p className="status-panel-empty">{EMPTY_ROUTE_MESSAGE}</p>
       ) : (
         <ol className="day-route-list">
           {displayed.map((stop, index) => {
             const record = recordOf(items, stop.recordId);
             const metric = metricByKey.get(stopKey(stop));
             const unlocated = record != null && (record.latitude == null || record.longitude == null);
+            const name = petLabel(record, stop.recordId);
             return (
               <li
                 key={stopKey(stop)}
@@ -257,7 +261,7 @@ export default function DayRoute({ today, items, routePlan, onSaved }: DayRouteP
               >
                 <span className="day-route-index">{index + 1}</span>
                 <div className="day-route-stop-body">
-                  <strong>{record ? record.pets.join(', ') || record.tutor : stop.recordId}</strong>
+                  <strong>{name}</strong>
                   <span>
                     {kindLabel(stop.kind)}
                     {record ? ` — ${record.tutor} — ${record.address}` : ''}
@@ -266,15 +270,15 @@ export default function DayRoute({ today, items, routePlan, onSaved }: DayRouteP
                     <span>Coleta agendada: {record.pickupTime}</span>
                   )}
                   {unlocated && <span className="map-missing-coords">Sem localização no mapa</span>}
-                  {metric?.distanceToNextKm != null && !suggestion && (
+                  {metric?.distanceToNextKm != null && !suggestion && savedPlan && (
                     <span>Cerca de {formatKm(metric.distanceToNextKm)} km até a próxima parada</span>
                   )}
                 </div>
                 <div className="day-route-move">
                   <button
                     type="button"
-                    className="secondary-button"
-                    aria-label="Subir parada"
+                    className="secondary-button day-route-move-button"
+                    aria-label={`Subir parada ${name}`}
                     disabled={index === 0 || optimizing || saving}
                     onClick={() => reorder(index, index - 1)}
                   >
@@ -282,8 +286,8 @@ export default function DayRoute({ today, items, routePlan, onSaved }: DayRouteP
                   </button>
                   <button
                     type="button"
-                    className="secondary-button"
-                    aria-label="Descer parada"
+                    className="secondary-button day-route-move-button"
+                    aria-label={`Descer parada ${name}`}
                     disabled={index === displayed.length - 1 || optimizing || saving}
                     onClick={() => reorder(index, index + 1)}
                   >

@@ -23,7 +23,7 @@ import { useReturningToStoreMutation } from '../src/hooks/useReturningToStoreMut
 import { useRouteMetrics } from '../src/hooks/useRouteMetrics';
 import { getTodayIsoDate } from '../src/lib/date';
 import { sortActiveTripRecords } from '../src/lib/driverPriority';
-import { formatKm, formatRouteTotals, stopKey } from '../src/lib/route';
+import { formatKm, formatRouteTotals, routeMetricsKey, stopKey } from '../src/lib/route';
 import { offerReturningWazePrompt } from '../src/lib/returningWazePrompt';
 import { isCompletedRecord } from '../src/lib/status';
 import {
@@ -129,7 +129,7 @@ export default function HomeScreen() {
   const savedPlan = data?.routePlan?.routeDate === today ? data.routePlan : null;
   const { metrics, refresh: refreshMetrics } = useRouteMetrics(
     savedPlan != null,
-    savedPlan ? `${savedPlan.version}:${savedPlan.updatedAt}` : null,
+    routeMetricsKey(savedPlan),
   );
   const planVisits = savedPlan
     ? savedPlan.stops.flatMap((stop) => {
