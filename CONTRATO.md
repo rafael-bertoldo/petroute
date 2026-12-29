@@ -309,13 +309,14 @@ Suggests a closed tour **shop → stops → shop** for reception. Does **not** p
 - `stops`: required array, length **1..50**. Empty → `422` `fields.stops`. Over 50 → `422` `fields.stops`.
 - Each item: `recordId` (non-empty string) + `kind` ∈ `pickup`|`return`. Unknown fields ignored.
 - Duplicate `(recordId, kind)` → `422` `fields.stops` (`Parada duplicada na lista.`).
-- Same `recordId` with **different** `kind` is allowed (two visits of the same cadastro: coleta vs devolução) so Stage 4 can list both without ambiguity.
+- `recordId` shape: non-empty string after trim, max 64 characters, no control characters (incl. NUL); invalid → `422` `fields.stops`.
+- Wire uses `(recordId, kind)` so Stage 4 can name a visit without ambiguity (coleta vs devolução). The same `recordId` with **different** `kind` is syntactically allowed in one request, but **status rules below are mutually exclusive today** — a cadastro cannot be eligible as both `pickup` and `return` at once, so sending both for the same id currently yields `422` on the ineligible kind. Stage 4 builds mixed routes from different cadastros (and/or one kind per cadastro).
 - Every `recordId` must exist **in the actor shop**. Missing or other-shop ids → `422` `fields.stops` listing them (`Cadastro não encontrado na loja.`) — never silent omit, never leak another shop’s data.
 - Accepted status by `kind` (else `422` `fields.stops`):
   - `pickup`: `pickupStatus` ∈ `pendente`|`a_caminho`
   - `return`: `pickupStatus === coletado` and `returnStatus` ∈ `pendente`|`a_caminho` (includes awaiting return / ready / already `a_caminho`; excludes `entregue`)
 
-**Shop origin:** reuse persisted `shops.latitude`/`longitude` when valid for the current shop address. **Do not** call the map on every optimize. If the shop has an address but missing/invalid coords, geocode **once** with the existing Nominatim path, persist additively, then optimize. If there is no shop address, or geocode cannot produce coordinates: `422` `fields.shopAddress` (`Informe e salve o endereço da loja com localização no mapa antes de otimizar.`) — do not invent a depot and do not drop stops.
+**Shop origin:** reuse persisted `shops.latitude`/`longitude` when valid for the current shop address. **Do not** call the map on every optimize. If the shop has an address but missing/invalid coords, geocode **once** with the existing Nominatim path (single-flight per shop), persist additively on success, then optimize. Failed geocode is negatively cached briefly in-process so repeated optimize does not hammer Nominatim. If there is no shop address, or geocode cannot produce coordinates: `422` `fields.shopAddress` (`Informe e salve o endereço da loja com localização no mapa antes de otimizar.`) — do not invent a depot and do not drop stops.
 
 **Algorithm (deterministic):** Haversine straight-line km + nearest-neighbor from the shop through all stops that have coordinates, then 2-opt improvement that **never worsens** total distance, with a hard iteration cap. Tie-break: prefer the earlier index in the request `stops` array. Stops **without** coordinates are appended at the end in request order, marked `excludedFromTotal: true`, and **never** removed or duplicated. Closed circuit distance = shop → ordered located stops → shop. Result for the same validated input is stable.
 

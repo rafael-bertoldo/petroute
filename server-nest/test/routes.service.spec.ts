@@ -93,6 +93,8 @@ describe('validateOptimizeRoute', () => {
     ['blank recordId', { stops: [pickup('   ')] }],
     ['numeric recordId', { stops: [{ recordId: 1, kind: 'pickup' }] }],
     ['unknown kind', { stops: [{ recordId: 'a', kind: 'delivery' }] }],
+    ['NUL in recordId', { stops: [pickup('a\u0000b')] }],
+    ['oversized recordId', { stops: [pickup('x'.repeat(65))] }],
   ])('rejects %s with fields.stops', (_label, body) => {
     expect(thrownBy(() => validateOptimizeRoute(body))).toMatchObject(fieldError('stops', /.+/));
   });
@@ -209,10 +211,34 @@ describe('RoutesService.optimize', () => {
     ['finds nothing', jest.fn(async () => null)],
     ['is unavailable', jest.fn(async () => { throw new GeocodeUnavailableError('timeout'); })],
   ])('rejects with fields.shopAddress and persists nothing when the map %s', async (_label, geocode) => {
-    const { service, prisma } = setup({ shop: SHOP_WITHOUT_COORDS, geocode });
+    const { service, prisma, estimator } = setup({ shop: SHOP_WITHOUT_COORDS, geocode });
 
     await expect(service.optimize('shop-a', { stops: [pickup('near')] }))
       .rejects.toMatchObject(fieldError('shopAddress', /localização no mapa/));
     expect(prisma.shop.updateMany).not.toHaveBeenCalled();
+
+    // Negative cache: a second optimize must not hit Nominatim again within the TTL.
+    await expect(service.optimize('shop-a', { stops: [pickup('near')] }))
+      .rejects.toMatchObject(fieldError('shopAddress', /localização no mapa/));
+    expect(estimator.geocodeAddress).toHaveBeenCalledTimes(1);
+  });
+
+  it('single-flights concurrent geocode attempts for the same shop without coords', async () => {
+    let releases!: (value: { latitude: number; longitude: number }) => void;
+    const barrier = new Promise<{ latitude: number; longitude: number }>((resolve) => {
+      releases = resolve;
+    });
+    const geocode = jest.fn(() => barrier);
+    const { service, estimator } = setup({ shop: SHOP_WITHOUT_COORDS, geocode });
+
+    const first = service.optimize('shop-a', { stops: [pickup('near')] });
+    const second = service.optimize('shop-a', { stops: [pickup('near')] });
+    for (let i = 0; i < 20 && estimator.geocodeAddress.mock.calls.length === 0; i += 1) {
+      await Promise.resolve();
+    }
+    expect(estimator.geocodeAddress).toHaveBeenCalledTimes(1);
+    releases!({ latitude: -30, longitude: -51.2 });
+    await expect(Promise.all([first, second])).resolves.toHaveLength(2);
+    expect(estimator.geocodeAddress).toHaveBeenCalledTimes(1);
   });
 });

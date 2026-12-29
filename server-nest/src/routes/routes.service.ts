@@ -32,10 +32,18 @@ function isEligible(kind: RequestedStop['kind'], record: StopRecord): boolean {
   );
 }
 
+type ShopGeocodeNegativeCache = {
+  address: string;
+  untilMs: number;
+};
+
 /** Suggestion only: never writes order/status and never emits realtime events. */
 @Injectable()
 export class RoutesService {
   private readonly logger = new Logger(RoutesService.name);
+  /** Avoid hammering Nominatim when a shop address repeatedly fails to geocode. */
+  private readonly shopGeocodeNegative = new Map<string, ShopGeocodeNegativeCache>();
+  private readonly shopGeocodeInFlight = new Map<string, Promise<GeocodeCoords | null>>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -107,21 +115,48 @@ export class RoutesService {
   /** Saved coordinates when present; otherwise one geocode of the saved address, persisted. */
   private async resolveShopLocation(shopId: string): Promise<GeocodeCoords> {
     const saved = await this.shop.getShopOriginCoords(shopId);
-    if (saved) return saved;
+    if (saved) {
+      this.shopGeocodeNegative.delete(shopId);
+      return saved;
+    }
 
     const shop = await this.prisma.shop.findUnique({ where: { id: shopId }, select: { address: true } });
     const address = shop?.address?.trim();
     if (!shop || !address) shopLocationRequired();
 
-    const coords = await this.geocodeSafely(address);
-    if (!coords) shopLocationRequired();
+    const cachedMiss = this.shopGeocodeNegative.get(shopId);
+    if (cachedMiss && cachedMiss.address === address && cachedMiss.untilMs > Date.now()) {
+      shopLocationRequired();
+    }
 
+    const coords = await this.geocodeShopAddressOnce(shopId, address);
+    if (!coords) {
+      this.shopGeocodeNegative.set(shopId, {
+        address,
+        // Temporary/unavailable failures: short TTL; permanent-looking misses also short (no separate signal here).
+        untilMs: Date.now() + 60_000,
+      });
+      shopLocationRequired();
+    }
+
+    this.shopGeocodeNegative.delete(shopId);
     // Matching on the address keeps a concurrent address change from receiving stale coordinates.
     await this.prisma.shop.updateMany({
       where: { id: shopId, address: shop.address },
       data: { latitude: coords.latitude, longitude: coords.longitude, geocodedAt: new Date() },
     });
     return coords;
+  }
+
+  private geocodeShopAddressOnce(shopId: string, address: string): Promise<GeocodeCoords | null> {
+    const existing = this.shopGeocodeInFlight.get(shopId);
+    if (existing) return existing;
+
+    const pending = this.geocodeSafely(address).finally(() => {
+      this.shopGeocodeInFlight.delete(shopId);
+    });
+    this.shopGeocodeInFlight.set(shopId, pending);
+    return pending;
   }
 
   private async geocodeSafely(address: string): Promise<GeocodeCoords | null> {
