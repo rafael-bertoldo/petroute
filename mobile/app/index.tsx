@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { useCallback, useState, type ReactNode } from 'react';
+import { useCallback, useRef, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -22,6 +22,7 @@ import { useRecords } from '../src/hooks/useRecords';
 import { useReturningToStoreMutation } from '../src/hooks/useReturningToStoreMutation';
 import { getTodayIsoDate } from '../src/lib/date';
 import { sortActiveTripRecords } from '../src/lib/driverPriority';
+import { offerReturningWazePrompt } from '../src/lib/returningWazePrompt';
 import { isCompletedRecord } from '../src/lib/status';
 import {
   minTouchTarget,
@@ -88,19 +89,37 @@ export default function HomeScreen() {
   const returningMutation = useReturningToStoreMutation();
   const [segment, setSegment] = useState<Segment>('active');
   const [refreshing, setRefreshing] = useState(false);
+  // Sync lock: `isPending` only flips after a re-render, so a double tap in the
+  // same frame would otherwise fire two PATCHes (and two Waze offers).
+  const returningToggleLockRef = useRef(false);
 
   const returningToStore = data?.returningToStore ?? false;
   const locationShareStatus = useLocationShareStatus();
 
   function handleReturningToggle() {
-    if (returningMutation.isPending) {
+    if (returningMutation.isPending || returningToggleLockRef.current) {
       return;
     }
 
     // Always send the inverted current value (MOBILE.md §3.3). The optimistic
     // flip and the rollback live in the hook; the error copy is rendered by
-    // `ReturningToggle`.
-    void returningMutation.mutateAsync(!returningToStore).catch(() => undefined);
+    // `ReturningToggle`. The Waze offer runs only after the server confirms a
+    // false → true activation from this tap — never on deactivate, error,
+    // poll/socket, or a cold start that already has the flag on.
+    returningToggleLockRef.current = true;
+    const nextValue = !returningToStore;
+    const shopAddress = data?.shopAddress;
+    void returningMutation
+      .mutateAsync(nextValue)
+      .then((confirmed) => {
+        if (nextValue && confirmed) {
+          offerReturningWazePrompt({ shopAddress });
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        returningToggleLockRef.current = false;
+      });
   }
 
   const items = data?.items ?? [];

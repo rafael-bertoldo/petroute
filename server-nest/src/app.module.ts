@@ -12,6 +12,7 @@ import { DriverLocationModule } from './driver-location/driver-location.module';
 import { ShopSettingsModule } from './shop-settings/shop-settings.module';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { GeocodeModule } from './geocode/geocode.module';
+import { RoutesModule } from './routes/routes.module';
 
 @Module({
   imports: [
@@ -25,6 +26,7 @@ import { GeocodeModule } from './geocode/geocode.module';
     DriverLocationModule,
     ShopSettingsModule,
     DashboardModule,
+    RoutesModule,
   ],
   controllers: [RecordsController, HealthController],
   providers: [RecordsService],

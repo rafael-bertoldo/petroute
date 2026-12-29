@@ -46,14 +46,17 @@ export class RecordsService {
 
   async getState(shopId?: string) {
     const resolvedShopId = await this.resolveShopId(shopId);
-    const [items, state] = await Promise.all([
+    const [items, state, shopAddress] = await Promise.all([
       this.prisma.petRecord.findMany({ where: { shopId: resolvedShopId }, orderBy: { createdAt: 'desc' } }),
       this.prisma.appState.findUnique({ where: { shopId: resolvedShopId } }),
+      // Additive for driver "return to store" → Waze. Own shop only; null when unset.
+      this.shop.getShopOriginAddress(resolvedShopId),
     ]);
     // Stage 2: do not geocode on read. Historical gaps use the opt-in backfill CLI.
     return {
       items: items.map((item) => this.serialize(item)),
       returningToStore: state?.returningToStore ?? false,
+      shopAddress,
     };
   }
 

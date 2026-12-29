@@ -9,8 +9,16 @@ import {
   waitFor,
 } from '@testing-library/react-native';
 
+import { Alert, Linking } from 'react-native';
+
 import HomeScreen from '../app/index';
 import type { AppState, PetRecord } from '../src/api/types';
+import {
+  RETURNING_WAZE_CONFIRM,
+  RETURNING_WAZE_DISMISS,
+  RETURNING_WAZE_TITLE,
+} from '../src/lib/returningWazePrompt';
+import { WAZE_ERROR_MESSAGE } from '../src/lib/waze';
 
 type ControllableNetInfo = {
   __setState: (state: {
@@ -50,8 +58,11 @@ function makeRecord(overrides: Partial<PetRecord> = {}): PetRecord {
   };
 }
 
-function makeState(items: PetRecord[]): AppState {
-  return { items, returningToStore: false };
+function makeState(
+  items: PetRecord[],
+  overrides: Partial<AppState> = {},
+): AppState {
+  return { items, returningToStore: false, ...overrides };
 }
 
 function jsonResponse(payload: unknown): Response {
@@ -570,6 +581,303 @@ describe('returning to store toggle', () => {
 
     await act(async () => {
       await view.unmount();
+    });
+  });
+
+  describe('Waze offer after activating returning to store', () => {
+    const alertSpy = jest.spyOn(Alert, 'alert');
+
+    beforeEach(() => {
+      alertSpy.mockReset();
+      alertSpy.mockImplementation(() => undefined);
+    });
+
+    afterAll(() => {
+      alertSpy.mockRestore();
+    });
+
+    it('offers Waze only after the server confirms activation', async () => {
+      const gate = deferred<Response>();
+      let state: AppState = makeState([makeRecord()], {
+        shopAddress: 'Rua Loja, 10',
+      });
+      fetchMock.mockImplementation((_url: string, init?: RequestInit) => {
+        if (init?.method === 'PATCH') {
+          return gate.promise;
+        }
+        return Promise.resolve(jsonResponse(state));
+      });
+
+      await renderHome();
+      await screen.findByTestId('record-card-rec-1');
+
+      await fireEvent.press(screen.getByTestId('returning-toggle'));
+      expect(alertSpy).not.toHaveBeenCalled();
+
+      state = { ...state, returningToStore: true };
+      gate.resolve(jsonResponse({ returningToStore: true }));
+
+      await waitFor(() => {
+        expect(alertSpy).toHaveBeenCalledTimes(1);
+      });
+      expect(alertSpy.mock.calls[0][0]).toBe(RETURNING_WAZE_TITLE);
+      expect(
+        (alertSpy.mock.calls[0][2] as Array<{ text: string }>).map(
+          (button) => button.text,
+        ),
+      ).toEqual([RETURNING_WAZE_DISMISS, RETURNING_WAZE_CONFIRM]);
+      expect(screen.getByText('Ativo')).toBeOnTheScreen();
+    });
+
+    it('does not offer Waze when deactivating', async () => {
+      let state: AppState = makeState([makeRecord()], {
+        returningToStore: true,
+        shopAddress: 'Rua Loja, 10',
+      });
+      fetchMock.mockImplementation((_url: string, init?: RequestInit) => {
+        if (init?.method === 'PATCH') {
+          state = { ...state, returningToStore: false };
+          return Promise.resolve(jsonResponse({ returningToStore: false }));
+        }
+        return Promise.resolve(jsonResponse(state));
+      });
+
+      await renderHome();
+      await screen.findByTestId('record-card-rec-1');
+      expect(screen.getByText('Ativo')).toBeOnTheScreen();
+
+      await fireEvent.press(screen.getByTestId('returning-toggle'));
+      await waitFor(() => {
+        expect(
+          screen.getByTestId('returning-toggle').props.accessibilityState,
+        ).toMatchObject({ checked: false });
+      });
+
+      expect(alertSpy).not.toHaveBeenCalled();
+    });
+
+    it('does not offer Waze when the server rejects activation', async () => {
+      fetchMock.mockImplementation((_url: string, init?: RequestInit) => {
+        if (init?.method === 'PATCH') {
+          return Promise.resolve(
+            errorResponse(500, {
+              error: {
+                code: 'INTERNAL_ERROR',
+                message: 'Erro interno do servidor.',
+              },
+            }),
+          );
+        }
+        return Promise.resolve(
+          jsonResponse(
+            makeState([makeRecord()], { shopAddress: 'Rua Loja, 10' }),
+          ),
+        );
+      });
+
+      await renderHome();
+      await screen.findByTestId('record-card-rec-1');
+      await fireEvent.press(screen.getByTestId('returning-toggle'));
+
+      await waitFor(() => {
+        expect(
+          screen.getByText(
+            'Não foi possível atualizar o status de retorno à loja.',
+          ),
+        ).toBeOnTheScreen();
+      });
+      expect(alertSpy).not.toHaveBeenCalled();
+    });
+
+    it('does not offer Waze when the flag is already active on load', async () => {
+      fetchMock.mockResolvedValue(
+        jsonResponse(
+          makeState([makeRecord()], {
+            returningToStore: true,
+            shopAddress: 'Rua Loja, 10',
+          }),
+        ),
+      );
+
+      await renderHome();
+      expect(await screen.findByText('Ativo')).toBeOnTheScreen();
+      expect(alertSpy).not.toHaveBeenCalled();
+    });
+
+    it('keeps returning active when the driver dismisses the offer', async () => {
+      const gate = deferred<Response>();
+      let state: AppState = makeState([makeRecord()], {
+        shopAddress: 'Rua Loja, 10',
+      });
+      fetchMock.mockImplementation((_url: string, init?: RequestInit) => {
+        if (init?.method === 'PATCH') {
+          return gate.promise;
+        }
+        return Promise.resolve(jsonResponse(state));
+      });
+
+      await renderHome();
+      await screen.findByTestId('record-card-rec-1');
+      await fireEvent.press(screen.getByTestId('returning-toggle'));
+
+      state = { ...state, returningToStore: true };
+      gate.resolve(jsonResponse({ returningToStore: true }));
+
+      await waitFor(() => {
+        expect(alertSpy).toHaveBeenCalledTimes(1);
+      });
+      await waitFor(() => {
+        expect(screen.getByText('Ativo')).toBeOnTheScreen();
+      });
+      expect(
+        screen.getByTestId('returning-toggle').props.accessibilityState,
+      ).toMatchObject({ checked: true });
+    });
+
+    it('does not offer Waze without a shop address (older server or unset)', async () => {
+      const gate = deferred<Response>();
+      let state: AppState = makeState([makeRecord()]);
+      fetchMock.mockImplementation((_url: string, init?: RequestInit) => {
+        if (init?.method === 'PATCH') {
+          return gate.promise;
+        }
+        return Promise.resolve(jsonResponse(state));
+      });
+
+      await renderHome();
+      await screen.findByTestId('record-card-rec-1');
+      await fireEvent.press(screen.getByTestId('returning-toggle'));
+
+      state = { ...state, returningToStore: true };
+      gate.resolve(jsonResponse({ returningToStore: true }));
+
+      await waitFor(() => {
+        expect(screen.getByText('Ativo')).toBeOnTheScreen();
+      });
+      expect(alertSpy).not.toHaveBeenCalled();
+    });
+
+    it('does not open a second dialog on double tap while pending', async () => {
+      const gate = deferred<Response>();
+      let state: AppState = makeState([makeRecord()], {
+        shopAddress: 'Rua Loja, 10',
+      });
+      fetchMock.mockImplementation((_url: string, init?: RequestInit) => {
+        if (init?.method === 'PATCH') {
+          return gate.promise;
+        }
+        return Promise.resolve(jsonResponse(state));
+      });
+
+      await renderHome();
+      await screen.findByTestId('record-card-rec-1');
+
+      await act(async () => {
+        fireEvent.press(screen.getByTestId('returning-toggle'));
+        fireEvent.press(screen.getByTestId('returning-toggle'));
+        fireEvent.press(screen.getByTestId('returning-toggle'));
+      });
+
+      expect(
+        fetchMock.mock.calls.filter(
+          ([, init]) => (init as RequestInit | undefined)?.method === 'PATCH',
+        ),
+      ).toHaveLength(1);
+
+      state = { ...state, returningToStore: true };
+      gate.resolve(jsonResponse({ returningToStore: true }));
+
+      await waitFor(() => {
+        expect(alertSpy).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it('opens Waze from the confirm action', async () => {
+      const openUrl = jest
+        .spyOn(Linking, 'openURL')
+        .mockResolvedValue(undefined as never);
+      const gate = deferred<Response>();
+      let state: AppState = makeState([makeRecord()], {
+        shopAddress: 'Rua Loja, 10',
+      });
+      fetchMock.mockImplementation((_url: string, init?: RequestInit) => {
+        if (init?.method === 'PATCH') {
+          return gate.promise;
+        }
+        return Promise.resolve(jsonResponse(state));
+      });
+
+      await renderHome();
+      await screen.findByTestId('record-card-rec-1');
+      await fireEvent.press(screen.getByTestId('returning-toggle'));
+
+      state = { ...state, returningToStore: true };
+      gate.resolve(jsonResponse({ returningToStore: true }));
+
+      await waitFor(() => {
+        expect(alertSpy).toHaveBeenCalledTimes(1);
+      });
+
+      const confirm = (
+        alertSpy.mock.calls[0][2] as Array<{ onPress?: () => void }>
+      )[1];
+      await act(async () => {
+        confirm.onPress?.();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(openUrl).toHaveBeenCalledWith(
+        'waze://?q=Rua%20Loja%2C%2010&navigate=yes',
+      );
+      await waitFor(() => {
+        expect(screen.getByText('Ativo')).toBeOnTheScreen();
+      });
+      openUrl.mockRestore();
+    });
+
+    it('shows the Waze error after a failed open and keeps returning active', async () => {
+      const openUrl = jest
+        .spyOn(Linking, 'openURL')
+        .mockRejectedValue(new Error('blocked'));
+      const gate = deferred<Response>();
+      let state: AppState = makeState([makeRecord()], {
+        shopAddress: 'Rua Loja, 10',
+      });
+      fetchMock.mockImplementation((_url: string, init?: RequestInit) => {
+        if (init?.method === 'PATCH') {
+          return gate.promise;
+        }
+        return Promise.resolve(jsonResponse(state));
+      });
+
+      await renderHome();
+      await screen.findByTestId('record-card-rec-1');
+      await fireEvent.press(screen.getByTestId('returning-toggle'));
+
+      state = { ...state, returningToStore: true };
+      gate.resolve(jsonResponse({ returningToStore: true }));
+
+      await waitFor(() => {
+        expect(alertSpy).toHaveBeenCalledTimes(1);
+      });
+
+      const confirm = (
+        alertSpy.mock.calls[0][2] as Array<{ onPress?: () => void }>
+      )[1];
+      await act(async () => {
+        confirm.onPress?.();
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(openUrl).toHaveBeenCalled();
+      expect(alertSpy).toHaveBeenLastCalledWith(WAZE_ERROR_MESSAGE);
+      await waitFor(() => {
+        expect(screen.getByText('Ativo')).toBeOnTheScreen();
+      });
+      openUrl.mockRestore();
     });
   });
 });

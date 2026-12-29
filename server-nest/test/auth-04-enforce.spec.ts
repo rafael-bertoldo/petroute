@@ -70,10 +70,17 @@ describe('AUTH-04 role matrix and shop scope (AUTH_ENFORCE=true)', () => {
       },
       shop: {
         findFirst: jest.fn(async () => ({ id: 'shop-default' })),
-        findUnique: jest.fn(async ({ where }: { where: { id: string } }) => ({
-          id: where.id,
-          address: 'Rua Exemplo, 100 - Centro, Porto Alegre',
-        })),
+        findUnique: jest.fn(async ({ where }: { where: { id: string } }) => {
+          const addresses: Record<string, string> = {
+            'shop-a': 'Rua Loja A, 10 - Porto Alegre',
+            'shop-b': 'Rua Loja B, 20 - Porto Alegre',
+            'shop-default': 'Rua Default, 1 - Porto Alegre',
+          };
+          return {
+            id: where.id,
+            address: addresses[where.id] ?? null,
+          };
+        }),
       },
       petRecord: {
         findMany: jest.fn(async ({ where }: { where: { shopId: string } }) => records.filter((record) => record.shopId === where.shopId)),
@@ -222,9 +229,13 @@ describe('AUTH-04 role matrix and shop scope (AUTH_ENFORCE=true)', () => {
     expect(driver.status).toBe(200);
     expect(driver.body.items.map((item: { id: string }) => item.id)).toEqual(['rec-a']);
     expect(JSON.stringify(driver.body)).not.toContain('shop-b');
+    expect(driver.body.shopAddress).toBe('Rua Loja A, 10 - Porto Alegre');
+    expect(JSON.stringify(driver.body)).not.toContain('Rua Loja B');
 
     expect(otherDriver.status).toBe(200);
     expect(otherDriver.body.items.map((item: { id: string }) => item.id)).toEqual(['rec-b']);
+    expect(otherDriver.body.shopAddress).toBe('Rua Loja B, 20 - Porto Alegre');
+    expect(JSON.stringify(otherDriver.body)).not.toContain('Rua Loja A');
   });
 
   it('ignores a client shopId and hides another shop record as not found', async () => {
