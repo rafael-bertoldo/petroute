@@ -1065,6 +1065,11 @@ export default function PetRecordCard({
             <h2 className="record-pet-name">{record.pets.join(' · ') || 'Sem pets'}</h2>
             <p className="record-compact-tutor"><span className="sr-only">Tutor: </span>{record.tutor}</p>
             <p className="record-compact-address"><span className="sr-only">Endereço: </span>{record.address}</p>
+            {addressUnlocated && (
+              <p className="field-warning record-compact-unlocated" role="alert">
+                {ADDRESS_UNLOCATED_MESSAGE}
+              </p>
+            )}
           </div>
         </div>
         <div className="record-card-compact-badges" aria-label="Status e pagamento">

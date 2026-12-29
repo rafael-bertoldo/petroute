@@ -635,6 +635,26 @@ describe('PetRecordCard address unlocated warnings', () => {
     expect(screen.getAllByText('Estimativa indisponível')).toHaveLength(2);
   });
 
+  it('shows unlocated warning on compact list cards without opening details', () => {
+    render(
+      <PetRecordCard
+        record={{
+          ...record,
+          completed: false,
+          pickupStatus: 'pendente',
+          returnStatus: 'pendente',
+          latitude: null,
+          longitude: null,
+        }}
+        compact
+        onStatusChange={vi.fn(async () => undefined)}
+      />,
+    );
+
+    expect(screen.getByText(/Endereço não localizado no mapa/i)).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('shows estimate-unavailable copy when coords exist but round-trip distance is missing', () => {
     render(
       <PetRecordCard
