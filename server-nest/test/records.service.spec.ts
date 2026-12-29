@@ -22,10 +22,14 @@ describe('RecordsService', () => {
     }
     const realtime = overrides.realtime ?? { emitToRole: jest.fn().mockReturnValue({ eventId: 'evt-1' }), emitToRoles: jest.fn().mockReturnValue({ eventId: 'evt-1' }) };
     const push = overrides.push ?? { sendToDrivers: jest.fn().mockResolvedValue({ ok: true, sent: 0 }) };
-    const estimator = overrides.estimator ?? { estimate: jest.fn() };
+    const estimator = overrides.estimator ?? {
+      estimate: jest.fn(),
+      geocodeAddress: jest.fn().mockResolvedValue(null),
+    };
     const shop = overrides.shop ?? {
       getDefaultShopId: jest.fn().mockResolvedValue('shop-1'),
-      getShopOriginAddress: jest.fn().mockResolvedValue('Av. Dona Adda Mascarenhas de Moraes, 787, Porto Alegre - RS, 91220-140'),
+      getShopOriginAddress: jest.fn().mockResolvedValue('Rua Exemplo, 100 - Centro, Porto Alegre'),
+      getShopOriginCoords: jest.fn().mockResolvedValue(null),
     };
     const now = overrides.now ?? (() => new Date('2026-12-03T12:00:00.000Z'));
     return { prisma, realtime, push, estimator, shop, now };
@@ -214,7 +218,10 @@ describe('RecordsService', () => {
     const estimate = { estimatedDistanceKm: 12.3, estimatedDurationMin: 25, estimatedRoundTripDistanceKm: 24.6, estimatedRoundTripDurationMin: 50, estimatedOriginAddress: 'Loja PetRoute', estimatedProvider: 'osrm-nominatim' as const };
     const updated = { id: '1', shopId: 'shop-1', tutor: 'Ana', address: 'Rua Nova', pets: ['Rex'], pickupDate: new Date('2026-12-10T00:00:00.000Z'), pickupTime: '16:15', observations: 'Cobrir', paymentStatus: 'pago', outstandingAmount: null, estimatedDistanceKm: 12.3, estimatedDurationMin: 25, estimatedOriginAddress: 'Loja PetRoute', estimatedProvider: 'osrm-nominatim', createdAt: date, pickupStatus: 'pendente', returnStatus: 'pendente' };
     const prisma = { petRecord: { findFirst: jest.fn().mockResolvedValue(existing), updateMany: jest.fn().mockResolvedValue({ count: 1 }), update: jest.fn().mockResolvedValue(updated) } };
-    const estimator = { estimate: jest.fn().mockResolvedValue(estimate) };
+    const estimator = {
+      estimate: jest.fn().mockResolvedValue(estimate),
+      geocodeAddress: jest.fn().mockResolvedValue(null),
+    };
     const { realtime, push, shop } = makeDeps();
     const service = new RecordsService(prisma as never, realtime as never, push as never, estimator as never, shop as never);
 
@@ -226,7 +233,8 @@ describe('RecordsService', () => {
     expect(result).not.toHaveProperty('estimatedProvider');
     expect(estimator.estimate).toHaveBeenCalledWith(
       'Rua Nova',
-      'Av. Dona Adda Mascarenhas de Moraes, 787, Porto Alegre - RS, 91220-140',
+      'Rua Exemplo, 100 - Centro, Porto Alegre',
+      expect.any(Object),
     );
     expect(prisma.petRecord.updateMany).toHaveBeenCalledWith({
       where: { id: '1', shopId: 'shop-1' },
@@ -285,7 +293,10 @@ describe('RecordsService', () => {
     const unavailable = { estimatedDistanceKm: null, estimatedDurationMin: null, estimatedRoundTripDistanceKm: null, estimatedRoundTripDurationMin: null, estimatedOriginAddress: 'Loja PetRoute', estimatedProvider: 'unavailable' as const };
     const updated = { id: '1', shopId: 'shop-1', tutor: 'Ana', address: 'Rua Nova', pets: ['Rex'], pickupDate: new Date('2026-12-10T00:00:00.000Z'), pickupTime: '16:15', observations: null, paymentStatus: 'pago', outstandingAmount: null, estimatedDistanceKm: null, estimatedDurationMin: null, estimatedOriginAddress: 'Loja PetRoute', estimatedProvider: 'unavailable', createdAt: date, pickupStatus: 'pendente', returnStatus: 'pendente' };
     const prisma = { petRecord: { findFirst: jest.fn().mockResolvedValue(existing), updateMany: jest.fn().mockResolvedValue({ count: 1 }), update: jest.fn().mockResolvedValue(updated) } };
-    const estimator = { estimate: jest.fn().mockResolvedValue(unavailable) };
+    const estimator = {
+      estimate: jest.fn().mockResolvedValue(unavailable),
+      geocodeAddress: jest.fn().mockResolvedValue(null),
+    };
     const { realtime, push, shop } = makeDeps();
     const service = new RecordsService(prisma as never, realtime as never, push as never, estimator as never, shop as never);
 
@@ -293,7 +304,8 @@ describe('RecordsService', () => {
 
     expect(estimator.estimate).toHaveBeenCalledWith(
       'Rua Nova',
-      'Av. Dona Adda Mascarenhas de Moraes, 787, Porto Alegre - RS, 91220-140',
+      'Rua Exemplo, 100 - Centro, Porto Alegre',
+      expect.any(Object),
     );
     expect(prisma.petRecord.updateMany).toHaveBeenCalledWith(expect.objectContaining({
       where: { id: '1', shopId: 'shop-1' },
@@ -438,7 +450,10 @@ describe('RecordsService', () => {
     const created = { id: 'r1', shopId: 'shop-1', tutor: 'Ana', address: 'Rua A', pets: ['Rex'], pickupDate: new Date('2026-12-03T00:00:00.000Z'), pickupTime: '14:30', observations: null, paymentStatus: 'pendente', outstandingAmount: 25, estimatedDistanceKm: 12.3, estimatedDurationMin: 25, estimatedOriginAddress: 'Loja PetRoute', estimatedProvider: 'osrm-nominatim', createdAt: new Date('2026-12-03T21:00:00.000Z'), pickupStatus: 'pendente', returnStatus: 'pendente', serviceStatus: null };
     const prisma = { petRecord: { create: jest.fn().mockResolvedValue(created) }, appState: {}, deliveryFeeTier: { findMany: jest.fn().mockResolvedValue([]) } };
     const { realtime, push, shop, now } = makeDeps({ now: () => new Date('2026-12-03T12:00:00.000Z') });
-    const estimator = { estimate: jest.fn().mockResolvedValue(estimate) };
+    const estimator = {
+      estimate: jest.fn().mockResolvedValue(estimate),
+      geocodeAddress: jest.fn().mockResolvedValue(null),
+    };
     const service = new RecordsService(prisma as never, realtime as never, push as never, estimator as never, shop as never);
     (service as any).now = now;
 
@@ -446,7 +461,8 @@ describe('RecordsService', () => {
 
     expect(estimator.estimate).toHaveBeenCalledWith(
       'Rua A',
-      'Av. Dona Adda Mascarenhas de Moraes, 787, Porto Alegre - RS, 91220-140',
+      'Rua Exemplo, 100 - Centro, Porto Alegre',
+      expect.any(Object),
     );
     expect(prisma.petRecord.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
@@ -470,7 +486,10 @@ describe('RecordsService', () => {
     const created = { id: 'r1', shopId: 'shop-1', tutor: 'Ana', address: 'Rua A', pets: ['Rex'], pickupDate: new Date('2026-12-03T00:00:00.000Z'), pickupTime: '14:30', observations: null, paymentStatus: 'pendente', outstandingAmount: 25, estimatedDistanceKm: null, estimatedDurationMin: null, estimatedOriginAddress: 'Loja PetRoute', estimatedProvider: 'unavailable', createdAt: new Date('2026-12-03T21:00:00.000Z'), pickupStatus: 'pendente', returnStatus: 'pendente', serviceStatus: null };
     const prisma = { petRecord: { create: jest.fn().mockResolvedValue(created) }, appState: {}, deliveryFeeTier: { findMany: jest.fn().mockResolvedValue([]) } };
     const { realtime, push, shop, now } = makeDeps({ now: () => new Date('2026-12-03T12:00:00.000Z') });
-    const estimator = { estimate: jest.fn().mockResolvedValue(unavailable) };
+    const estimator = {
+      estimate: jest.fn().mockResolvedValue(unavailable),
+      geocodeAddress: jest.fn().mockResolvedValue(null),
+    };
     const service = new RecordsService(prisma as never, realtime as never, push as never, estimator as never, shop as never);
     (service as any).now = now;
 
@@ -478,7 +497,8 @@ describe('RecordsService', () => {
 
     expect(estimator.estimate).toHaveBeenCalledWith(
       'Rua A',
-      'Av. Dona Adda Mascarenhas de Moraes, 787, Porto Alegre - RS, 91220-140',
+      'Rua Exemplo, 100 - Centro, Porto Alegre',
+      expect.any(Object),
     );
     expect(prisma.petRecord.create).toHaveBeenCalled();
     expect(result.estimatedRoundTripDistanceKm).toBeNull();
@@ -659,7 +679,8 @@ describe('RecordsService', () => {
   it('uses the actor shopId and ignores a client shopId', async () => {
     const shop = {
       getDefaultShopId: jest.fn(),
-      getShopOriginAddress: jest.fn().mockResolvedValue('Av. Dona Adda Mascarenhas de Moraes, 787, Porto Alegre - RS, 91220-140'),
+      getShopOriginAddress: jest.fn().mockResolvedValue('Rua Exemplo, 100 - Centro, Porto Alegre'),
+      getShopOriginCoords: jest.fn().mockResolvedValue(null),
     };
     const prisma = {
       petRecord: {
@@ -938,6 +959,108 @@ describe('RecordsService', () => {
       estimatedRoundTripDistanceKm: 24,
       hasDeliveryFeeTiers: true,
       createOmitsFeeUsesSuggestion: true,
+    });
+  });
+
+  it('returns missing_shop_address when shop has no origin address', async () => {
+    const prisma = {
+      deliveryFeeTier: {
+        findMany: jest.fn().mockResolvedValue([{ minKm: 1, maxKm: 20, feeAmount: 25 }]),
+      },
+    };
+    const shop = {
+      getDefaultShopId: jest.fn().mockResolvedValue('shop-1'),
+      getShopOriginAddress: jest.fn().mockResolvedValue(null),
+      getShopOriginCoords: jest.fn().mockResolvedValue(null),
+    };
+    const estimator = { estimate: jest.fn(), geocodeAddress: jest.fn() };
+    const { realtime, push } = makeDeps({ prisma, shop });
+    const service = new RecordsService(prisma as never, realtime as never, push as never, estimator as never, shop as never);
+
+    const suggestion = await service.suggestDeliveryFee('Rua Longe', 'shop-1');
+    expect(suggestion).toMatchObject({
+      feeAmount: null,
+      status: 'missing_shop_address',
+      estimatedDistanceKm: null,
+      estimatedRoundTripDistanceKm: null,
+    });
+    expect(estimator.estimate).not.toHaveBeenCalled();
+  });
+
+  it('geocodes destination once and passes coords into estimate on create', async () => {
+    const coords = { latitude: -30.1, longitude: -51.3 };
+    const estimate = {
+      estimatedDistanceKm: 8,
+      estimatedDurationMin: 15,
+      estimatedRoundTripDistanceKm: 16,
+      estimatedRoundTripDurationMin: 30,
+      estimatedOriginAddress: 'Rua Exemplo, 100 - Centro, Porto Alegre',
+      estimatedProvider: 'osrm-nominatim' as const,
+    };
+    const created = {
+      id: 'r-geo',
+      shopId: 'shop-1',
+      tutor: 'Ana',
+      address: 'Rua B, 2 - Centro, Porto Alegre',
+      pets: ['Rex'],
+      pickupDate: new Date('2026-12-03T00:00:00.000Z'),
+      pickupTime: '14:30',
+      observations: null,
+      paymentStatus: 'pendente',
+      outstandingAmount: null,
+      latitude: coords.latitude,
+      longitude: coords.longitude,
+      geocodedAt: new Date('2026-12-03T12:00:00.000Z'),
+      estimatedDistanceKm: 8,
+      estimatedDurationMin: 15,
+      estimatedOriginAddress: estimate.estimatedOriginAddress,
+      estimatedProvider: 'osrm-nominatim',
+      createdAt: new Date('2026-12-03T21:00:00.000Z'),
+      pickupStatus: 'pendente',
+      returnStatus: 'pendente',
+    };
+    const prisma = {
+      petRecord: { create: jest.fn().mockResolvedValue(created) },
+      deliveryFeeTier: { findMany: jest.fn().mockResolvedValue([]) },
+    };
+    const estimator = {
+      geocodeAddress: jest.fn().mockResolvedValue(coords),
+      estimate: jest.fn().mockResolvedValue(estimate),
+    };
+    const shop = {
+      getDefaultShopId: jest.fn().mockResolvedValue('shop-1'),
+      getShopOriginAddress: jest.fn().mockResolvedValue('Rua Exemplo, 100 - Centro, Porto Alegre'),
+      getShopOriginCoords: jest.fn().mockResolvedValue({ latitude: -30, longitude: -51.2 }),
+    };
+    const { realtime, push, now } = makeDeps({ prisma, shop, now: () => new Date('2026-12-03T12:00:00.000Z') });
+    const service = new RecordsService(prisma as never, realtime as never, push as never, estimator as never, shop as never);
+    (service as any).now = now;
+
+    await service.create({
+      tutor: 'Ana',
+      address: 'Rua B, 2 - Centro, Porto Alegre',
+      pets: ['Rex'],
+      pickupDate: new Date('2026-12-03T00:00:00.000Z'),
+      pickupTime: '14:30',
+      observations: null,
+      paymentStatus: 'pendente',
+      outstandingAmount: null,
+    } as never);
+
+    expect(estimator.geocodeAddress).toHaveBeenCalledTimes(1);
+    expect(estimator.estimate).toHaveBeenCalledWith(
+      'Rua B, 2 - Centro, Porto Alegre',
+      'Rua Exemplo, 100 - Centro, Porto Alegre',
+      expect.objectContaining({
+        destinationCoords: coords,
+        originCoords: { latitude: -30, longitude: -51.2 },
+      }),
+    );
+    expect(prisma.petRecord.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        latitude: coords.latitude,
+        longitude: coords.longitude,
+      }),
     });
   });
 

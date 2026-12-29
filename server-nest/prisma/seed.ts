@@ -8,8 +8,7 @@ import bcrypt from 'bcryptjs';
 config({ path: path.resolve(__dirname, '..', '.env') });
 
 const DEFAULT_SHOP_NAME = 'Pet Store é o bicho';
-const DEFAULT_SHOP_ADDRESS =
-  'Av. Dona Adda Mascarenhas de Moraes, 787, Porto Alegre - RS, 91220-140';
+const DEFAULT_SHOP_ADDRESS = 'Rua Exemplo, 100 - Centro, Porto Alegre';
 
 function readEnv(name: string): string | undefined {
   const value = process.env[name];

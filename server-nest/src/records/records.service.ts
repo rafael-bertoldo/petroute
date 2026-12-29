@@ -5,7 +5,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import { notFound, ValidationException } from '../common/errors';
 import type { FieldErrors } from '../common/errors';
 import { CreateInput, DetailsPatch, StatusPatch } from './validation';
-import { PickupEstimatorService } from './pickup-estimator.service';
+import { DEFAULT_ESTIMATE_DEADLINE_MS, PickupEstimatorService } from './pickup-estimator.service';
+import type { GeocodeCoords } from './pickup-estimator.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { PushService } from '../push/push.service';
 import { isPickupDateToday } from './notification-date';
@@ -72,8 +73,7 @@ export class RecordsService {
 
   async create(input: CreateInput, shopId?: string) {
     const resolvedShopId = await this.resolveShopId(shopId);
-    const estimate = await this.estimateSafely(input.address, resolvedShopId);
-    const geocode = await this.geocodeSafely(input.address);
+    const { estimate, geocode } = await this.resolveDestinationForSave(input.address, resolvedShopId);
     const deliveryFeeAmount = await this.resolveCreateDeliveryFee(
       input.deliveryFeeAmount,
       estimate?.estimatedDistanceKm ?? null,
@@ -104,8 +104,23 @@ export class RecordsService {
    */
   async suggestDeliveryFee(address: string, shopId?: string) {
     const resolvedShopId = await this.resolveShopId(shopId);
-    const estimate = await this.estimateSafely(address, resolvedShopId);
     const tiers = await this.loadShopFeeTiers(resolvedShopId);
+    const originAddress = await this.shop.getShopOriginAddress(resolvedShopId);
+    if (!originAddress) {
+      return {
+        address,
+        estimatedDistanceKm: null,
+        estimatedRoundTripDistanceKm: null,
+        hasDeliveryFeeTiers: tiers.length > 0,
+        feeAmount: null,
+        status: 'missing_shop_address' as const,
+        outOfConfiguredRange: false,
+        lowestMinKm: tiers.length ? Math.min(...tiers.map((t) => t.minKm)) : null,
+        highestMaxKm: tiers.length ? Math.max(...tiers.map((t) => t.maxKm)) : null,
+        createOmitsFeeUsesSuggestion: true as const,
+      };
+    }
+    const estimate = await this.estimateSafely(address, resolvedShopId);
     const oneWay = estimate.estimatedDistanceKm;
     const resolution =
       oneWay == null
@@ -261,8 +276,11 @@ export class RecordsService {
 
       const addressChanged = typeof existing.address === 'string'
         && existing.address.trim() !== patch.address;
-      const estimate = addressChanged ? await this.estimateSafely(patch.address, resolvedShopId) : null;
-      const geocode = addressChanged ? await this.geocodeSafely(patch.address) : null;
+      const resolvedDestination = addressChanged
+        ? await this.resolveDestinationForSave(patch.address, resolvedShopId)
+        : null;
+      const estimate = resolvedDestination?.estimate ?? null;
+      const geocode = resolvedDestination?.geocode ?? null;
 
       const data = {
         address: patch.address,
@@ -337,10 +355,63 @@ export class RecordsService {
     }
   }
 
-  private async estimateSafely(address: string, shopId: string) {
+  private estimateDeadline(): number {
+    return this.now().getTime() + DEFAULT_ESTIMATE_DEADLINE_MS;
+  }
+
+  private async resolveDestinationForSave(address: string, shopId: string) {
+    const deadline = this.estimateDeadline();
     const originAddress = await this.shop.getShopOriginAddress(shopId);
+    const originCoords = originAddress ? await this.shop.getShopOriginCoords(shopId) : null;
+    const destCoords = await this.geocodeCoordsSafely(address, deadline);
+    const geocode = this.geocodeFromCoords(destCoords);
+    const estimate = await this.estimateSafely(address, shopId, {
+      originAddress,
+      originCoords,
+      destinationCoords: destCoords ?? undefined,
+      deadline,
+    });
+    return { geocode, estimate };
+  }
+
+  private geocodeFromCoords(coords: GeocodeCoords | null): {
+    latitude: number | null;
+    longitude: number | null;
+    geocodedAt: Date | null;
+  } {
+    if (!coords) return { latitude: null, longitude: null, geocodedAt: null };
+    return {
+      latitude: coords.latitude,
+      longitude: coords.longitude,
+      geocodedAt: this.now(),
+    };
+  }
+
+  private async estimateSafely(
+    address: string,
+    shopId: string,
+    ctx?: {
+      originAddress?: string | null;
+      originCoords?: GeocodeCoords | null;
+      destinationCoords?: GeocodeCoords;
+      deadline?: number;
+    },
+  ) {
+    const originAddress = ctx?.originAddress !== undefined
+      ? ctx.originAddress
+      : await this.shop.getShopOriginAddress(shopId);
+    const originCoords = ctx?.originCoords !== undefined
+      ? ctx.originCoords
+      : originAddress
+        ? await this.shop.getShopOriginCoords(shopId)
+        : null;
+    const deadline = ctx?.deadline ?? this.estimateDeadline();
     try {
-      return await this.estimator.estimate(address, originAddress);
+      return await this.estimator.estimate(address, originAddress, {
+        originCoords: originCoords ?? undefined,
+        destinationCoords: ctx?.destinationCoords,
+        deadline,
+      });
     } catch (error) {
       // Safety net: estimation is best-effort and must never block create/update.
       this.logger.warn(`Pickup estimate failed unexpectedly: ${(error as Error)?.message ?? 'unknown error'}`);
@@ -355,18 +426,18 @@ export class RecordsService {
     }
   }
 
-  private async geocodeSafely(address: string) {
+  private async geocodeCoordsSafely(address: string, deadline: number): Promise<GeocodeCoords | null> {
     try {
-      if (typeof this.estimator.geocodeAddress !== 'function') {
-        return { latitude: null, longitude: null, geocodedAt: null };
-      }
-      const coords = await this.estimator.geocodeAddress(address);
-      if (!coords) return { latitude: null, longitude: null, geocodedAt: null };
-      return { latitude: coords.latitude, longitude: coords.longitude, geocodedAt: this.now() };
+      return await this.estimator.geocodeAddress(address, { deadline });
     } catch (error) {
       this.logger.warn(`Record geocode failed unexpectedly: ${(error as Error)?.message ?? 'unknown error'}`);
-      return { latitude: null, longitude: null, geocodedAt: null };
+      return null;
     }
+  }
+
+  private async geocodeSafely(address: string) {
+    const coords = await this.geocodeCoordsSafely(address, this.estimateDeadline());
+    return this.geocodeFromCoords(coords);
   }
 
   private geocodePersistenceData(geocode: {
@@ -385,7 +456,7 @@ export class RecordsService {
   private estimatePersistenceData(estimate: {
     estimatedDistanceKm: number | null;
     estimatedDurationMin: number | null;
-    estimatedOriginAddress: string;
+    estimatedOriginAddress: string | null;
     estimatedProvider: 'osrm-nominatim' | 'unavailable';
   } | null) {
     if (!estimate) return {};
