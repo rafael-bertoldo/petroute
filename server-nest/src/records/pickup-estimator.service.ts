@@ -1,106 +1,494 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 
-// Provider-resolvable variant (Nominatim/OSM) for the PetRoute store origin.
-export const STORE_ADDRESS = 'Av. Dona Adda Mascarenhas de Moraes, 787, Porto Alegre - RS, 91220-140';
+export const DEFAULT_ESTIMATE_DEADLINE_MS = 8000;
+const NOMINATIM_MIN_INTERVAL_MS = 1000;
 
 export type PickupEstimate = {
   estimatedDistanceKm: number | null;
   estimatedDurationMin: number | null;
   estimatedRoundTripDistanceKm: number | null;
   estimatedRoundTripDurationMin: number | null;
-  estimatedOriginAddress: string;
+  estimatedOriginAddress: string | null;
   estimatedProvider: 'osrm-nominatim' | 'unavailable';
+};
+
+export type GeocodeCoords = { latitude: number; longitude: number };
+
+export type GeocodeMetadata = {
+  queryKind: 'with_neighborhood' | 'without_neighborhood' | 'structured' | 'legacy';
+  displayName?: string;
+};
+
+export type EstimateOptions = {
+  originCoords?: GeocodeCoords;
+  destinationCoords?: GeocodeCoords;
+  /** Absolute timestamp (ms) after which geocode/routing stops (unavailable). */
+  deadline?: number;
+};
+
+export type ParsedDisplayAddress =
+  | { kind: 'structured'; street: string; number: string; neighborhood: string; city: string }
+  | { kind: 'legacy'; query: string };
+
+type NominatimHit = {
+  lat: string;
+  lon: string;
+  display_name?: string;
+  address?: {
+    road?: string;
+    city?: string;
+    town?: string;
+    municipality?: string;
+    village?: string;
+    suburb?: string;
+  };
+};
+
+export type PickupEstimatorDeps = {
+  now?: () => number;
+  sleep?: (ms: number) => Promise<void>;
 };
 
 @Injectable()
 export class PickupEstimatorService {
   private readonly logger = new Logger(PickupEstimatorService.name);
   private readonly cache = new Map<string, PickupEstimate>();
+  private readonly now: () => number;
+  private readonly sleep: (ms: number) => Promise<void>;
+  private lastNominatimAt = 0;
+  private nominatimQueue: Promise<void> = Promise.resolve();
 
-  async estimate(destinationAddress: string, originAddress: string = STORE_ADDRESS): Promise<PickupEstimate> {
-    const originNormalized = (originAddress ?? '').trim() || STORE_ADDRESS;
-    const key = `${this.normalizeAddress(originNormalized)}|${this.normalizeAddress(destinationAddress)}`;
-    if (!this.normalizeAddress(destinationAddress)) return this.unavailable(originNormalized);
+  constructor(@Optional() deps?: PickupEstimatorDeps) {
+    const resolved = deps ?? {};
+    this.now = resolved.now ?? (() => Date.now());
+    this.sleep = resolved.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+  }
 
+  async estimate(
+    destinationAddress: string,
+    originAddress: string | null,
+    options: EstimateOptions = {},
+  ): Promise<PickupEstimate> {
+    const originNormalized = (originAddress ?? '').trim();
+    if (!originNormalized) {
+      return this.unavailable(null);
+    }
+
+    const destinationNormalized = this.normalizeWhitespace(destinationAddress);
+    if (!destinationNormalized) return this.unavailable(originNormalized);
+
+    const deadline = options.deadline ?? this.now() + DEFAULT_ESTIMATE_DEADLINE_MS;
+    const key = `${this.normalizeAddress(originNormalized)}|${this.normalizeAddress(destinationNormalized)}`;
     const cached = this.cache.get(key);
     if (cached) return cached;
 
     try {
-      const origin = await this.geocode(originNormalized);
-      const destination = await this.geocode(destinationAddress);
-      if (origin && destination) {
-        const coords = `${origin.lon},${origin.lat};${destination.lon},${destination.lat}`;
-        const response = await fetch(`https://router.project-osrm.org/route/v1/driving/${coords}?overview=false&steps=false`, {
+      if (this.isPastDeadline(deadline)) return this.unavailable(originNormalized);
+
+      const destination =
+        options.destinationCoords
+        ?? await this.resolveDestinationGeocode(destinationNormalized, { deadline });
+      if (!destination) return this.unavailable(originNormalized);
+
+      const origin =
+        options.originCoords
+        ?? await this.geocodeOriginSimple(originNormalized, deadline);
+      if (!origin) return this.unavailable(originNormalized);
+
+      if (this.isPastDeadline(deadline)) return this.unavailable(originNormalized);
+
+      const coords = `${origin.longitude},${origin.latitude};${destination.longitude},${destination.latitude}`;
+      const response = await fetch(
+        `https://router.project-osrm.org/route/v1/driving/${coords}?overview=false&steps=false`,
+        {
           headers: { 'User-Agent': 'PetRoute/1.0 (public no-key pickup routing)' },
-          signal: AbortSignal.timeout(5000),
-        });
-        if (response.ok) {
-          const data = await response.json() as { code?: string; routes?: Array<{ distance: number; duration: number }> };
-          const route = data.routes?.[0];
-          if (data.code === 'Ok' && route && Number.isFinite(route.distance) && Number.isFinite(route.duration)) {
-            const estimatedDistanceKm = Math.round(route.distance / 100) / 10;
-            const estimatedDurationMin = Math.max(1, Math.round(route.duration / 60));
-            const estimate: PickupEstimate = {
-              estimatedDistanceKm,
-              estimatedDurationMin,
-              estimatedRoundTripDistanceKm: Math.round(estimatedDistanceKm * 2 * 10) / 10,
-              estimatedRoundTripDurationMin: estimatedDurationMin * 2,
-              estimatedOriginAddress: originNormalized,
-              estimatedProvider: 'osrm-nominatim',
-            };
-            this.cache.set(key, estimate);
-            return estimate;
-          }
+          signal: AbortSignal.timeout(Math.max(500, deadline - this.now())),
+        },
+      );
+      if (response.ok) {
+        const data = await response.json() as {
+          code?: string;
+          routes?: Array<{ distance: number; duration: number }>;
+        };
+        const route = data.routes?.[0];
+        if (data.code === 'Ok' && route && Number.isFinite(route.distance) && Number.isFinite(route.duration)) {
+          const estimatedDistanceKm = Math.round(route.distance / 100) / 10;
+          const estimatedDurationMin = Math.max(1, Math.round(route.duration / 60));
+          const estimate: PickupEstimate = {
+            estimatedDistanceKm,
+            estimatedDurationMin,
+            estimatedRoundTripDistanceKm: Math.round(estimatedDistanceKm * 2 * 10) / 10,
+            estimatedRoundTripDurationMin: estimatedDurationMin * 2,
+            estimatedOriginAddress: originNormalized,
+            estimatedProvider: 'osrm-nominatim',
+          };
+          this.cache.set(key, estimate);
+          return estimate;
         }
       }
     } catch (error) {
-      // Public/free providers are best-effort. Never block record create/update on estimation failure.
       this.logger.warn(`Pickup estimate unavailable: ${(error as Error)?.message ?? 'unknown error'}`);
     }
 
-    // Do not cache unavailable results: transient provider/rate-limit failures should be retried on next change.
     return this.unavailable(originNormalized);
+  }
+
+  async geocodeAddress(address: string, options?: { deadline?: number }): Promise<GeocodeCoords | null> {
+    const normalized = this.normalizeWhitespace(address);
+    if (!normalized) return null;
+    const deadline = options?.deadline ?? this.now() + DEFAULT_ESTIMATE_DEADLINE_MS;
+    const resolved = await this.resolveDestinationGeocode(normalized, { deadline });
+    if (!resolved) return null;
+    return { latitude: resolved.latitude, longitude: resolved.longitude };
+  }
+
+  async resolveDestinationGeocode(
+    address: string,
+    options?: { deadline?: number },
+  ): Promise<(GeocodeCoords & { metadata?: GeocodeMetadata }) | null> {
+    const normalized = this.normalizeWhitespace(address);
+    if (!normalized) return null;
+    const deadline = options?.deadline ?? this.now() + DEFAULT_ESTIMATE_DEADLINE_MS;
+    const parsed = parseDisplayAddress(normalized);
+    const strategies = buildGeocodeStrategies(parsed);
+
+    for (const strategy of strategies) {
+      if (this.isPastDeadline(deadline)) return null;
+      const hits = await this.nominatimSearch(strategy.params, deadline);
+      for (const hit of hits) {
+        if (!this.isAcceptableDestinationHit(hit, parsed)) continue;
+        const coords = this.hitToCoords(hit);
+        if (!coords) continue;
+        return { ...coords, metadata: { queryKind: strategy.kind, displayName: hit.display_name } };
+      }
+    }
+    return null;
+  }
+
+  private async geocodeOriginSimple(address: string, deadline: number): Promise<GeocodeCoords | null> {
+    // Same destination resolution (neighborhood fallback + legacy) so structured
+    // shop addresses like `{rua}, {n} - {bairro}, {cidade}` do not fail the
+    // naive single-string query that Nominatim often returns empty for.
+    const resolved = await this.resolveDestinationGeocode(address, { deadline });
+    return resolved ? { latitude: resolved.latitude, longitude: resolved.longitude } : null;
+  }
+
+  private isAcceptableDestinationHit(hit: NominatimHit, parsed: ParsedDisplayAddress): boolean {
+    if (parsed.kind === 'legacy') {
+      return true;
+    }
+    const resultCity = extractCityFromHit(hit);
+    if (!resultCity || !citiesMatch(parsed.city, resultCity)) {
+      return false;
+    }
+    const road = hit.address?.road ?? '';
+    return streetsCompatible(parsed.street, parsed.number, road, hit.display_name ?? '');
+  }
+
+  private hitToCoords(hit: NominatimHit): GeocodeCoords | null {
+    const latitude = Number(hit.lat);
+    const longitude = Number(hit.lon);
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+    if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) return null;
+    return { latitude, longitude };
+  }
+
+  private async nominatimSearch(
+    params: Record<string, string>,
+    deadline: number,
+  ): Promise<NominatimHit[]> {
+    if (this.isPastDeadline(deadline)) return [];
+    await this.throttleNominatim();
+    if (this.isPastDeadline(deadline)) return [];
+    const search = new URLSearchParams({
+      format: 'jsonv2',
+      limit: '5',
+      countrycodes: 'br',
+      // Required so hit.address (city/road) is present for validation.
+      addressdetails: '1',
+      ...params,
+    });
+    const response = await fetch(`https://nominatim.openstreetmap.org/search?${search}`, {
+      headers: {
+        'User-Agent': 'PetRoute/1.0 (public no-key pickup routing)',
+        'Accept-Language': 'pt-BR',
+      },
+      signal: AbortSignal.timeout(Math.max(500, deadline - this.now())),
+    });
+    if (!response.ok) return [];
+    return response.json() as Promise<NominatimHit[]>;
+  }
+
+  private async throttleNominatim(): Promise<void> {
+    const run = async () => {
+      const elapsed = this.now() - this.lastNominatimAt;
+      if (elapsed < NOMINATIM_MIN_INTERVAL_MS) {
+        await this.sleep(NOMINATIM_MIN_INTERVAL_MS - elapsed);
+      }
+      this.lastNominatimAt = this.now();
+    };
+    const previous = this.nominatimQueue;
+    let release!: () => void;
+    this.nominatimQueue = new Promise((resolve) => {
+      release = resolve;
+    });
+    await previous;
+    try {
+      await run();
+    } finally {
+      release();
+    }
+  }
+
+  private isPastDeadline(deadline: number): boolean {
+    return this.now() >= deadline;
   }
 
   private normalizeAddress(address: string): string {
     return (address ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
   }
 
-  private unavailable(originAddress: string = STORE_ADDRESS): PickupEstimate {
+  private normalizeWhitespace(address: string): string {
+    return (address ?? '').trim().replace(/\s+/g, ' ');
+  }
+
+  private unavailable(originAddress: string | null): PickupEstimate {
     return {
       estimatedDistanceKm: null,
       estimatedDurationMin: null,
       estimatedRoundTripDistanceKm: null,
       estimatedRoundTripDurationMin: null,
-      estimatedOriginAddress: originAddress || STORE_ADDRESS,
+      estimatedOriginAddress: originAddress,
       estimatedProvider: 'unavailable',
     };
   }
+}
 
-  async geocodeAddress(address: string): Promise<{ latitude: number; longitude: number } | null> {
-    const result = await this.geocode(address);
-    if (!result) return null;
-    const latitude = Number(result.lat);
-    const longitude = Number(result.lon);
-    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
-    if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) return null;
-    return { latitude, longitude };
+const HOUSE_NUMBER_RE = /^(?:\d+[A-Za-z]?|s\/n)$/i;
+const CEP_RE = /^\d{5}-?\d{3}$/;
+const UF_RE = /^[A-Za-z]{2}$/;
+
+/**
+ * Only treat as structured when the string clearly matches reception compose:
+ * `{logradouro}, {numero} - {bairro}, {cidade}`. Ambiguous legacy shapes
+ * (UF/CEP suffixes, comma-separated city-UF, etc.) stay on the legacy path.
+ */
+export function parseDisplayAddress(address: string): ParsedDisplayAddress {
+  const trimmed = address.trim().replace(/\s+/g, ' ');
+  const match = /^([^,]+),\s*([^-]+?)\s*-\s*([^,]+),\s*(.+)$/.exec(trimmed);
+  if (!match) {
+    return { kind: 'legacy', query: trimmed };
   }
+  const street = match[1]?.trim() ?? '';
+  const number = match[2]?.trim() ?? '';
+  const neighborhood = match[3]?.trim() ?? '';
+  const city = match[4]?.trim() ?? '';
+  if (!street || !number || !neighborhood || !city) {
+    return { kind: 'legacy', query: trimmed };
+  }
+  // Street must be a single logradouro segment (no nested commas).
+  if (street.includes(',')) {
+    return { kind: 'legacy', query: trimmed };
+  }
+  if (!HOUSE_NUMBER_RE.test(number)) {
+    return { kind: 'legacy', query: trimmed };
+  }
+  if (UF_RE.test(neighborhood) || CEP_RE.test(neighborhood)) {
+    return { kind: 'legacy', query: trimmed };
+  }
+  // City must not be UF/CEP, and must not look like "Porto Alegre - RS" leftovers.
+  if (UF_RE.test(city) || CEP_RE.test(city) || /-\s*[A-Za-z]{2}\b/.test(city) || CEP_RE.test(city.replace(/\s/g, ''))) {
+    return { kind: 'legacy', query: trimmed };
+  }
+  // Reject city tails that still embed postal/UF noise.
+  if (/,/.test(city) || /\bRS\b/i.test(city) || /\d{5}/.test(city)) {
+    return { kind: 'legacy', query: trimmed };
+  }
+  return {
+    kind: 'structured',
+    street,
+    number,
+    neighborhood,
+    city,
+  };
+}
 
-  private async geocode(address: string): Promise<{ lat: string; lon: string } | null> {
-    const normalized = (address ?? '').trim().replace(/\s+/g, ' ');
-    if (!normalized) return null;
-    const query = `${normalized}, RS, Brasil`;
-    const response = await fetch(`https://nominatim.openstreetmap.org/search?${new URLSearchParams({ q: query, format: 'jsonv2', limit: '1', countrycodes: 'br' })}`, {
-      headers: {
-        'User-Agent': 'PetRoute/1.0 (public no-key pickup routing)',
-        'Accept-Language': 'pt-BR',
+function buildGeocodeStrategies(
+  parsed: ParsedDisplayAddress,
+): Array<{ kind: GeocodeMetadata['queryKind']; params: Record<string, string> }> {
+  if (parsed.kind === 'legacy') {
+    return [{ kind: 'legacy', params: { q: `${parsed.query}, RS, Brasil` } }];
+  }
+  const { street, number, neighborhood, city } = parsed;
+  const streetLine = `${street}, ${number}`;
+  return [
+    {
+      kind: 'with_neighborhood',
+      params: { q: `${streetLine} - ${neighborhood}, ${city}, RS, Brasil` },
+    },
+    {
+      kind: 'without_neighborhood',
+      params: { q: `${streetLine}, ${city}, RS, Brasil` },
+    },
+    {
+      kind: 'structured',
+      params: {
+        street: streetLine,
+        city,
+        state: 'RS',
+        country: 'Brasil',
       },
-      signal: AbortSignal.timeout(5000),
-    });
-    if (!response.ok) return null;
-    const results = await response.json() as Array<{ lat: string; lon: string }>;
-    return results[0] ?? null;
+    },
+  ];
+}
+
+function extractCityFromHit(hit: NominatimHit): string | null {
+  const addr = hit.address;
+  if (!addr) return null;
+  return addr.city ?? addr.town ?? addr.municipality ?? addr.village ?? null;
+}
+
+function stripAccents(value: string): string {
+  return value.normalize('NFD').replace(/\p{M}/gu, '');
+}
+
+function normalizeCityKey(value: string): string {
+  return stripAccents(value).toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+export function citiesMatch(expected: string, actual: string): boolean {
+  const a = normalizeCityKey(expected);
+  const b = normalizeCityKey(actual);
+  if (!a || !b) return false;
+  if (a === b) return true;
+  return b.includes(a) || a.includes(b);
+}
+
+const STREET_PREFIX_RE =
+  /^(rua|r\.|av\.?|avenida|travessa|trav\.?|alameda|estrada|rodovia|praça|largo)\s+/i;
+
+/** Portuguese number words → digits (street names like "Vinte e Quatro" ↔ "24"). */
+const PT_ONES: Record<string, number> = {
+  zero: 0,
+  um: 1,
+  uma: 1,
+  dois: 2,
+  duas: 2,
+  tres: 3,
+  quatro: 4,
+  cinco: 5,
+  seis: 6,
+  sete: 7,
+  oito: 8,
+  nove: 9,
+  dez: 10,
+  onze: 11,
+  doze: 12,
+  treze: 13,
+  quatorze: 14,
+  catorze: 14,
+  quinze: 15,
+  dezesseis: 16,
+  dezessete: 17,
+  dezoito: 18,
+  dezenove: 19,
+};
+
+const PT_TENS: Record<string, number> = {
+  vinte: 20,
+  trinta: 30,
+  quarenta: 40,
+  cinquenta: 50,
+  sessenta: 60,
+  setenta: 70,
+  oitenta: 80,
+  noventa: 90,
+};
+
+export function expandPortugueseNumberWords(input: string): string {
+  const raw = stripAccents(input).toLowerCase();
+  const tokens = raw.split(/\s+/).filter(Boolean);
+  const out: string[] = [];
+  for (let i = 0; i < tokens.length; i += 1) {
+    const t = tokens[i];
+    if (Object.prototype.hasOwnProperty.call(PT_TENS, t)) {
+      let value = PT_TENS[t];
+      if (tokens[i + 1] === 'e' && tokens[i + 2] && Object.prototype.hasOwnProperty.call(PT_ONES, tokens[i + 2])) {
+        value += PT_ONES[tokens[i + 2]];
+        i += 2;
+      }
+      out.push(String(value));
+      continue;
+    }
+    if (Object.prototype.hasOwnProperty.call(PT_ONES, t)) {
+      out.push(String(PT_ONES[t]));
+      continue;
+    }
+    if (t === 'e') {
+      // Drop connective when it did not bind a tens+ones pair above.
+      continue;
+    }
+    out.push(t);
+  }
+  return out.join(' ');
+}
+
+function normalizeStreetKey(street: string): string {
+  let value = expandPortugueseNumberWords(street);
+  value = value.replace(STREET_PREFIX_RE, '');
+  value = value.replace(/[^\p{L}\p{N}\s]/gu, ' ');
+  value = value.replace(/\s+/g, ' ').trim();
+  return value;
+}
+
+function significantTokens(key: string): string[] {
+  return key
+    .split(/\s+/)
+    .filter((token) => token.length > 0 && !/^(de|da|do|das|dos|e)$/i.test(token));
+}
+
+/**
+ * Compare logradouro names. House number is not part of the street identity
+ * (OSM `road` rarely includes it). Written numbers and digits are equivalent.
+ */
+export function streetsCompatible(
+  expectedStreet: string,
+  _expectedNumber: string,
+  resultRoad: string,
+  displayName: string,
+): boolean {
+  const expectedKey = normalizeStreetKey(expectedStreet);
+  const actualKey = normalizeStreetKey(resultRoad || displayName.split(',')[0] || '');
+  if (!expectedKey || !actualKey) return false;
+
+  if (expectedKey === actualKey) return true;
+  if (actualKey.includes(expectedKey) || expectedKey.includes(actualKey)) return true;
+
+  const expectedTokens = significantTokens(expectedKey);
+  const actualTokens = significantTokens(actualKey);
+  if (!expectedTokens.length || !actualTokens.length) {
+    return false;
   }
 
+  const shared = expectedTokens.filter((token) =>
+    actualTokens.some((other) => other === token || other.includes(token) || token.includes(other)),
+  );
+  if (!shared.length) return false;
+
+  const onlyInExpected = expectedTokens.filter((t) => !shared.includes(t));
+  const onlyInActual = actualTokens.filter((t) => !shared.some((s) => t === s || t.includes(s) || s.includes(t)));
+  if (onlyInExpected.length && onlyInActual.length) {
+    const distinct = onlyInExpected.some((a) =>
+      onlyInActual.some((b) => a !== b && !a.includes(b) && !b.includes(a)),
+    );
+    if (distinct) return false;
+  }
+
+  // Require overlapping significant tokens covering most of the shorter name.
+  const shorter = Math.min(expectedTokens.length, actualTokens.length);
+  if (shared.length < Math.max(1, Math.ceil(shorter * 0.6))) {
+    return false;
+  }
+
+  return true;
 }

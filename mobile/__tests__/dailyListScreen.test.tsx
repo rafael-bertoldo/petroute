@@ -194,6 +194,7 @@ describe('daily list screen', () => {
     expect(await screen.findByText('Rex · Mimi')).toBeOnTheScreen();
     expect(screen.getByText('Tutor: Maria')).toBeOnTheScreen();
     expect(screen.getByText('Rua A, 123')).toBeOnTheScreen();
+    expect(screen.queryByTestId('record-observations-rec-1')).toBeNull();
     expect(screen.getAllByText('03/12/26').length).toBeGreaterThan(0);
     expect(screen.getByText('14:30')).toBeOnTheScreen();
     expect(screen.getByText('Em rota')).toBeOnTheScreen();
@@ -212,6 +213,31 @@ describe('daily list screen', () => {
     // Card A7 owns mutations and card A8 owns Waze: neither exists yet.
     expect(screen.queryByText(/marcar/)).toBeNull();
     expect(screen.queryByText('Abrir no Waze')).toBeNull();
+  });
+
+  it('shows observations on the list card when the record has them', async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse(
+        makeState([
+          makeRecord({
+            observations: 'Portão azul',
+            pickupStatus: 'a_caminho',
+          }),
+        ]),
+      ),
+    );
+
+    await renderHome();
+
+    expect(await screen.findByText('Portão azul')).toBeOnTheScreen();
+    expect(screen.getByTestId('record-observations-rec-1')).toHaveTextContent(
+      'Portão azul',
+    );
+    expect(
+      screen.getByLabelText(
+        'Rex e Mimi. Tutor: Maria. Em rota. Distância e tempo ida e volta: Estimativa indisponível. Observações: Portão azul. Status: Retirada: a caminho',
+      ),
+    ).toBeOnTheScreen();
   });
 
   it('switches from Em andamento to Concluídas', async () => {

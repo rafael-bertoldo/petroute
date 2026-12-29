@@ -38,6 +38,7 @@ const record: PetRecord = {
   id: 'record-1',
   tutor: 'Ana',
   address: 'Rua das Flores, 10',
+  cep: null,
   pets: ['Rex'],
   pickupDate: '2026-12-03',
   pickupTime: '14:30',

@@ -18,6 +18,20 @@ import {
 import { useAppStateContext } from '../hooks/AppStateProvider';
 import { formatPickupDate, getTodayIsoDate } from '../date';
 import { findActiveSameStreetRecords } from '../streetMatch';
+import AddressFieldsGroup, { type AddressFieldsGroupHandle } from '../address/AddressFieldsGroup';
+import { cepForCreateOrUpdatePayload } from '../address/cepForPayload';
+import { composeAddress } from '../address/composeAddress';
+import { appendObservationsFragment } from '../address/appendObservations';
+import {
+  EMPTY_AUTOFILL_FLAGS,
+  localityAutofillFlagsFromSeed,
+} from '../address/autofillProvenance';
+import {
+  isLegacyLogradouroBlob,
+  seedAddressFieldsFromComposed,
+} from '../address/seedAddressFieldsFromComposed';
+import { EMPTY_ADDRESS_FIELDS, type AddressFieldValues } from '../address/types';
+import { getDeliveryFeeSuggestionHint } from '../deliveryFeeSuggestionUi';
 import type { CreateRecordInput, DeliveryFeeSuggestion, PaymentStatus, PetRecord } from '../types';
 
 const SAVE_ERROR_MESSAGE = 'Não foi possível salvar o cadastro.';
@@ -28,6 +42,7 @@ type TutorSuggestion = {
   key: string;
   tutor: string;
   address: string;
+  cep: string | null;
   pets: string[];
   petsLabel: string;
   createdAt: number;
@@ -76,6 +91,7 @@ function buildTutorSuggestions(records: PetRecord[]): TutorSuggestion[] {
         key,
         tutor,
         address: record.address.trim(),
+        cep: record.cep ?? null,
         pets,
         petsLabel: pets.join(', '),
         createdAt: safeCreatedAt,
@@ -176,7 +192,12 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
   ) {
     const { state } = useAppStateContext();
     const [tutor, setTutor] = useState('');
-    const [address, setAddress] = useState('');
+    const [addressFields, setAddressFields] = useState<AddressFieldValues>(EMPTY_ADDRESS_FIELDS);
+    const [addressSeedSource, setAddressSeedSource] = useState<{
+      address: string;
+      cep: string | null;
+    } | null>(null);
+    const [addressSeedKey, setAddressSeedKey] = useState('initial');
     const [pets, setPets] = useState<string[]>(['']);
     const [pickupDate, setPickupDate] = useState(defaultPickupDate ?? '');
     const [pickupTime, setPickupTime] = useState('');
@@ -195,6 +216,7 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
     const [tutorSuggestionsOpen, setTutorSuggestionsOpen] = useState(false);
     const [activeSuggestionIndex, setActiveSuggestionIndex] = useState(-1);
 
+    const addressFieldsGroupRef = useRef<AddressFieldsGroupHandle>(null);
     const tutorInputRef = useRef<HTMLInputElement>(null);
     const tutorFieldRef = useRef<HTMLDivElement>(null);
     const savingRef = useRef(saving);
@@ -207,9 +229,25 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
     deliveryFeeTouchedRef.current = deliveryFeeTouched;
     const feeSuggestionRequestRef = useRef(0);
 
+    const composedAddress = useMemo(() => composeAddress(addressFields), [addressFields]);
+    const legacyLogradouroBlob = useMemo(() => {
+      if (addressSeedSource) {
+        return isLegacyLogradouroBlob(addressSeedSource.address, addressSeedSource.cep, addressFields);
+      }
+      return isLegacyLogradouroBlob(addressFields.logradouro, null, addressFields);
+    }, [addressSeedSource, addressFields]);
+
+    const addressGroupAutofillSeed = useMemo(() => {
+      if (!addressSeedSource?.cep) return EMPTY_AUTOFILL_FLAGS;
+      return localityAutofillFlagsFromSeed(
+        seedAddressFieldsFromComposed(addressSeedSource.address, addressSeedSource.cep),
+        true,
+      );
+    }, [addressSeedSource]);
+
     const isDirty =
       tutor !== '' ||
-      address !== '' ||
+      composedAddress !== '' ||
       pets.length !== 1 ||
       pets[0] !== '' ||
       pickupDate !== (defaultPickupDate ?? '') ||
@@ -250,7 +288,7 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
     }, [saving, focusTutorAfterSave]);
 
     useEffect(() => {
-      const trimmed = address.trim();
+      const trimmed = composedAddress.trim();
       if (trimmed.length < 5) {
         setFeeSuggestion(null);
         setFeeSuggestionError(null);
@@ -287,7 +325,7 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
       return () => {
         window.clearTimeout(timer);
       };
-    }, [address]);
+    }, [composedAddress]);
 
     function updateSaving(next: boolean): void {
       savingRef.current = next;
@@ -310,7 +348,8 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
 
     function resetForm(): void {
       setTutor('');
-      setAddress('');
+      setAddressFields(EMPTY_ADDRESS_FIELDS);
+      setAddressSeedSource(null);
       setPets(['']);
       setPickupDate(defaultPickupDateRef.current ?? '');
       pickupDateTouchedRef.current = false;
@@ -336,8 +375,13 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
     );
 
     const sameStreetMatches = useMemo(
-      () => findActiveSameStreetRecords(state?.items ?? [], address, getTodayIsoDate()),
-      [address, state?.items],
+      () => findActiveSameStreetRecords(state?.items ?? [], composedAddress, getTodayIsoDate()),
+      [composedAddress, state?.items],
+    );
+
+    const feeSuggestionHint = useMemo(
+      () => getDeliveryFeeSuggestionHint(feeSuggestion),
+      [feeSuggestion],
     );
 
     const filteredTutorSuggestions = useMemo(() => {
@@ -383,7 +427,9 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
 
     function handleSelectTutorSuggestion(suggestion: TutorSuggestion): void {
       setTutor(suggestion.tutor);
-      setAddress(suggestion.address);
+      setAddressSeedSource({ address: suggestion.address, cep: suggestion.cep });
+      setAddressSeedKey(`tutor-${suggestion.tutor}-${suggestion.cep ?? 'legacy'}`);
+      setAddressFields(seedAddressFieldsFromComposed(suggestion.address, suggestion.cep));
       setPets(suggestion.pets.length > 0 ? [...suggestion.pets] : ['']);
       clearFieldError('tutor');
       clearFieldError('address');
@@ -432,12 +478,6 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
       }
     }
 
-    function handleAddressChange(value: string): void {
-      setAddress(value);
-      clearFieldError('address');
-      clearStatus();
-    }
-
     function handlePickupDateChange(value: string): void {
       pickupDateTouchedRef.current = true;
       setPickupDate(value);
@@ -478,9 +518,14 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
 
       const trimmedFee = deliveryFeeAmount.trim();
       const parsedFee = trimmedFee === '' ? null : Number(trimmedFee);
+      const resolvedCep = cepForCreateOrUpdatePayload(
+        addressFields.cep,
+        addressFieldsGroupRef.current?.getPersistedCep,
+      );
       const input: CreateRecordInput = {
         tutor: tutor.trim(),
-        address: address.trim(),
+        address: composedAddress.trim(),
+        cep: resolvedCep,
         pets: pets.map((pet) => pet.trim()),
         pickupDate,
         pickupTime,
@@ -602,36 +647,36 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
           )}
         </div>
 
-        <div className="form-field">
-          <label htmlFor={`${idPrefix}-address`}>Endereço</label>
-          <input
-            id={`${idPrefix}-address`}
-            name="address"
-            type="text"
-            value={address}
-            onChange={(event) => handleAddressChange(event.target.value)}
-            aria-invalid={Boolean(fieldErrors.address)}
-            aria-describedby={fieldErrors.address ? `${idPrefix}-address-error` : undefined}
-            disabled={saving}
-          />
-          {fieldErrors.address && (
-            <span className="field-error" id={`${idPrefix}-address-error`} role="alert">
-              {fieldErrors.address}
-            </span>
-          )}
-          {sameStreetMatches.length > 0 && (
-            <div className="same-street-warning" role="status">
-              <p className="same-street-warning-title">Já existe coleta ativa nesta rua. Vale tentar encaixar no mesmo dia e horário.</p>
-              <ul className="same-street-warning-list">
-                {sameStreetMatches.map((match) => (
-                  <li key={match.id}>
-                    {match.tutor} · {match.pets.join(', ')} · {formatPickupDate(match.pickupDate)} · {match.pickupTime || 'horário não informado'}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </div>
+        <AddressFieldsGroup
+          ref={addressFieldsGroupRef}
+          idPrefix={idPrefix}
+          fields={addressFields}
+          onFieldsChange={setAddressFields}
+          legacyLogradouroBlob={legacyLogradouroBlob}
+          addressSeedKey={addressSeedKey}
+          localityAutofillSeed={addressGroupAutofillSeed}
+          deferLookupCepDigits={addressSeedSource?.cep ?? null}
+          onObservationsAppend={(fragment) =>
+            setObservations((current) => appendObservationsFragment(current, fragment))
+          }
+          disabled={saving}
+          addressError={fieldErrors.address}
+          onClearAddressError={() => clearFieldError('address')}
+          afterFields={
+            sameStreetMatches.length > 0 ? (
+              <div className="same-street-warning" role="status">
+                <p className="same-street-warning-title">Já existe coleta ativa nesta rua. Vale tentar encaixar no mesmo dia e horário.</p>
+                <ul className="same-street-warning-list">
+                  {sameStreetMatches.map((match) => (
+                    <li key={match.id}>
+                      {match.tutor} · {match.pets.join(', ')} · {formatPickupDate(match.pickupDate)} · {match.pickupTime || 'horário não informado'}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null
+          }
+        />
         </section>
 
         <section className="form-section" aria-labelledby={`${idPrefix}-section-pickup`}>
@@ -695,7 +740,11 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
             }}
             rows={3}
             disabled={saving}
+            aria-describedby={`${idPrefix}-observations-hint`}
           />
+          <p className="field-hint" id={`${idPrefix}-observations-hint`}>
+            Bloco, apto, ponto de referência e outras orientações para o motorista.
+          </p>
         </div>
         </section>
 
@@ -841,6 +890,7 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
               [
                 fieldErrors.deliveryFeeAmount ? `${idPrefix}-delivery-fee-amount-error` : null,
                 feeSuggestion?.outOfConfiguredRange ? `${idPrefix}-delivery-fee-out-of-range` : null,
+                feeSuggestionHint ? `${idPrefix}-delivery-fee-hint-${feeSuggestionHint.id}` : null,
                 feeSuggestionLoading ? `${idPrefix}-delivery-fee-loading` : null,
               ]
                 .filter(Boolean)
@@ -879,7 +929,19 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
               . Informe um valor customizado para esta tele.
             </p>
           ) : null}
-          {!feeSuggestionLoading && feeSuggestion && !feeSuggestion.hasDeliveryFeeTiers ? (
+          {!feeSuggestionLoading && feeSuggestionHint ? (
+            <p
+              className={feeSuggestionHint.tone === 'warning' ? 'field-warning' : 'field-hint'}
+              id={`${idPrefix}-delivery-fee-hint-${feeSuggestionHint.id}`}
+              role={feeSuggestionHint.tone === 'warning' ? 'alert' : 'status'}
+            >
+              {feeSuggestionHint.message}
+            </p>
+          ) : null}
+          {!feeSuggestionLoading &&
+          feeSuggestion &&
+          !feeSuggestionHint &&
+          !feeSuggestion.hasDeliveryFeeTiers ? (
             <p className="field-hint">
               Faixas de tele não configuradas. Informe o valor cobrado nesta entrega.
             </p>

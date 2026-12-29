@@ -141,6 +141,7 @@ model PetRecord {
   shopId               String
   tutor                String
   address              String
+  cep                  String?
   pets                 String[]
   pickupDate           DateTime
   pickupTime           String

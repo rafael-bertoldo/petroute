@@ -58,7 +58,8 @@ type ReturnStatus = 'pendente' | 'a_caminho' | 'entregue';
 type PetRecord = {
   id: string;               // crypto.randomUUID()
   tutor: string;            // 1..120 after trimming
-  address: string;          // 1..240 after trimming
+  address: string;          // 1..240 after trimming — composed display string: street, number, neighborhood, city only (no CEP, UF, or complement)
+  cep: string | null;       // optional Brazilian CEP as 8 digits; null when unknown/legacy/confirmed-not-found
   pets: string[];           // 1..20, each 1..80 after trimming
   pickupDate: string;       // AAAA-MM-DD
   pickupTime: string;       // HH:mm
@@ -84,13 +85,32 @@ The API derives `paid` and `completed` (read-only) and does not expose the outbo
 Registros antigos em disco (sem os campos de status) devem ser migrados na leitura para `pendente`/`pendente`.
 
 ### Pickup Distance/Time Estimate (store -> tutor)
-- Origin (fixed): `Av. Dona Adda Mascarenhas de Moraes, 787, Porto Alegre - RS, 91220-140` (Nominatim/OSM-resolvable variant of the PetRoute store address).
-- Calculation: on `POST /api/records`, backend calculates the estimated driving route **store -> tutor address** using public/free providers (Nominatim/OSM geocoding + OSRM public routing), with timeout and no API key.
-- Recalculation: on `PATCH /api/records/:id/details`, backend recalculates **only when the address changes** (after trim comparison). If the address does not change, existing persisted estimate is preserved and provider is not called.
-- Returned fields (compatibility names kept): `estimatedRoundTripDistanceKm` and `estimatedRoundTripDurationMin` represent the round-trip estimate (ida + volta) derived from the calculated store->tutor route (`outbound * 2`). This keeps existing frontend/mobile contract names stable.
-- Safe fallback (required): on provider failure (timeout, rate limit, no result, incomplete address, network error, unexpected error), estimate fields are returned/persisted as `null` (`estimatedProvider` unavailable). **No mock/fixed estimate is used and record create/update must not fail because of estimation.**
-- Persistence: DB stores outbound estimate fields (`estimatedDistanceKm`, `estimatedDurationMin`, `estimatedOriginAddress`, `estimatedProvider`); round-trip API fields are derived in serialization for compatibility. No extra round-trip DB columns/migration required.
-- Future provider/key: if a future provider requires an API key/token, stop and request PO to add it to `.env`; never hardcode secrets.
+- Origin: the **authenticated shop’s** configured address (`shops.address`). There is **no** hard-coded fallback store address. If the shop has no address, estimation is unavailable (`estimatedProvider` unavailable / null distances); reception must be told to register the store address in Configurações (distinct from a customer address that failed geocoding). Tele fee suggestion must not invent a distance in that case (`status: missing_shop_address`).
+- When the shop has valid saved `latitude`/`longitude` for its current address, reuse those coordinates as the routing origin (do not re-geocode the shop on every record save).
+- Destination geocoding (display address unchanged): try a precise Nominatim query that includes neighborhood first; if no acceptable hit, fall back without neighborhood and/or structured search. Accept a hit only when it matches the expected city and is not a clearly different street (allow name variants such as Rua/Avenida and numeric vs spelled street names, e.g. `Vinte e Quatro` ↔ `24`). Prefer no result over a wrong street. Structured parsing applies only to the clear compose shape `{logradouro}, {número} - {bairro}, {cidade}`; ambiguous UF/CEP shapes stay on the legacy path. Legacy free-text **without a city must not invent a city**. Legacy queries must not become worse than the previous full-string lookup.
+- Estimates and persisted record coordinates must use the **same** destination resolution (shop origin uses that path too). Geocode the destination at most once per create/address-or-cep-change; do not call Nominatim twice for the same destination on one save. Recalculate estimate/coords when trimmed `address` changes **or** when `cep` is newly set/changed (even if `address` text is unchanged), so fixing a legacy row by entering CEP retries geocoding.
+- Nominatim: always request **`addressdetails=1`** (validation needs `hit.address`); at most **1 request/second process-wide**; bound total estimate/geocode wall time so create/update never blocks indefinitely (best-effort; on budget exhaustion return unavailable and still save).
+- Calculation: on `POST /api/records`, backend calculates the estimated driving route **shop -> tutor** using Nominatim + OSRM (no API key). Recalculation on `PATCH .../details` when trimmed `address` changes **or** when `cep` is newly set/changed (even if address text is unchanged).
+- Returned fields: `estimatedRoundTripDistanceKm` / `estimatedRoundTripDurationMin` (ida+volta). Outbound-only fields including `estimatedOriginAddress` remain **not** exposed on the public `PetRecord` wire (mobile 1.0.2 unchanged).
+- Safe fallback: provider failure / missing shop origin / validation reject → null estimates; **create/update must not fail**.
+- Persistence: DB stores outbound estimate fields + coords; round-trip API fields derived in serialization.
+- Future provider/key: stop and ask PO; never hardcode secrets.
+
+### Stage 1 — Address CEP (reception)
+- Storage: keep `address` as the composed display string. Add nullable `cep` (`TEXT`, 8 digits when set). Additive Prisma migration; existing rows get `cep = null`.
+- Composed `address` format (web): `{logradouro}, {numero} - {bairro}, {cidade}`. **Do not** append CEP, UF, or complement. Bloco/apto and reference points belong in `observations` (reception types them; web shows a short hint on that field).
+- Wire: every serialized `PetRecord` includes `cep: string | null`. Drivers and older clients may ignore `cep`; they keep using `address` (and `observations` for apartment/block).
+- Create (`POST /api/records`): optional `cep`. Omitted or `null` → persist `null`. When present, must be exactly 8 digits (`/^\d{8}$/`); invalid shape → `422` `fields.cep`. Clients must not send a confirmed ViaCEP-not-found CEP (persist `null`); after timeout/network failure they may still send the typed 8 digits.
+- Details (`PATCH /api/records/:id/details`): optional `cep`. Omitted → leave existing `cep` unchanged. `null` clears. Invalid shape → `422` `fields.cep`.
+- ViaCEP lookup is **client-side only** (web → `https://viacep.com.br/ws/{cep}/json/`). No PetRoute proxy endpoint in stage 1. Soft goal under normal conditions ≈ 1s; implementation uses a **tolerant timeout** (form stays usable with a non-blocking loading hint). CEP not found (`erro` on HTTP 200), timeout, network failure, or malformed JSON must never block save; UI shows a non-blocking hint and keeps fields editable.
+- Autofill provenance: values filled by the last successful ViaCEP response are replaced on a later successful lookup; values the receptionist typed or edited are kept. **On reopen of a saved record that already has `cep`, seed autofill flags for the structured locality fields that came from that saved address** so changing the CEP to another valid one replaces street/neighborhood from the old CEP; merely opening the record must not dirty or mutate fields. Same for a tutor suggestion that carries a CEP. Out-of-order responses must be ignored (stale guard). Input mask `00000-000` and paste are required on web.
+- City-wide CEP (ViaCEP HTTP 200 with city/UF and empty street and neighborhood): **valid** — fill city and UF (respecting user edits), clear only previous autofilled street/neighborhood, show a distinct hint that the CEP covers the whole city so street/neighborhood must be typed, and **persist the CEP**. Do **not** treat this as not-found.
+- Confirmed ViaCEP `erro` (not found): clear autofilled locality as above; do not persist `cep` (`null`). Timeout/network: keep typed digits for save.
+- Legacy free-text (`cep` null) / tutor suggestion without CEP: keep the whole string visible until a successful CEP lookup. On restructure: **never drop text silently**. Confident street number → keep it; leftover complement/reference (apto, bloco, etc.) → append to `observations` without overwriting or duplicating existing text, **visible before save**. If the number cannot be identified confidently (e.g. streets with digits in the name like `Rua 24 de Outubro`, ambiguous `s/n`, numbers with letters), show a visible notice asking for the number and prefer keeping the original free text visible over a clever guess. Cancel edit restores both address fields and observations. An unchanged legacy record must save the exact original `address`.
+- Nominatim: do **not** strip complements for geocode (complements are out of `address`; match `develop` quality — server still appends `, RS, Brasil`).
+- Driver list (mobile `RecordCard`): when `observations` is non-empty, show it near the address with a sensible line limit, light/dark readable, included in screen-reader labels; omit when empty. JS-only (no native/EAS/version changes).
+- Shop settings and signup address fields are out of scope for stage 1.
+- Do not change `AUTH_ENFORCE`, `GET /api/health`, or the driver location realtime/REST implementation beyond additive regression tests.
 
 ## Persistence
 Data is persisted in PostgreSQL configured through `DATABASE_URL`, using Prisma in the Nest backend.
@@ -223,9 +243,10 @@ These rules close the three staging findings from AUTH-09. REST payloads of AUTH
 It is the only endpoint used by polling from both screens.
 
 ### `POST /api/records`
-Request: `{ "tutor": "Maria", "address": "Rua A, 123", "pets": ["Rex", "Mimi"], "pickupDate": "2026-12-03", "pickupTime": "14:30", "observations": "Cobrir ao sair", "paymentStatus": "pendente", "paid": false, "outstandingAmount": 25 }`
+Request: `{ "tutor": "Maria", "address": "Rua A, 123", "cep": "90000000", "pets": ["Rex", "Mimi"], "pickupDate": "2026-12-03", "pickupTime": "14:30", "observations": "Cobrir ao sair", "paymentStatus": "pendente", "paid": false, "outstandingAmount": 25 }`
 `paymentStatus` accepts `pago|pendente|indo_para_banho`; `paid` is accepted for backward compatibility. `outstandingAmount` is required and positive for `pendente`; for `pago` or `indo_para_banho` it must be omitted or `null`.
-`201`: `{ "record": PetRecord }` com status iniciais `pendente`/`pendente`.
+`cep` is optional (`string` of exactly 8 digits, or `null`). Omitted/`null` persists as `null`. Clients that never send `cep` keep working.
+`201`: `{ "record": PetRecord }` com status iniciais `pendente`/`pendente` and `cep` present (`null` when unset).
 The backend also attempts to compute the store->tutor pickup estimate for the record address (best-effort). If estimation fails/unavailable, the record is still created and estimate fields are `null`.
 
 ### `PATCH /api/records/:id`
@@ -241,11 +262,12 @@ Valores aceitos: `pickupStatus` ∈ `pendente|a_caminho|coletado`; `returnStatus
 - `422`: invalid field or no field submitted.
 
 ### `PATCH /api/records/:id/details`
-Request: all fields below are required:
+Request: all fields below are required except `cep`:
 ```json
-{ "address": "Rua Nova, 123", "pets": ["Rex", "Mimi"], "observations": "Cobrir ao sair", "paid": false, "outstandingAmount": 25 }
+{ "address": "Rua Nova, 123", "cep": "90000000", "pets": ["Rex", "Mimi"], "observations": "Cobrir ao sair", "paid": false, "outstandingAmount": 25 }
 ```
 - `address`: text after trimming with 1..240 characters.
+- `cep`: optional. Omitted → keep existing `cep`. `null` clears. When a string, must be exactly 8 digits; otherwise `422` `fields.cep`.
 - `pets`: required array with 1..20 items; each item must be text with 1..80 characters after trimming.
 - `observations`: optional; string with a maximum of 1000 characters after trimming; `null` clears the field.
 - `paid`: optional legacy boolean when `paymentStatus` is not submitted; `paymentStatus` (`pago|pendente|indo_para_banho`) is accepted by the backend. For details, a boolean `paid` or a valid `paymentStatus` is required.
@@ -254,7 +276,7 @@ Request: all fields below are required:
 - A record can only be edited while it is not completed (`pickupStatus !== coletado` or `returnStatus !== entregue`).
 - Pickup estimate recalculation happens **only when `address` changes** (trimmed comparison). If unchanged, existing estimate is preserved and provider is not called.
 - If address changes and estimation fails/unavailable, the update still succeeds and estimate fields are returned/persisted as `null` (no mock/fixed value).
-- `200`: `{ "record": PetRecord }` atualizado.
+- `200`: `{ "record": PetRecord }` atualizado (includes `cep`).
 - `404`: id inexistente.
 - `422 VALIDATION_ERROR`: invalid address, pets, observations, or payment; or completed record with an editing-not-allowed message.
 

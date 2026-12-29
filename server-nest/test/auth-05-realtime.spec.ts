@@ -129,7 +129,7 @@ describe('AUTH-05 Socket.IO shop auth', () => {
           findFirst: jest.fn(async () => ({ id: 'shop-default' })),
           findUnique: jest.fn(async ({ where }: { where: { id: string } }) => ({
             id: where.id,
-            address: 'Av. Dona Adda Mascarenhas de Moraes, 787, Porto Alegre - RS, 91220-140',
+            address: 'Rua Exemplo, 100 - Centro, Porto Alegre',
           })),
         },
         petRecord: {
@@ -319,7 +319,7 @@ describe('AUTH-05 Socket.IO shop auth', () => {
           findFirst: jest.fn(async () => ({ id: 'shop-default' })),
           findUnique: jest.fn(async ({ where }: { where: { id: string } }) => ({
             id: where.id,
-            address: 'Av. Dona Adda Mascarenhas de Moraes, 787, Porto Alegre - RS, 91220-140',
+            address: 'Rua Exemplo, 100 - Centro, Porto Alegre',
           })),
         },
         user: {

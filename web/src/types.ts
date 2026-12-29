@@ -10,6 +10,7 @@ export type PetRecord = {
   id: string;
   tutor: string;
   address: string;
+  cep: string | null;
   pets: string[];
   pickupDate: string;
   pickupTime: string;
@@ -59,6 +60,7 @@ export type AppState = {
 export type CreateRecordInput = {
   tutor: string;
   address: string;
+  cep?: string | null;
   pets: string[];
   pickupDate: string;
   pickupTime: string;
@@ -80,7 +82,13 @@ export type DeliveryFeeSuggestion = {
   estimatedRoundTripDistanceKm: number | null;
   hasDeliveryFeeTiers: boolean;
   feeAmount: number | null;
-  status: 'matched' | 'below_minimum' | 'above_maximum' | 'no_tiers' | 'invalid_distance';
+  status:
+    | 'matched'
+    | 'below_minimum'
+    | 'above_maximum'
+    | 'no_tiers'
+    | 'invalid_distance'
+    | 'missing_shop_address';
   outOfConfiguredRange: boolean;
   lowestMinKm: number | null;
   highestMaxKm: number | null;

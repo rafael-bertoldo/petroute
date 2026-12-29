@@ -3,7 +3,7 @@ import { ValidationException } from '../src/common/errors';
 
 describe('contract validation', () => {
   it('trims valid create input', () => {
-    expect(validateCreate({ tutor: ' Maria ', address: ' Rua A ', pets: [' Rex '], pickupDate: '2026-12-03', pickupTime: '14:30', observations: ' Cobrir ', paymentStatus: 'pendente', outstandingAmount: 25 })).toEqual({ tutor: 'Maria', address: 'Rua A', pets: ['Rex'], pickupDate: new Date('2026-12-03T00:00:00.000Z'), pickupTime: '14:30', observations: 'Cobrir', paymentStatus: 'pendente', outstandingAmount: 25, deliveryFeeAmount: undefined });
+    expect(validateCreate({ tutor: ' Maria ', address: ' Rua A ', pets: [' Rex '], pickupDate: '2026-12-03', pickupTime: '14:30', observations: ' Cobrir ', paymentStatus: 'pendente', outstandingAmount: 25 })).toEqual({ tutor: 'Maria', address: 'Rua A', cep: null, pets: ['Rex'], pickupDate: new Date('2026-12-03T00:00:00.000Z'), pickupTime: '14:30', observations: 'Cobrir', paymentStatus: 'pendente', outstandingAmount: 25, deliveryFeeAmount: undefined });
   });
 
   it('accepts explicit delivery fee override on create', () => {
@@ -129,5 +129,63 @@ describe('contract validation', () => {
 
   it('validates app state boolean', () => {
     expect(validateState({ returningToStore: true })).toBe(true);
+  });
+
+  describe('cep', () => {
+    const createBase = {
+      tutor: 'Ana',
+      address: 'Rua A',
+      pets: ['Rex'],
+      pickupDate: '2026-12-03',
+      pickupTime: '14:30',
+      paymentStatus: 'pago' as const,
+    };
+
+    it('accepts create with valid cep and without cep', () => {
+      expect(validateCreate({ ...createBase, cep: '90000000' })).toMatchObject({ cep: '90000000' });
+      expect(validateCreate(createBase)).toMatchObject({ cep: null });
+      expect(validateCreate({ ...createBase, cep: null })).toMatchObject({ cep: null });
+    });
+
+    it('rejects invalid cep on create', () => {
+      expect.assertions(2);
+      try {
+        validateCreate({ ...createBase, cep: '90000-000' });
+      } catch (error) {
+        expect(error).toBeInstanceOf(ValidationException);
+        const response = (error as ValidationException).getResponse() as { error: { fields: { cep: string } } };
+        expect(response.error.fields.cep).toBe('Informe um CEP válido com 8 dígitos.');
+      }
+    });
+
+    const detailsBase = {
+      address: 'Rua Nova',
+      pets: ['Rex'],
+      observations: null,
+      paymentStatus: 'pago' as const,
+      deliveryFeeAmount: 10,
+      pickupDate: '2026-12-10',
+      pickupTime: '10:00',
+    };
+
+    it('omits cep on details when not sent', () => {
+      expect(validateDetails(detailsBase)).not.toHaveProperty('cep');
+    });
+
+    it('accepts set and clear cep on details', () => {
+      expect(validateDetails({ ...detailsBase, cep: '91220000' })).toMatchObject({ cep: '91220000' });
+      expect(validateDetails({ ...detailsBase, cep: null })).toMatchObject({ cep: null });
+    });
+
+    it('rejects invalid cep on details', () => {
+      expect.assertions(2);
+      try {
+        validateDetails({ ...detailsBase, cep: '123' });
+      } catch (error) {
+        expect(error).toBeInstanceOf(ValidationException);
+        const response = (error as ValidationException).getResponse() as { error: { fields: { cep: string } } };
+        expect(response.error.fields.cep).toBe('Informe um CEP válido com 8 dígitos.');
+      }
+    });
   });
 });

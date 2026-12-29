@@ -3,6 +3,7 @@ import { BadRequestException, Catch, ExceptionFilter, ArgumentsHost, HttpExcepti
 export type FieldErrors = Partial<Record<
   | 'tutor'
   | 'address'
+  | 'cep'
   | 'pets'
   | 'pickupDate'
   | 'pickupTime'

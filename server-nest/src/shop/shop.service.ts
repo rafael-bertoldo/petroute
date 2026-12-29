@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { STORE_ADDRESS } from '../records/pickup-estimator.service';
+import type { GeocodeCoords } from '../records/pickup-estimator.service';
 
 /**
  * Fallback shop resolver used only when AUTH_ENFORCE=false (no request actor).
@@ -29,14 +29,29 @@ export class ShopService {
     return shop.id;
   }
 
-  /** Address used as routing origin for pickup estimates; falls back to legacy default. */
-  async getShopOriginAddress(shopId: string): Promise<string> {
+  /** Shop address used as routing origin for pickup estimates; null when unset. */
+  async getShopOriginAddress(shopId: string): Promise<string | null> {
     const shop = await this.prisma.shop.findUnique({
       where: { id: shopId },
       select: { address: true },
     });
     const address = shop?.address?.trim();
-    return address && address.length > 0 ? address : STORE_ADDRESS;
+    return address && address.length > 0 ? address : null;
+  }
+
+  /** Saved shop coordinates when present and valid (reuse instead of re-geocoding origin). */
+  async getShopOriginCoords(shopId: string): Promise<GeocodeCoords | null> {
+    const shop = await this.prisma.shop.findUnique({
+      where: { id: shopId },
+      select: { address: true, latitude: true, longitude: true },
+    });
+    if (!shop?.address?.trim()) return null;
+    if (shop.latitude == null || shop.longitude == null) return null;
+    const latitude = Number(shop.latitude);
+    const longitude = Number(shop.longitude);
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+    if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) return null;
+    return { latitude, longitude };
   }
 
   clearCache(): void {

@@ -91,6 +91,7 @@ const record: PetRecord = {
   id: 'record-1',
   tutor: 'Ana',
   address: 'Rua das Flores, 10',
+  cep: null,
   pets: ['Rex'],
   pickupDate: '2026-12-09',
   pickupTime: '14:30',
@@ -637,7 +638,7 @@ describe('Global registration modal', () => {
     await user.click(screen.getByRole('button', { name: 'Cadastrar' }));
     const dialog = screen.getByRole('dialog', { name: 'Novo cadastro' });
     await user.type(within(dialog).getByLabelText('Nome do tutor'), 'Ana');
-    await user.type(within(dialog).getByLabelText('Endereço'), 'Rua das Flores, 10');
+    await user.type(within(dialog).getByLabelText('Logradouro'), 'Rua das Flores, 10');
     fireEvent.change(within(dialog).getByLabelText('Data da coleta'), {
       target: { value: '2026-12-09' },
     });
@@ -652,6 +653,7 @@ describe('Global registration modal', () => {
     expect(createRecordMock).toHaveBeenCalledWith({
       tutor: 'Ana',
       address: 'Rua das Flores, 10',
+      cep: null,
       pets: ['Rex'],
       pickupDate: '2026-12-09',
       pickupTime: '14:30',
@@ -746,7 +748,7 @@ describe('Global registration modal unsaved changes', () => {
     await user.click(screen.getByRole('button', { name: 'Cadastrar' }));
     const dialog = screen.getByRole('dialog', { name: 'Novo cadastro' });
     await user.type(within(dialog).getByLabelText('Nome do tutor'), 'Ana');
-    await user.type(within(dialog).getByLabelText('Endereço'), 'Rua das Flores, 10');
+    await user.type(within(dialog).getByLabelText('Logradouro'), 'Rua das Flores, 10');
     fireEvent.change(within(dialog).getByLabelText('Data da coleta'), {
       target: { value: '2026-12-09' },
     });
@@ -798,7 +800,7 @@ describe('Inline registration on Pets do dia', () => {
     const inlineTutor = within(region).getByLabelText('Nome do tutor');
     expect(inlineTutor.id).toBe('pets-day-registration-tutor');
     expect(document.querySelectorAll('#pets-day-registration-tutor')).toHaveLength(1);
-    expect(within(region).getByLabelText('Endereço')).toBeTruthy();
+    expect(within(region).getByLabelText('Logradouro')).toBeTruthy();
     expect(within(region).getByLabelText('Data da coleta')).toBeTruthy();
     expect(within(region).getByLabelText('Horário da coleta')).toBeTruthy();
     expect(within(region).getByLabelText('Observações')).toBeTruthy();
@@ -932,7 +934,7 @@ describe('Inline registration on Pets do dia', () => {
     const callsBeforeCreate = getStateMock.mock.calls.length;
 
     await user.type(tutorInput, 'Ana');
-    await user.type(within(region).getByLabelText('Endereço'), 'Rua das Flores, 10');
+    await user.type(within(region).getByLabelText('Logradouro'), 'Rua das Flores, 10');
     fireEvent.change(within(region).getByLabelText('Horário da coleta'), {
       target: { value: '14:30' },
     });
@@ -944,6 +946,7 @@ describe('Inline registration on Pets do dia', () => {
     expect(createRecordMock).toHaveBeenCalledWith({
       tutor: 'Ana',
       address: 'Rua das Flores, 10',
+      cep: null,
       pets: ['Rex'],
       pickupDate: expectedDate,
       pickupTime: '14:30',
@@ -972,7 +975,7 @@ describe('Inline registration on Pets do dia', () => {
 
     const region = getInlineRegion();
     await user.type(within(region).getByLabelText('Nome do tutor'), 'Ana');
-    await user.type(within(region).getByLabelText('Endereço'), 'Rua das Flores, 10');
+    await user.type(within(region).getByLabelText('Logradouro'), 'Rua das Flores, 10');
     fireEvent.change(within(region).getByLabelText('Data da coleta'), {
       target: { value: '2020-01-05' },
     });
@@ -1000,7 +1003,7 @@ describe('Inline registration on Pets do dia', () => {
     fireEvent.change(within(region).getByLabelText('Nome do tutor'), {
       target: { value: 'Ana' },
     });
-    fireEvent.change(within(region).getByLabelText('Endereço'), {
+    fireEvent.change(within(region).getByLabelText('Logradouro'), {
       target: { value: 'Rua das Flores, 10' },
     });
     fireEvent.change(within(region).getByLabelText('Horário da coleta'), {
@@ -1032,7 +1035,7 @@ describe('Inline registration on Pets do dia', () => {
     const region = getInlineRegion();
     const inlineTutor = within(region).getByLabelText('Nome do tutor') as HTMLInputElement;
     await user.type(inlineTutor, 'Ana');
-    await user.type(within(region).getByLabelText('Endereço'), 'Rua das Flores, 10');
+    await user.type(within(region).getByLabelText('Logradouro'), 'Rua das Flores, 10');
     fireEvent.change(within(region).getByLabelText('Horário da coleta'), {
       target: { value: '14:30' },
     });
@@ -1102,7 +1105,7 @@ describe('Inline registration on Pets do dia', () => {
     await user.click(within(options[0]).getByRole('button', { name: /ana silva/i }));
 
     expect(tutorInput.value).toBe('ana silva');
-    expect((within(region).getByLabelText('Endereço') as HTMLInputElement).value).toBe('Rua Nova, 99');
+    expect((within(region).getByLabelText('Logradouro') as HTMLInputElement).value).toBe('Rua Nova, 99');
     expect((within(region).getByLabelText('Pet 1') as HTMLInputElement).value).toBe('Mimi');
     expect((within(region).getByLabelText('Pet 2') as HTMLInputElement).value).toBe('Rex');
     expect(screen.queryByRole('listbox', { name: 'Sugestões de tutores' })).toBeNull();
@@ -1124,7 +1127,7 @@ describe('Inline registration on Pets do dia', () => {
     await user.keyboard('{ArrowDown}{Enter}');
 
     expect(tutorInput.value).toBe('Carla');
-    expect((within(region).getByLabelText('Endereço') as HTMLInputElement).value).toBe('Rua C, 1');
+    expect((within(region).getByLabelText('Logradouro') as HTMLInputElement).value).toBe('Rua C, 1');
     expect((within(region).getByLabelText('Pet 1') as HTMLInputElement).value).toBe('Luna');
   });
 
@@ -1140,7 +1143,7 @@ describe('Inline registration on Pets do dia', () => {
     await user.type(tutorInput, 'Ana');
     await within(region).findByRole('listbox', { name: 'Sugestões de tutores' });
     await user.type(tutorInput, ' Costa');
-    await user.type(within(region).getByLabelText('Endereço'), 'Rua Nova, 7');
+    await user.type(within(region).getByLabelText('Logradouro'), 'Rua Nova, 7');
     fireEvent.change(within(region).getByLabelText('Horário da coleta'), {
       target: { value: '09:15' },
     });
@@ -1169,7 +1172,7 @@ describe('Inline registration on Pets do dia', () => {
     await user.type(tutorInput, 'car');
     await within(region).findByRole('listbox', { name: 'Sugestões de tutores' });
 
-    await user.click(within(region).getByLabelText('Endereço'));
+    await user.click(within(region).getByLabelText('Logradouro'));
 
     expect(within(region).queryByRole('listbox', { name: 'Sugestões de tutores' })).toBeNull();
     expect(tutorInput.value).toBe('car');
@@ -1239,7 +1242,7 @@ describe('Inline registration on Pets do dia', () => {
     await screen.findByRole('heading', { name: 'Pets do dia' });
 
     const region = getInlineRegion();
-    await user.type(within(region).getByLabelText('Endereço'), 'Rua das Flores, 200');
+    await user.type(within(region).getByLabelText('Logradouro'), 'Rua das Flores, 200');
     const inlineWarning = await within(region).findByRole('status');
     expect(inlineWarning.textContent).toContain('Lia');
     expect(inlineWarning.textContent).toContain('Nina');
@@ -1247,7 +1250,7 @@ describe('Inline registration on Pets do dia', () => {
 
     await user.click(screen.getByRole('button', { name: 'Cadastrar' }));
     const dialog = screen.getByRole('dialog', { name: 'Novo cadastro' });
-    await user.type(within(dialog).getByLabelText('Endereço'), 'Rua das Flores, 50');
+    await user.type(within(dialog).getByLabelText('Logradouro'), 'Rua das Flores, 50');
     const modalWarning = await within(dialog).findByRole('status');
     expect(modalWarning.textContent).toContain('Lia');
     expect(modalWarning.textContent).toContain('Nina');

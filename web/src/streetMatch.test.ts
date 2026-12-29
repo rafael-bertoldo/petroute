@@ -6,6 +6,7 @@ const base: PetRecord = {
   id: 'r1',
   tutor: 'Ana',
   address: 'Rua das Flores, 10',
+  cep: null,
   pets: ['Rex'],
   pickupDate: '2026-12-24',
   pickupTime: '14:30',
