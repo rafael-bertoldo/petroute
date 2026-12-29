@@ -9,6 +9,7 @@ import { cepDigitsFromMasked } from '../address/cep';
 import { cepForCreateOrUpdatePayload } from '../address/cepForPayload';
 import { composeAddress } from '../address/composeAddress';
 import {
+  isLegacyLogradouroBlob,
   isUnchangedLegacyAddressSeed,
   seedAddressFieldsFromComposed,
 } from '../address/seedAddressFieldsFromComposed';
@@ -98,7 +99,7 @@ export default function PetRecordCard({
   );
   const composedAddress = useMemo(() => composeAddress(addressFields), [addressFields]);
   const legacyLogradouroBlob = useMemo(
-    () => isUnchangedLegacyAddressSeed(record.address, record.cep ?? null, addressFields),
+    () => isLegacyLogradouroBlob(record.address, record.cep ?? null, addressFields),
     [record.address, record.cep, addressFields],
   );
   const [pickupDate, setPickupDate] = useState(record.pickupDate);

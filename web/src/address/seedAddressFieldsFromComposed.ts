@@ -71,8 +71,11 @@ export function seedAddressFieldsFromComposed(address: string, cep: string | nul
   return { ...EMPTY_ADDRESS_FIELDS, cep: maskedCep, logradouro: trimmed };
 }
 
-/** Whether the record is unchanged legacy free-text (`cep` null, whole string in logradouro). */
-export function isUnchangedLegacyAddressSeed(
+/**
+ * Whether the UI still holds a legacy free-text blob in logradouro (no structured locality yet).
+ * Stays true while the user types a CEP before ViaCEP returns; use for ViaCEP restructure only.
+ */
+export function isLegacyLogradouroBlob(
   recordAddress: string,
   recordCep: string | null,
   fields: AddressFieldValues,
@@ -85,7 +88,15 @@ export function isUnchangedLegacyAddressSeed(
     !fields.numero.trim() &&
     !fields.bairro.trim() &&
     !fields.cidade.trim() &&
-    !fields.uf.trim() &&
-    !fields.cep.trim()
+    !fields.uf.trim()
   );
+}
+
+/** Whether the record is unchanged legacy free-text (`cep` null, whole string in logradouro). */
+export function isUnchangedLegacyAddressSeed(
+  recordAddress: string,
+  recordCep: string | null,
+  fields: AddressFieldValues,
+): boolean {
+  return isLegacyLogradouroBlob(recordAddress, recordCep, fields) && !fields.cep.trim();
 }

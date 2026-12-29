@@ -21,7 +21,10 @@ import { findActiveSameStreetRecords } from '../streetMatch';
 import AddressFieldsGroup, { type AddressFieldsGroupHandle } from '../address/AddressFieldsGroup';
 import { cepForCreateOrUpdatePayload } from '../address/cepForPayload';
 import { composeAddress } from '../address/composeAddress';
-import { seedAddressFieldsFromComposed } from '../address/seedAddressFieldsFromComposed';
+import {
+  isLegacyLogradouroBlob,
+  seedAddressFieldsFromComposed,
+} from '../address/seedAddressFieldsFromComposed';
 import { EMPTY_ADDRESS_FIELDS, type AddressFieldValues } from '../address/types';
 import type { CreateRecordInput, DeliveryFeeSuggestion, PaymentStatus, PetRecord } from '../types';
 
@@ -184,6 +187,10 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
     const { state } = useAppStateContext();
     const [tutor, setTutor] = useState('');
     const [addressFields, setAddressFields] = useState<AddressFieldValues>(EMPTY_ADDRESS_FIELDS);
+    const [addressSeedSource, setAddressSeedSource] = useState<{
+      address: string;
+      cep: string | null;
+    } | null>(null);
     const [pets, setPets] = useState<string[]>(['']);
     const [pickupDate, setPickupDate] = useState(defaultPickupDate ?? '');
     const [pickupTime, setPickupTime] = useState('');
@@ -216,6 +223,12 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
     const feeSuggestionRequestRef = useRef(0);
 
     const composedAddress = useMemo(() => composeAddress(addressFields), [addressFields]);
+    const legacyLogradouroBlob = useMemo(
+      () =>
+        addressSeedSource !== null &&
+        isLegacyLogradouroBlob(addressSeedSource.address, addressSeedSource.cep, addressFields),
+      [addressSeedSource, addressFields],
+    );
 
     const isDirty =
       tutor !== '' ||
@@ -321,6 +334,7 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
     function resetForm(): void {
       setTutor('');
       setAddressFields(EMPTY_ADDRESS_FIELDS);
+      setAddressSeedSource(null);
       setPets(['']);
       setPickupDate(defaultPickupDateRef.current ?? '');
       pickupDateTouchedRef.current = false;
@@ -393,6 +407,7 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
 
     function handleSelectTutorSuggestion(suggestion: TutorSuggestion): void {
       setTutor(suggestion.tutor);
+      setAddressSeedSource({ address: suggestion.address, cep: suggestion.cep });
       setAddressFields(seedAddressFieldsFromComposed(suggestion.address, suggestion.cep));
       setPets(suggestion.pets.length > 0 ? [...suggestion.pets] : ['']);
       clearFieldError('tutor');
@@ -616,6 +631,7 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
           idPrefix={idPrefix}
           fields={addressFields}
           onFieldsChange={setAddressFields}
+          legacyLogradouroBlob={legacyLogradouroBlob}
           disabled={saving}
           addressError={fieldErrors.address}
           onClearAddressError={() => clearFieldError('address')}

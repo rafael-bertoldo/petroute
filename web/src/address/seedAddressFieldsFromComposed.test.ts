@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { composeAddress } from './composeAddress';
 import {
+  isLegacyLogradouroBlob,
   isUnchangedLegacyAddressSeed,
   seedAddressFieldsFromComposed,
 } from './seedAddressFieldsFromComposed';
+import { formatCepMask } from './cep';
 import { EMPTY_ADDRESS_FIELDS } from './types';
 
 describe('seedAddressFieldsFromComposed', () => {
@@ -31,6 +33,15 @@ describe('seedAddressFieldsFromComposed', () => {
     expect(
       isUnchangedLegacyAddressSeed(legacy, null, { ...fields, numero: '10' }),
     ).toBe(false);
+  });
+
+  it('legacy logradouro blob stays true while CEP is typed before ViaCEP', () => {
+    const legacy = 'Rua Antiga Livre, 50 - Centro, Porto Alegre';
+    const fields = seedAddressFieldsFromComposed(legacy, null);
+    const withCep = { ...fields, cep: formatCepMask('01310100') };
+    expect(isLegacyLogradouroBlob(legacy, null, fields)).toBe(true);
+    expect(isLegacyLogradouroBlob(legacy, null, withCep)).toBe(true);
+    expect(isUnchangedLegacyAddressSeed(legacy, null, withCep)).toBe(false);
   });
 
   it('parses legacy stored rows with uf suffix for editing', () => {

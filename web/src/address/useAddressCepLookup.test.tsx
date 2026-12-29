@@ -134,4 +134,43 @@ describe('useAddressCepLookup', () => {
     expect(fields.logradouro).toBe('Minha rua');
     expect(result.current.getPersistedCep()).toBeNull();
   });
+
+  it('restructures legacy logradouro blob after successful ViaCEP when CEP was typed', async () => {
+    const legacyBlob = 'Rua Antiga Livre, 50 - Centro, Porto Alegre';
+    let fields = { ...EMPTY_ADDRESS_FIELDS, logradouro: legacyBlob, cep: '01310-100' };
+    let autofilled = { ...EMPTY_AUTOFILL_FLAGS };
+
+    const fetchImpl = vi.fn(async () =>
+      viaCepResponse({
+        logradouro: 'Avenida Paulista',
+        bairro: 'Bela Vista',
+        localidade: 'São Paulo',
+        uf: 'SP',
+      }),
+    );
+
+    const onFieldsChange = vi.fn((next: typeof fields) => {
+      fields = next;
+    });
+    const onAutofilledChange = vi.fn((next: typeof autofilled) => {
+      autofilled = next;
+    });
+
+    renderHook(() =>
+      useAddressCepLookup({
+        fields,
+        onFieldsChange,
+        autofilled,
+        onAutofilledChange,
+        legacyLogradouroBlob: true,
+        fetchImpl: fetchImpl as typeof fetch,
+      }),
+    );
+
+    await waitFor(() => expect(fields.logradouro).toBe('Avenida Paulista'));
+    expect(fields.bairro).toBe('Bela Vista');
+    expect(fields.cidade).toBe('São Paulo');
+    expect(fields.logradouro).not.toContain('Porto Alegre');
+    expect(fields.numero.startsWith('50')).toBe(true);
+  });
 });
