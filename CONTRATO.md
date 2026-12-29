@@ -85,13 +85,16 @@ The API derives `paid` and `completed` (read-only) and does not expose the outbo
 Registros antigos em disco (sem os campos de status) devem ser migrados na leitura para `pendente`/`pendente`.
 
 ### Pickup Distance/Time Estimate (store -> tutor)
-- Origin (fixed): `Av. Dona Adda Mascarenhas de Moraes, 787, Porto Alegre - RS, 91220-140` (Nominatim/OSM-resolvable variant of the PetRoute store address).
-- Calculation: on `POST /api/records`, backend calculates the estimated driving route **store -> tutor address** using public/free providers (Nominatim/OSM geocoding + OSRM public routing), with timeout and no API key.
-- Recalculation: on `PATCH /api/records/:id/details`, backend recalculates **only when the address changes** (after trim comparison). If the address does not change, existing persisted estimate is preserved and provider is not called.
-- Returned fields (compatibility names kept): `estimatedRoundTripDistanceKm` and `estimatedRoundTripDurationMin` represent the round-trip estimate (ida + volta) derived from the calculated store->tutor route (`outbound * 2`). This keeps existing frontend/mobile contract names stable.
-- Safe fallback (required): on provider failure (timeout, rate limit, no result, incomplete address, network error, unexpected error), estimate fields are returned/persisted as `null` (`estimatedProvider` unavailable). **No mock/fixed estimate is used and record create/update must not fail because of estimation.**
-- Persistence: DB stores outbound estimate fields (`estimatedDistanceKm`, `estimatedDurationMin`, `estimatedOriginAddress`, `estimatedProvider`); round-trip API fields are derived in serialization for compatibility. No extra round-trip DB columns/migration required.
-- Future provider/key: if a future provider requires an API key/token, stop and request PO to add it to `.env`; never hardcode secrets.
+- Origin: the **authenticated shop’s** configured address (`shops.address`). There is **no** hard-coded fallback store address. If the shop has no address, estimation is unavailable (`estimatedProvider` unavailable / null distances); reception must be told to register the store address in Configurações (distinct from a customer address that failed geocoding). Tele fee suggestion must not invent a distance in that case (`status: missing_shop_address`).
+- When the shop has valid saved `latitude`/`longitude` for its current address, reuse those coordinates as the routing origin (do not re-geocode the shop on every record save).
+- Destination geocoding (display address unchanged): try a precise Nominatim query that includes neighborhood first; if no acceptable hit, fall back without neighborhood and/or structured search. Accept a hit only when it matches the expected city and is not a clearly different street (allow name variants such as Rua/Avenida and numeric vs spelled street names). Prefer no result over a wrong street. Legacy free-text queries must not become worse than the previous full-string lookup.
+- Estimates and persisted record coordinates must use the **same** destination resolution. Geocode the destination at most once per create/address-change; do not call Nominatim twice for the same destination on one save.
+- Nominatim: at most **1 request/second process-wide**; bound total estimate/geocode wall time so create/update never blocks indefinitely (best-effort; on budget exhaustion return unavailable and still save).
+- Calculation: on `POST /api/records`, backend calculates the estimated driving route **shop -> tutor** using Nominatim + OSRM (no API key). Recalculation on `PATCH .../details` only when trimmed `address` changes.
+- Returned fields: `estimatedRoundTripDistanceKm` / `estimatedRoundTripDurationMin` (ida+volta). Outbound-only fields including `estimatedOriginAddress` remain **not** exposed on the public `PetRecord` wire (mobile 1.0.2 unchanged).
+- Safe fallback: provider failure / missing shop origin / validation reject → null estimates; **create/update must not fail**.
+- Persistence: DB stores outbound estimate fields + coords; round-trip API fields derived in serialization.
+- Future provider/key: stop and ask PO; never hardcode secrets.
 
 ### Stage 1 — Address CEP (reception)
 - Storage: keep `address` as the composed display string. Add nullable `cep` (`TEXT`, 8 digits when set). Additive Prisma migration; existing rows get `cep = null`.
