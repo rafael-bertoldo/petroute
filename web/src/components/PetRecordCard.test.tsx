@@ -612,7 +612,7 @@ describe('PetRecordCard delivery fee', () => {
 });
 
 describe('PetRecordCard address unlocated warnings', () => {
-  it('hides unlocated warning on driver readOnly cards', () => {
+  it('hides unlocated warning on driver cards (non-editable, not readOnly)', () => {
     render(
       <PetRecordCard
         record={{
@@ -626,7 +626,6 @@ describe('PetRecordCard address unlocated warnings', () => {
           estimatedRoundTripDistanceKm: null,
           estimatedRoundTripDurationMin: null,
         }}
-        readOnly
         onStatusChange={vi.fn(async () => undefined)}
       />,
     );

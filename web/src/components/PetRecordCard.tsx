@@ -968,7 +968,8 @@ export default function PetRecordCard({
                   )}
                 </span>
               </dd>
-              {!readOnly && unlocatedFieldMessage && (
+              {/* Reception-only: driver cards are not editable and must not ask to “salvar de novo”. */}
+              {editable && !readOnly && unlocatedFieldMessage && (
                 <p className="field-warning" role="alert">
                   {unlocatedFieldMessage}
                 </p>
