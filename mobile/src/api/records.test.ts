@@ -1,6 +1,6 @@
 import { API_BASE_URL } from '../config/env';
 import { ApiError } from './errors';
-import { getState, isPetRecord, setReturningToStore, updateRecordStatus } from './records';
+import { getRouteMetrics, getState, isPetRecord, setReturningToStore, updateRecordStatus } from './records';
 import type { PetRecord } from './types';
 
 function makeRecord(overrides: Partial<PetRecord> = {}): PetRecord {
@@ -121,6 +121,7 @@ describe('getState', () => {
     await expect(getState()).resolves.toEqual({
       items: [record],
       returningToStore: true,
+      routePlan: null,
     });
 
     const { url, init } = lastCall();
@@ -145,6 +146,7 @@ describe('getState', () => {
       items: [record],
       returningToStore: false,
       shopAddress: 'Rua Loja, 10',
+      routePlan: null,
     });
   });
 
@@ -165,16 +167,51 @@ describe('getState', () => {
       items: [record],
       returningToStore: false,
       shopAddress: null,
+      routePlan: null,
     });
     await expect(getState()).resolves.toEqual({
       items: [record],
       returningToStore: true,
+      routePlan: null,
     });
     await expect(getState()).resolves.toEqual({
       items: [record],
       returningToStore: false,
       shopAddress: null,
+      routePlan: null,
     });
+  });
+
+  it('keeps an optional routePlan and ignores a malformed one', async () => {
+    const record = makeRecord();
+    const plan = {
+      routeDate: '2026-12-03',
+      version: 1,
+      source: 'manual',
+      updatedAt: '2026-12-03T12:00:00.000Z',
+      origin: 'shop',
+      stops: [
+        {
+          sequence: 1,
+          recordId: record.id,
+          kind: 'pickup',
+          pickupTime: '14:30',
+          hasCoordinates: true,
+          excludedFromTotal: false,
+        },
+      ],
+    };
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ items: [record], returningToStore: false, routePlan: plan }))
+      .mockResolvedValueOnce(jsonResponse({ items: [record], returningToStore: false, routePlan: { version: 1 } }));
+
+    await expect(getState()).resolves.toMatchObject({ routePlan: plan });
+    await expect(getState()).resolves.toMatchObject({ routePlan: null });
+  });
+
+  it('treats missing metrics on an old server as no totals', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ error: { code: 'NOT_FOUND', message: 'missing' } }, 404));
+    await expect(getRouteMetrics()).resolves.toBeNull();
   });
 
   it('rejects an invalid payload with the list fallback message', async () => {

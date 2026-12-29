@@ -23,13 +23,29 @@ export type OpenWazeResult =
  */
 export type WazeUrlOpener = (url: string) => Promise<unknown>;
 
+export type WazeCoords = { latitude: number; longitude: number };
+
+function hasCoords(coords?: WazeCoords | null): coords is WazeCoords {
+  return (
+    coords != null &&
+    Number.isFinite(coords.latitude) &&
+    Number.isFinite(coords.longitude)
+  );
+}
+
 /** Same URL built by the web driver screen. */
-export function buildWazeWebUrl(address: string): string {
+export function buildWazeWebUrl(address: string, coords?: WazeCoords | null): string {
+  if (hasCoords(coords)) {
+    return `https://waze.com/ul?ll=${coords.latitude},${coords.longitude}&navigate=yes`;
+  }
   return `https://waze.com/ul?q=${encodeURIComponent(address.trim())}`;
 }
 
 /** Direct Waze app scheme; `navigate=yes` starts the route immediately. */
-export function buildWazeDeepLink(address: string): string {
+export function buildWazeDeepLink(address: string, coords?: WazeCoords | null): string {
+  if (hasCoords(coords)) {
+    return `waze://?ll=${coords.latitude},${coords.longitude}&navigate=yes`;
+  }
   return `waze://?q=${encodeURIComponent(address.trim())}&navigate=yes`;
 }
 
@@ -45,12 +61,13 @@ export function buildWazeDeepLink(address: string): string {
 export async function openWaze(
   address: string,
   openUrl: WazeUrlOpener = (url) => Linking.openURL(url),
+  coords?: WazeCoords | null,
 ): Promise<OpenWazeResult> {
-  if (!address.trim()) {
+  if (!hasCoords(coords) && !address.trim()) {
     return { ok: false, error: WAZE_ERROR_MESSAGE };
   }
 
-  const deepLink = buildWazeDeepLink(address);
+  const deepLink = buildWazeDeepLink(address, coords);
   try {
     await openUrl(deepLink);
     return { ok: true, route: 'deep-link', url: deepLink };
@@ -59,7 +76,7 @@ export async function openWaze(
     // the web URL, which opens the app when present and the browser otherwise.
   }
 
-  const webUrl = buildWazeWebUrl(address);
+  const webUrl = buildWazeWebUrl(address, coords);
   try {
     await openUrl(webUrl);
     return { ok: true, route: 'web', url: webUrl };

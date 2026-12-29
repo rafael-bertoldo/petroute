@@ -172,8 +172,8 @@ Data is persisted in PostgreSQL configured through `DATABASE_URL`, using Prisma 
   - Web JWT (`Authorization: Bearer <accessToken>`): actor `{ type: 'user', id, shopId, role: 'admin'|'reception' }` from the AUTH-02 auth service. An invalid or expired JWT is `401` `{ "error": { "code": "UNAUTHORIZED", "message": "Não autenticado." } }` and is not tried again as a device token.
   - Otherwise the bearer is the AUTH-03 driver device token: actor `{ type: 'driver', id: device.id, shopId, deviceId, platform }`. Missing, unknown, or revoked token on a business route is the same `401 UNAUTHORIZED`. The token is not logged. `GET /api/auth/driver/me` keeps its own `DEVICE_UNAUTHORIZED` check.
   - Role matrix when `AUTH_ENFORCE=true`:
-    - Admin and reception may call `GET /api/records`, `POST /api/records`, `PATCH /api/records/:id/details`, `PATCH /api/records/:id`, `DELETE /api/records/:id`, `POST /api/records/:id/notify-return-ready`, `POST /api/routes/optimize`, `PATCH /api/state`, and the AUTH-03 invite/device management routes (`/api/driver-invites*`, `/api/driver-devices*`).
-    - Driver may call `GET /api/records`, `PATCH /api/records/:id` (pickup/return status only), `PATCH /api/state`, `POST /api/push/register`, and `DELETE /api/push/register` for that same device. Create, details edit, delete, notify-return-ready, route optimize, invite create/list/cancel, and device list/revoke return `403` `{ "error": { "code": "FORBIDDEN", "message": "Acesso não permitido." } }`.
+    - Admin and reception may call `GET /api/records`, `POST /api/records`, `PATCH /api/records/:id/details`, `PATCH /api/records/:id`, `DELETE /api/records/:id`, `POST /api/records/:id/notify-return-ready`, `POST /api/routes/optimize`, `PUT /api/routes/order`, `GET /api/routes/metrics`, `PATCH /api/state`, and the AUTH-03 invite/device management routes (`/api/driver-invites*`, `/api/driver-devices*`).
+    - Driver may call `GET /api/records`, `PATCH /api/records/:id` (pickup/return status only), `PATCH /api/state`, `GET /api/routes/metrics`, `POST /api/push/register`, and `DELETE /api/push/register` for that same device. Create, details edit, delete, notify-return-ready, route optimize, route reorder, invite create/list/cancel, and device list/revoke return `403` `{ "error": { "code": "FORBIDDEN", "message": "Acesso não permitido." } }`.
     - A reception/admin JWT on push register or unregister returns `403`. Push register `deviceId` must equal the authenticated driver device; a different `deviceId` is `403`. The push row shop comes from that device, never from the body.
   - Records and push reads/writes use the actor `shopId` (`where: { shopId, ... }`). Create does not accept a client `shopId`. `GET /api/records` keeps the same payload and does not add a today-only filter; the list is only scoped to the actor shop. A record, invite, or device id that exists only in another shop is `404` with that resource's existing not-found code, not `403`. Listing never returns another shop's rows.
   - When the flag is off, invite and device management routes stay as AUTH-03 (web JWT + role `admin` or `reception`). When the flag is on, a driver device token on those routes is `403` instead of being treated as an anonymous request.
@@ -245,9 +245,128 @@ These rules close the three staging findings from AUTH-09. REST payloads of AUTH
 ### `GET /api/records`
 `200`:
 ```json
-{ "items": [ …PetRecord ], "returningToStore": false }
+{ "items": [ …PetRecord ], "returningToStore": false, "shopAddress": null, "routePlan": null }
 ```
 It is the only endpoint used by polling from both screens.
+`items` order stays `createdAt` desc (legacy). Applied visit order lives in optional `routePlan` (Stage 4). Old clients ignore unknown top-level fields.
+`shopAddress` remains the existing additive shop-origin text.
+
+### Stage 4 — persisted route order
+One plan per shop per **business date** (`America/Sao_Paulo`, same helper as push “today”). Server is source of truth: reload keeps order. Polling, socket, status changes, and new records **never** re-optimize. Only `POST /api/routes/optimize` computes a new order.
+
+**Eligible stops for the business date:**
+- `pickup`: `pickupDate === routeDate` and `pickupStatus` ∈ `pendente`|`a_caminho`
+- `return`: `pickupStatus === coletado`, `returnStatus` ∈ `pendente`|`a_caminho`, and (`returnReadyAt` set **or** `returnStatus === a_caminho`). Pets still “em serviço” without ready are **not** route stops until reception marks ready (then the return visit is appended; it does not inherit the pickup slot).
+- Completed (`coletado`+`entregue`) and deleted records leave the plan.
+
+**Reconcile on every read/write (no map calls):** drop stops that are no longer eligible; append newly eligible stops at the **end** in stable order (`pickupTime`, `recordId`, `kind`). Never drop or duplicate a remaining eligible stop. Persist the reconciled sequence when it changed (so the next client sees the same list).
+
+**`routePlan` wire** (`null` when no plan has been saved yet for today — clients keep legacy sort). **Order only.** No TomTom km, minutes, geometry, or raw provider payload is stored or sent on this object or on Socket.IO.
+```json
+{
+  "routeDate": "2026-12-29",
+  "version": 3,
+  "source": "optimized",
+  "updatedAt": "2026-12-29T17:00:00.000Z",
+  "origin": "shop",
+  "stops": [
+    {
+      "sequence": 1,
+      "recordId": "uuid",
+      "kind": "pickup",
+      "pickupTime": "14:30",
+      "hasCoordinates": true,
+      "excludedFromTotal": false
+    }
+  ]
+}
+```
+- `source`: `optimized` when reception confirms a suggestion; `manual` after drag/reorder. Status/create reconciliation does not change `source` and does **not** call the optimizer or TomTom.
+- Unlocated stops stay last and `excludedFromTotal: true`.
+
+### Street routing (TomTom) and fallback
+- Provider: TomTom Routing API v1 `calculateRoute` only. No OSRM. Key: env `TOMTOM_API_KEY` (optional, server-only). Never send the key to web/mobile. Never log the key or the full request URL.
+- Request sends **coordinates only** (`lat,lon` pairs). No tutor, pet, phone, address, or record id.
+- Every TomTom call uses `routeType=fastest`, `traffic=true`, `travelMode=car`, `routeRepresentation=summaryOnly` (docs: summary without `points`). **Do not** send `computeBestOrder` (live tests: it is not good enough). Do not read `optimizedWaypoints`. `routeRepresentation=none` is unused.
+- **Optimize ordering (located stops ≤ 25):**
+  1. Directed street distances for every ordered pair of the `n` points (shop + located stops). Build one closed Eulerian walk of the complete directed graph (each ordered pair once). Documented limit: 150 waypoints → 152 locations / 151 legs per request; split into chunks that share the boundary point. Validate `legs.length === locations.length - 1`. Chunks run with limited concurrency. Use **only** `legs[k].summary.lengthInMeters`; discard leg times (later legs are hours ahead).
+  2. Optimize the visit order on that **asymmetric** matrix (directed 2-opt / or-opt, deterministic multi-start). Bound CPU time and yield so the event loop stays free for driver location in the same process. Symmetric 2-opt deltas are wrong here.
+  3. Request the final tour for the new order **and** for the straight-line order (`shop → stops → shop`). Keep the one with fewer real kilometres (tie: less time). Skip the second final when both orders are identical. Totals shown (km and minutes with traffic) come **only** from that winning final request.
+- **> 25 located stops:** skip the matrix. Keep the straight-line order, fetch its real km/time in one request, and set `method` from that measurement.
+- Optimize deadline ~**20 s** total, then fallback. Metrics (saved-order read) keep ~**5 s**. Button loading must block a second click.
+- Request counts per optimize click (located stops; +1 or +2 finals, skip the extra final when orders match): **5 → 2–3**, **10 → 2–3**, **15 → 3–4**, **25 → 6–7**. Each TomTom HTTP call counts against the cap, not each click. Reserve the matrix-chunk budget before step 1 and the final-request budget before step 3. If the cap is exhausted after the matrix, return the best order **without inventing time**.
+- If step 1 succeeds but the final request fails: return the best order, street km from the matrix if needed, `totalDurationMin: null`.
+- Fallback to existing Haversine + nearest-neighbor + 2-opt when: no key, optimize deadline, HTTP 4xx/5xx/429, invalid payload, wrong leg count, or a matrix/chunk failure. Response is still `200` with `method` set. Log only a safe reason code (`no_key`, `timeout`, `http_429`, `http_4xx`, `http_5xx`, `invalid_payload`, `cap`, `rate_limit`). Never log TomTom distances, durations, or bodies.
+- Order is chosen by **street (or straight-line) distance**. Traffic affects estimated **time** on the final request, not the order. UI/docs must not say the order was chosen by traffic.
+- TomTom terms: do **not** persist or cache TomTom distances, durations, geometry, or raw responses (DB, server memory cache, web storage, AsyncStorage). Do not log them. Persist only the working order of `(recordId, kind)`.
+- Caps: `TOMTOM_MONTHLY_REQUEST_CAP` (default `20000`) counted in Postgres so the count survives restart and is shared across instances. Optional `TOMTOM_DAILY_REQUEST_CAP`. When the cap is reached, skip TomTom and use fallback. Per user+shop rate limit (in-process; **not** shared across instances — a second instance has its own window). Cap counter increment happens only when a TomTom HTTP call is actually reserved.
+
+### `POST /api/routes/optimize` (suggestion only — does **not** save)
+Same auth as Stage 3 (admin/reception). Driver → `403`.
+
+Request (optional body):
+```json
+{}
+```
+- Server builds today’s eligible stops. Prefer omitting `stops`. If `stops` is present, Stage 3 validation still applies, then membership is still the server eligible set for Stage 4 suggestion (do not optimize a client-invented subset that drops stops).
+- Eligible count 0 or > 50, or shop without located coords: `422` as before. Saved driver order unchanged.
+- On success: compute suggested order (TomTom or fallback). **Do not** write `route_plans`. **Do not** emit Socket.IO. Opening/showing the suggestion must not change the driver’s list.
+- `200`:
+```json
+{
+  "method": "tomtom_shortest",
+  "orderChosenBy": "distance",
+  "distanceMetric": "tomtom_road",
+  "distanceIsApproximate": true,
+  "trafficAffects": "time_only",
+  "totalDistanceKm": 18.4,
+  "totalDurationMin": 42,
+  "excludedFromTotalCount": 1,
+  "attribution": "© TomTom",
+  "orderedStops": [ { "recordId": "uuid", "kind": "pickup", "sequence": 1, "hasCoordinates": true, "excludedFromTotal": false } ]
+}
+```
+- Fallback `method`: `haversine_straight_line`. Then `totalDurationMin` is `null`, `distanceMetric` is `haversine_straight_line`, and `attribution` is omitted. Never mix road and straight-line numbers in one total.
+- `orderChosenBy` is always `distance`.
+
+### `PUT /api/routes/order` (confirm suggestion or manual reorder)
+Auth: admin/reception. Driver → `403`.
+```json
+{ "expectedVersion": 3, "source": "optimized", "stops": [ { "recordId": "uuid", "kind": "pickup" } ] }
+```
+- `source` optional: `optimized` | `manual` (default `manual`).
+- `stops` must be a permutation of the current eligible set. Else `422`.
+- Atomic replace, bump version, **commit**, then `records.changed` `reason: "route"` (order invalidation/refresh only — no km/min).
+- `200`: `{ "routePlan": { … order only … } }`
+- Version mismatch → `409 ROUTE_CONFLICT`.
+- Does not call TomTom. A TomTom/metrics failure must never block saving the order.
+
+### `GET /api/routes/metrics`
+Auth: reception/admin **or** driver of the **same shop**. `Cache-Control: no-store`.
+- Computes distances for the **saved** reconciled order with one TomTom request: given order, `routeType=fastest`, `traffic=true`, `travelMode=car`, `routeRepresentation=summaryOnly`, no `computeBestOrder`. Timeout ~5 s.
+- Call from clients when the list opens, when the saved order changes, and on manual refresh. Never on a timer, on location updates, or on every render.
+- Drivers see only their shop’s saved order (existing shop scope). They cannot optimize or reorder.
+- `200` street:
+```json
+{
+  "method": "tomtom_shortest",
+  "distanceMetric": "tomtom_road",
+  "totalDistanceKm": 18.4,
+  "totalDurationMin": 42,
+  "excludedFromTotalCount": 1,
+  "attribution": "© TomTom",
+  "stops": [ { "recordId": "uuid", "kind": "pickup", "sequence": 1, "distanceToNextKm": 3.1, "durationToNextMin": 8, "excludedFromTotal": false } ]
+}
+```
+- Fallback: `method: "haversine_straight_line"`, `totalDurationMin: null`, no attribution, straight-line km only.
+- No saved plan: `200` `{ "method": null, "stops": [] }` or metrics for legacy unsorted list are **not** required; clients show no route totals until a plan exists.
+- Response must not be stored by clients.
+
+## Erros (Stage 4 additions)
+- `409 ROUTE_CONFLICT` — concurrent plan write.
+
+### Stage 3 note
+Stage 3 optimizer remains the **fallback**. Stage 4 adds persistence of order, confirm-before-save, TomTom street suggestion, and on-demand metrics.
 
 ### `POST /api/records`
 Request: `{ "tutor": "Maria", "address": "Rua A, 123", "cep": "90000000", "pets": ["Rex", "Mimi"], "pickupDate": "2026-12-03", "pickupTime": "14:30", "observations": "Cobrir ao sair", "paymentStatus": "pendente", "paid": false, "outstandingAmount": 25 }`
@@ -292,8 +411,8 @@ Request: `{ "returningToStore": true }`
 `200`: `{ "returningToStore": true }`
 `422`: valor não-booleano.
 
-### Stage 3 — `POST /api/routes/optimize` (suggestion only)
-Suggests a closed tour **shop → stops → shop** for reception. Does **not** persist order, status, or schedule and does **not** emit Socket.IO events (Stage 4 applies the order). No OSRM, no paid routing, no time windows, no priority weights.
+### Stage 3 — optimizer rules (algorithm)
+Closed tour **shop → stops → shop**. Stage 3 used straight-line distance only. Stage 4 prefers TomTom street distances (`routeType=fastest` for the HTTP call; order chosen by `lengthInMeters`, not by `computeBestOrder`), with that straight-line optimizer as the automatic fallback. No OSRM and no other provider. No time windows, no priority weights. Persistence and `PUT /api/routes/order` are Stage 4 (above).
 
 **Auth:** same as dashboard / shop settings — `AuthEnforceGuard` + web JWT + roles `admin`|`reception`. Driver device token → `403 FORBIDDEN`. `shopId` only from the actor.
 
@@ -306,7 +425,8 @@ Suggests a closed tour **shop → stops → shop** for reception. Does **not** p
   ]
 }
 ```
-- `stops`: required array, length **1..50**. Empty → `422` `fields.stops`. Over 50 → `422` `fields.stops`.
+- Stage 4: `stops` is **optional**. Omitted → server uses today’s eligible stops. When present, Stage 3 validation below still applies. Optimize returns a suggestion and does **not** persist; saving is `PUT /api/routes/order`.
+- `stops`: when present, array length **1..50**. Empty → `422` `fields.stops`. Over 50 → `422` `fields.stops`.
 - Each item: `recordId` (non-empty string) + `kind` ∈ `pickup`|`return`. Unknown fields ignored.
 - Duplicate `(recordId, kind)` → `422` `fields.stops` (`Parada duplicada na lista.`).
 - `recordId` shape: non-empty string after trim, max 64 characters, no control characters (incl. NUL); invalid → `422` `fields.stops`.

@@ -880,4 +880,86 @@ describe('returning to store toggle', () => {
       openUrl.mockRestore();
     });
   });
+
+  it('shows the numbered saved order, distance to next stop and total', async () => {
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/routes/metrics')) {
+        return jsonResponse({
+          method: 'haversine_straight_line',
+          distanceMetric: 'haversine_straight_line',
+          totalDistanceKm: 3.5,
+          totalDurationMin: null,
+          excludedFromTotalCount: 0,
+          stops: [
+            {
+              recordId: 'rec-1',
+              kind: 'pickup',
+              sequence: 1,
+              distanceToNextKm: 1.5,
+              durationToNextMin: null,
+              excludedFromTotal: false,
+            },
+            {
+              recordId: 'rec-2',
+              kind: 'pickup',
+              sequence: 2,
+              distanceToNextKm: null,
+              durationToNextMin: null,
+              excludedFromTotal: false,
+            },
+          ],
+        });
+      }
+      return jsonResponse(
+        makeState(
+          [
+            makeRecord({ id: 'rec-2', pets: ['Nina'], pickupTime: '11:00' }),
+            makeRecord({ id: 'rec-1', pets: ['Rex'] }),
+          ],
+          {
+            routePlan: {
+              routeDate: '2026-12-03',
+              version: 1,
+              source: 'manual',
+              updatedAt: '2026-12-03T17:00:00.000Z',
+              origin: 'shop',
+              stops: [
+                {
+                  sequence: 1,
+                  recordId: 'rec-1',
+                  kind: 'pickup',
+                  pickupTime: '14:30',
+                  hasCoordinates: true,
+                  excludedFromTotal: false,
+                },
+                {
+                  sequence: 2,
+                  recordId: 'rec-2',
+                  kind: 'pickup',
+                  pickupTime: '11:00',
+                  hasCoordinates: true,
+                  excludedFromTotal: false,
+                },
+              ],
+            },
+          },
+        ),
+      );
+    });
+
+    await renderHome();
+    expect(await screen.findByTestId('route-sequence-1')).toBeOnTheScreen();
+    expect(screen.getByTestId('route-sequence-2')).toBeOnTheScreen();
+
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(300);
+    });
+
+    expect(screen.getByText(/3,5 km em linha reta|3.5 km em linha reta/)).toBeOnTheScreen();
+    expect(screen.getByText(/Cerca de 1,5 km até a próxima parada|Cerca de 1.5 km até a próxima parada/)).toBeOnTheScreen();
+    expect(
+      fetchMock.mock.calls.filter(([url]) => String(url).includes('/routes/metrics')),
+    ).toHaveLength(1);
+  });
 });

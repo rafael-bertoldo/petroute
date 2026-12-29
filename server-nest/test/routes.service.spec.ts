@@ -1,60 +1,38 @@
 import { GeocodeUnavailableError } from '../src/records/geocode-errors';
+import { RoutePlanService } from '../src/routes/route-plan.service';
 import { RoutesService } from '../src/routes/routes.service';
-import { validateOptimizeRoute } from '../src/routes/routes.validation';
+import { StreetRoutingService } from '../src/routes/street-routing.service';
+import { TomTomUsageService } from '../src/routes/tomtom-usage.service';
+import { validateOptimizeRoute, validateReorderRoute } from '../src/routes/routes.validation';
 import { ShopService } from '../src/shop/shop.service';
+import { createRouteDb, fakeRecord, fakeShop, NOW, type FakeRecord, type FakeShop } from './helpers/route-db';
 
-type Row = {
-  id: string;
-  shopId: string;
-  pickupStatus: string;
-  returnStatus: string;
-  latitude: number | null;
-  longitude: number | null;
-};
+const row = fakeRecord;
 
-function row(id: string, overrides: Partial<Row> = {}): Row {
-  return {
-    id,
-    shopId: 'shop-a',
-    pickupStatus: 'pendente',
-    returnStatus: 'pendente',
-    latitude: -29.9,
-    longitude: -51.2,
-    ...overrides,
-  };
-}
-
-const SHOP_WITH_COORDS = { address: 'Rua da Loja, 1', latitude: -30 as number | null, longitude: -51.2 as number | null };
-const SHOP_WITHOUT_COORDS = { address: 'Rua da Loja, 1', latitude: null, longitude: null };
+const SHOP_WITH_COORDS = fakeShop('shop-a');
+const SHOP_WITHOUT_COORDS = fakeShop('shop-a', { latitude: null, longitude: null });
 
 function setup(options: {
-  rows?: Row[];
-  shop?: { address: string | null; latitude: number | null; longitude: number | null };
+  rows?: FakeRecord[];
+  shop?: FakeShop;
   geocode?: jest.Mock;
 } = {}) {
-  const rows = options.rows ?? [row('near'), row('far', { latitude: -29.8 })];
-  const shop = { ...(options.shop ?? SHOP_WITH_COORDS) };
-  const prisma = {
-    shop: {
-      findUnique: jest.fn(async () => ({ ...shop })),
-      updateMany: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
-        Object.assign(shop, data);
-        return { count: 1 };
-      }),
-    },
-    petRecord: {
-      findMany: jest.fn(async ({ where }: { where: { shopId: string; id: { in: string[] } } }) =>
-        rows.filter((item) => item.shopId === where.shopId && where.id.in.includes(item.id))),
-      update: jest.fn(),
-      updateMany: jest.fn(),
-    },
-  };
+  const db = createRouteDb({
+    records: options.rows ?? [row('near'), row('far', { latitude: -29.8 })],
+    shops: [{ ...(options.shop ?? SHOP_WITH_COORDS) }],
+  });
+  const prisma = db.prisma as never;
   const estimator = {
     geocodeAddress: options.geocode ?? jest.fn(async () => ({ latitude: -30, longitude: -51.2 })),
     estimate: jest.fn(),
   };
-  const service = new RoutesService(prisma as any, new ShopService(prisma as any), estimator as any);
-  return { service, prisma, estimator };
+  const shop = new ShopService(prisma);
+  const plans = new RoutePlanService(prisma);
+  (plans as any).now = NOW;
+  const realtime = { emitToRoles: jest.fn() };
+  const routing = new StreetRoutingService(new TomTomUsageService(prisma));
+  const service = new RoutesService(prisma, shop, estimator as never, plans, routing, realtime as never);
+  return { service, prisma: db.prisma, estimator };
 }
 
 const pickup = (recordId: string) => ({ recordId, kind: 'pickup' as const });
@@ -83,9 +61,15 @@ function thrownBy(run: () => unknown): unknown {
   throw new Error('expected a throw');
 }
 
+const originalKey = process.env.TOMTOM_API_KEY;
+beforeEach(() => delete process.env.TOMTOM_API_KEY);
+afterAll(() => {
+  if (originalKey !== undefined) process.env.TOMTOM_API_KEY = originalKey;
+});
+
 describe('validateOptimizeRoute', () => {
   it.each([
-    ['missing stops', {}],
+    ['null stops', { stops: null }],
     ['non-array stops', { stops: 'x' }],
     ['empty stops', { stops: [] }],
     ['51 stops', { stops: Array.from({ length: 51 }, (_, i) => pickup(`r${i}`)) }],
@@ -99,7 +83,11 @@ describe('validateOptimizeRoute', () => {
     expect(thrownBy(() => validateOptimizeRoute(body))).toMatchObject(fieldError('stops', /.+/));
   });
 
-  it.each([null, [], 'text', 3, undefined])('rejects a non-object body (%p) with 400', (body) => {
+  it.each([undefined, {}])('accepts an omitted body or stops (%p)', (body) => {
+    expect(validateOptimizeRoute(body)).toEqual({});
+  });
+
+  it.each([null, [], 'text', 3])('rejects a non-object body (%p) with 400', (body) => {
     expect(thrownBy(() => validateOptimizeRoute(body))).toMatchObject({
       status: 400,
       response: { error: { code: 'BAD_REQUEST' } },
@@ -119,41 +107,78 @@ describe('validateOptimizeRoute', () => {
   });
 });
 
+describe('validateReorderRoute', () => {
+  it('requires a body', () => {
+    expect(thrownBy(() => validateReorderRoute(undefined))).toMatchObject({ status: 400 });
+  });
+
+  it.each([
+    ['missing stops', {}],
+    ['non-object item', { stops: [null] }],
+    ['unknown kind', { stops: [{ recordId: 'a', kind: 'delivery' }] }],
+  ])('rejects %s with fields.stops', (_label, body) => {
+    expect(thrownBy(() => validateReorderRoute(body))).toMatchObject(fieldError('stops', /.+/));
+  });
+
+  it('defaults source to manual and accepts optimized', () => {
+    expect(validateReorderRoute({ stops: [] })).toEqual({ source: 'manual', expectedVersion: undefined, stops: [] });
+    expect(validateReorderRoute({ source: 'optimized', expectedVersion: 3, stops: [pickup('a')] }))
+      .toEqual({ source: 'optimized', expectedVersion: 3, stops: [pickup('a')] });
+  });
+
+  it.each(['auto', null, 1])('rejects source %p', (source) => {
+    expect(thrownBy(() => validateReorderRoute({ source, stops: [] }))).toMatchObject(fieldError('source', /.+/));
+  });
+
+  it.each(['3', 1.5, -1, {}])('rejects expectedVersion %p', (expectedVersion) => {
+    expect(thrownBy(() => validateReorderRoute({ expectedVersion, stops: [] })))
+      .toMatchObject(fieldError('expectedVersion', /.+/));
+  });
+
+  it('reports a repeated stop with the reorder contract message', () => {
+    expect(thrownBy(() => validateReorderRoute({ stops: [pickup('a'), pickup('a')] })))
+      .toMatchObject(fieldError('stops', 'A lista da rota mudou. Recarregue e tente de novo.'));
+  });
+});
+
 describe('RoutesService.optimize', () => {
-  it('returns the contract shape using saved shop coordinates without geocoding', async () => {
+  it('returns the fallback contract shape using saved shop coordinates without geocoding', async () => {
     const { service, prisma, estimator } = setup({
       rows: [row('far', { latitude: -29.8 }), row('nopin', { latitude: null, longitude: null }), row('near')],
     });
 
-    const result = await service.optimize('shop-a', { stops: [pickup('far'), pickup('nopin'), pickup('near')] });
+    const result = await service.optimize('shop-a', 'user-a', { stops: [pickup('far'), pickup('nopin'), pickup('near')] });
 
     expect(result).toEqual({
+      method: 'haversine_straight_line',
+      orderChosenBy: 'distance',
       distanceMetric: 'haversine_straight_line',
       distanceIsApproximate: true,
+      trafficAffects: 'time_only',
       totalDistanceKm: expect.any(Number),
+      totalDurationMin: null,
       excludedFromTotalCount: 1,
-      shop: { latitude: -30, longitude: -51.2 },
       orderedStops: [
-        { recordId: 'near', kind: 'pickup', sequence: 1, hasCoordinates: true, latitude: -29.9, longitude: -51.2, excludedFromTotal: false },
-        { recordId: 'far', kind: 'pickup', sequence: 2, hasCoordinates: true, latitude: -29.8, longitude: -51.2, excludedFromTotal: false },
-        { recordId: 'nopin', kind: 'pickup', sequence: 3, hasCoordinates: false, latitude: null, longitude: null, excludedFromTotal: true },
+        { recordId: 'near', kind: 'pickup', sequence: 1, hasCoordinates: true, excludedFromTotal: false },
+        { recordId: 'far', kind: 'pickup', sequence: 2, hasCoordinates: true, excludedFromTotal: false },
+        { recordId: 'nopin', kind: 'pickup', sequence: 3, hasCoordinates: false, excludedFromTotal: true },
       ],
     });
     expect(result.totalDistanceKm).toBeCloseTo(44.478, 2);
     expect(estimator.geocodeAddress).not.toHaveBeenCalled();
     expect(estimator.estimate).not.toHaveBeenCalled();
     expect(prisma.shop.updateMany).not.toHaveBeenCalled();
-    expect(prisma.petRecord.update).not.toHaveBeenCalled();
     expect(prisma.petRecord.updateMany).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
-  it('loads unique record ids once, scoped to the actor shop', async () => {
+  it('validates request stops with unique record ids, scoped to the actor shop', async () => {
     const { service, prisma } = setup({ rows: [row('a'), row('b', { pickupStatus: 'coletado' })] });
 
-    await service.optimize('shop-a', { stops: [pickup('a'), giveBack('b')] });
+    await service.optimize('shop-a', 'user-a', { stops: [pickup('a'), giveBack('b')] });
 
-    expect(prisma.petRecord.findMany).toHaveBeenCalledTimes(1);
-    expect(prisma.petRecord.findMany).toHaveBeenCalledWith(
+    expect(prisma.petRecord.findMany).toHaveBeenNthCalledWith(
+      1,
       expect.objectContaining({ where: { shopId: 'shop-a', id: { in: ['a', 'b'] } } }),
     );
   });
@@ -161,7 +186,7 @@ describe('RoutesService.optimize', () => {
   it('rejects other-shop and missing ids together instead of omitting them', async () => {
     const { service } = setup({ rows: [row('mine'), row('theirs', { shopId: 'shop-b' })] });
 
-    await expect(service.optimize('shop-a', { stops: [pickup('mine'), pickup('theirs'), pickup('ghost')] }))
+    await expect(service.optimize('shop-a', 'user-a', { stops: [pickup('mine'), pickup('theirs'), pickup('ghost')] }))
       .rejects.toMatchObject(fieldError('stops', 'Cadastro não encontrado na loja. (theirs, ghost)'));
   });
 
@@ -176,19 +201,21 @@ describe('RoutesService.optimize', () => {
     ['return', 'a_caminho', 'pendente', false],
   ] as const)('%s with pickup=%s return=%s is eligible: %s', async (kind, pickupStatus, returnStatus, eligible) => {
     const { service } = setup({ rows: [row('a', { pickupStatus, returnStatus })] });
-    const run = service.optimize('shop-a', { stops: [{ recordId: 'a', kind }] });
+    const run = service.optimize('shop-a', 'user-a', { stops: [{ recordId: 'a', kind }] });
 
-    if (eligible) await expect(run).resolves.toMatchObject({ orderedStops: [{ recordId: 'a', kind }] });
-    else await expect(run).rejects.toMatchObject(fieldError('stops', /Status do cadastro/));
+    if (!eligible) await expect(run).rejects.toMatchObject(fieldError('stops', /Status do cadastro/));
+    // Stage 3 accepts it, but a pet still in service (no ready mark) is not a route stop.
+    else if (kind === 'return' && returnStatus === 'pendente') {
+      await expect(run).rejects.toMatchObject(fieldError('stops', 'Não há paradas para otimizar.'));
+    } else await expect(run).resolves.toMatchObject({ orderedStops: [{ recordId: 'a', kind }] });
   });
 
   it('geocodes the shop address once, persists it, and reuses it afterwards', async () => {
     const { service, prisma, estimator } = setup({ shop: SHOP_WITHOUT_COORDS });
 
-    const first = await service.optimize('shop-a', { stops: [pickup('near')] });
-    await service.optimize('shop-a', { stops: [pickup('near')] });
+    await service.optimize('shop-a', 'user-a', { stops: [pickup('near')] });
+    await service.optimize('shop-a', 'user-a', { stops: [pickup('near')] });
 
-    expect(first.shop).toEqual({ latitude: -30, longitude: -51.2 });
     expect(estimator.geocodeAddress).toHaveBeenCalledTimes(1);
     expect(estimator.geocodeAddress).toHaveBeenCalledWith('Rua da Loja, 1');
     expect(prisma.shop.updateMany).toHaveBeenCalledTimes(1);
@@ -201,7 +228,7 @@ describe('RoutesService.optimize', () => {
   it.each([null, '   '])('rejects a shop without address (%p) even if stale coordinates exist', async (address) => {
     const { service, estimator } = setup({ shop: { ...SHOP_WITH_COORDS, address } });
 
-    await expect(service.optimize('shop-a', { stops: [pickup('near')] })).rejects.toMatchObject(
+    await expect(service.optimize('shop-a', 'user-a', { stops: [pickup('near')] })).rejects.toMatchObject(
       fieldError('shopAddress', 'Informe e salve o endereço da loja com localização no mapa antes de otimizar.'),
     );
     expect(estimator.geocodeAddress).not.toHaveBeenCalled();
@@ -213,12 +240,12 @@ describe('RoutesService.optimize', () => {
   ])('rejects with fields.shopAddress and persists nothing when the map %s', async (_label, geocode) => {
     const { service, prisma, estimator } = setup({ shop: SHOP_WITHOUT_COORDS, geocode });
 
-    await expect(service.optimize('shop-a', { stops: [pickup('near')] }))
+    await expect(service.optimize('shop-a', 'user-a', { stops: [pickup('near')] }))
       .rejects.toMatchObject(fieldError('shopAddress', /localização no mapa/));
     expect(prisma.shop.updateMany).not.toHaveBeenCalled();
 
     // Negative cache: a second optimize must not hit Nominatim again within the TTL.
-    await expect(service.optimize('shop-a', { stops: [pickup('near')] }))
+    await expect(service.optimize('shop-a', 'user-a', { stops: [pickup('near')] }))
       .rejects.toMatchObject(fieldError('shopAddress', /localização no mapa/));
     expect(estimator.geocodeAddress).toHaveBeenCalledTimes(1);
   });
@@ -231,10 +258,10 @@ describe('RoutesService.optimize', () => {
     const geocode = jest.fn(() => barrier);
     const { service, estimator } = setup({ shop: SHOP_WITHOUT_COORDS, geocode });
 
-    const first = service.optimize('shop-a', { stops: [pickup('near')] });
-    const second = service.optimize('shop-a', { stops: [pickup('near')] });
+    const first = service.optimize('shop-a', 'user-a', { stops: [pickup('near')] });
+    const second = service.optimize('shop-a', 'user-a', { stops: [pickup('near')] });
     for (let i = 0; i < 20 && estimator.geocodeAddress.mock.calls.length === 0; i += 1) {
-      await Promise.resolve();
+      await new Promise((resolve) => setImmediate(resolve));
     }
     expect(estimator.geocodeAddress).toHaveBeenCalledTimes(1);
     releases!({ latitude: -30, longitude: -51.2 });

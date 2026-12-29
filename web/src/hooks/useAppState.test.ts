@@ -157,6 +157,32 @@ describe('useAppState', () => {
     expect(result.current.state).toBe(secondState);
   });
 
+  it('shows a status change that happened between the initial GET and the first connect', async () => {
+    let connectHandler: (() => void) | undefined;
+    (realtime.subscribeRealtimeConnect as ReturnType<typeof vi.fn>).mockImplementation((cb: () => void) => {
+      connectHandler = cb;
+      return () => {};
+    });
+
+    const pending = { ...record, pickupStatus: 'pendente' as const };
+    const inTransit = { ...record, pickupStatus: 'a_caminho' as const };
+    getStateMock
+      .mockResolvedValueOnce({ items: [pending], returningToStore: false })
+      .mockResolvedValueOnce({ items: [inTransit], returningToStore: false });
+
+    const { result } = renderHook(() => useAppState());
+    await act(async () => { await Promise.resolve(); });
+    expect(result.current.state?.items[0].pickupStatus).toBe('pendente');
+    expect(getStateMock).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      connectHandler?.();
+      await Promise.resolve();
+    });
+    expect(getStateMock).toHaveBeenCalledTimes(2);
+    expect(result.current.state?.items[0].pickupStatus).toBe('a_caminho');
+  });
+
   it('refetches on realtime connect and dedupes duplicate eventIds', async () => {
     let connectHandler: (() => void) | undefined;
     let eventHandler: ((e: { eventId?: string }) => void) | undefined;

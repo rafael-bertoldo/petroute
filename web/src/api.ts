@@ -23,6 +23,16 @@ import type {
 } from './types';
 import { getAccessToken, refreshAccessTokenOnce, clearAccessToken, getApiUrl, notifyUnauthorized } from './authSession';
 import { toPublicDriverDevice, toPublicDriverInvite } from './driverInvites';
+import {
+  readOptimizeResponse,
+  readRouteMetrics,
+  readRoutePlan,
+  type OptimizeRouteResponse,
+  type RouteMetrics,
+  type RoutePlan,
+  type RoutePlanSource,
+  type RouteStopKind,
+} from './route';
 
 export const API_URL = getApiUrl();
 
@@ -45,7 +55,9 @@ export type RecordField =
   | 'maxKm'
   | 'feeAmount'
   | 'tiers'
-  | 'shopId';
+  | 'shopId'
+  | 'shopAddress'
+  | 'stops';
 export type RecordFieldErrors = Partial<Record<RecordField, string>>;
 
 export type RecordStatusPatch = {
@@ -82,6 +94,9 @@ const SETTINGS_ADDRESS_ERROR_MESSAGE = 'Não foi possível salvar o endereço da
 const SETTINGS_TIERS_ERROR_MESSAGE = 'Não foi possível salvar as faixas de taxa.';
 const SETTINGS_TIER_DELETE_ERROR_MESSAGE = 'Não foi possível remover a faixa de taxa.';
 const DASHBOARD_LOAD_ERROR_MESSAGE = 'Não foi possível carregar o dashboard.';
+const OPTIMIZE_ERROR_MESSAGE = 'Não foi possível otimizar a rota.';
+const ORDER_ERROR_MESSAGE = 'Não foi possível salvar a ordem da rota.';
+const METRICS_ERROR_MESSAGE = 'Não foi possível carregar as distâncias da rota.';
 
 const DRIVER_INVITE_STATUSES: DriverInviteStatus[] = ['pending', 'used', 'expired', 'canceled'];
 
@@ -170,6 +185,8 @@ const RECORD_FIELDS: RecordField[] = [
   'feeAmount',
   'tiers',
   'shopId',
+  'shopAddress',
+  'stops',
 ];
 
 const PICKUP_STATUSES: PickupStatus[] = ['pendente', 'a_caminho', 'coletado'];
@@ -344,7 +361,11 @@ export async function getState(signal?: AbortSignal): Promise<AppState> {
       throw new Error('Invalid response payload');
     }
 
-    return { items, returningToStore };
+    return {
+      items,
+      returningToStore,
+      routePlan: readRoutePlan((payload as { routePlan?: unknown }).routePlan),
+    };
   } catch {
     throw new ApiError('INTERNAL_ERROR', LIST_ERROR_MESSAGE);
   }
@@ -1073,4 +1094,68 @@ export async function getDashboardMetrics(): Promise<DashboardMetrics> {
     throw new ApiError('INTERNAL_ERROR', DASHBOARD_LOAD_ERROR_MESSAGE);
   }
   return payload;
+}
+
+export async function optimizeRoute(): Promise<OptimizeRouteResponse> {
+  let response: Response;
+  try {
+    response = await request('/routes/optimize', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+  } catch (error) {
+    if (error instanceof ApiError) throw new ApiError(error.code, OPTIMIZE_ERROR_MESSAGE, error.fields);
+    throw new ApiError('INTERNAL_ERROR', OPTIMIZE_ERROR_MESSAGE);
+  }
+  if (!response.ok) throw await readApiError(response, OPTIMIZE_ERROR_MESSAGE);
+  const payload: unknown = await response.json().catch(() => null);
+  const parsed = readOptimizeResponse(payload);
+  if (!parsed) throw new ApiError('INTERNAL_ERROR', OPTIMIZE_ERROR_MESSAGE);
+  return parsed;
+}
+
+export async function saveRouteOrder(input: {
+  expectedVersion?: number;
+  source: RoutePlanSource;
+  stops: Array<{ recordId: string; kind: RouteStopKind }>;
+}): Promise<RoutePlan> {
+  let response: Response;
+  try {
+    response = await request('/routes/order', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    });
+  } catch (error) {
+    if (error instanceof ApiError) throw new ApiError(error.code, ORDER_ERROR_MESSAGE, error.fields);
+    throw new ApiError('INTERNAL_ERROR', ORDER_ERROR_MESSAGE);
+  }
+  if (!response.ok) throw await readApiError(response, ORDER_ERROR_MESSAGE);
+  const payload: unknown = await response.json().catch(() => null);
+  const plan = isObjectPayload(payload) ? readRoutePlan(payload.routePlan) : null;
+  if (!plan) throw new ApiError('INTERNAL_ERROR', ORDER_ERROR_MESSAGE);
+  return plan;
+}
+
+export async function getRouteMetrics(signal?: AbortSignal): Promise<RouteMetrics> {
+  let response: Response;
+  try {
+    response = await request('/routes/metrics', { signal });
+  } catch (error) {
+    if (error instanceof ApiError) throw new ApiError(error.code, METRICS_ERROR_MESSAGE, error.fields);
+    throw new ApiError('INTERNAL_ERROR', METRICS_ERROR_MESSAGE);
+  }
+  if (response.status === 404) {
+    throw new ApiError('NOT_FOUND', METRICS_ERROR_MESSAGE);
+  }
+  if (!response.ok) throw await readApiError(response, METRICS_ERROR_MESSAGE);
+  const payload: unknown = await response.json().catch(() => null);
+  const parsed = readRouteMetrics(payload);
+  if (!parsed) throw new ApiError('INTERNAL_ERROR', METRICS_ERROR_MESSAGE);
+  return parsed;
+}
+
+function isObjectPayload(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

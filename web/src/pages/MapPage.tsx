@@ -1,3 +1,4 @@
+import DayRoute from '../components/DayRoute';
 import DriverMap from '../components/DriverMap';
 import StateMessage from '../components/StateMessage';
 import { useAppStateContext } from '../hooks/AppStateProvider';
@@ -132,6 +133,15 @@ export default function MapPage() {
 
         </section>
       </div>
+
+      {state !== null && (
+        <DayRoute
+          today={today}
+          items={state.items}
+          routePlan={state.routePlan ?? null}
+          onSaved={refresh}
+        />
+      )}
     </section>
   );
 }

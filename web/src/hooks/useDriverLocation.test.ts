@@ -95,6 +95,25 @@ describe('useDriverLocation', () => {
     expect(result.current.tracking).toBe(true);
   });
 
+  it('refetches location on the first socket connect, matching develop', async () => {
+    getDriverLocationMock.mockResolvedValue({ tracking: false, location: null });
+    let onConnect: (() => void) | undefined;
+    subscribeRealtimeConnectMock.mockImplementation(((cb: () => void) => {
+      onConnect = cb;
+      return () => {};
+    }) as typeof subscribeRealtimeConnectMock);
+
+    renderHook(() => useDriverLocation());
+    await act(async () => { await Promise.resolve(); });
+    expect(getDriverLocationMock).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      onConnect?.();
+      await Promise.resolve();
+    });
+    expect(getDriverLocationMock).toHaveBeenCalledTimes(2);
+  });
+
   it('ignores out-of-order socket updates', async () => {
     getDriverLocationMock.mockResolvedValue({ tracking: false, location: null });
 

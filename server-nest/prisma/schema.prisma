@@ -38,6 +38,16 @@ enum DevicePlatform {
   ios
 }
 
+enum RouteStopKind {
+  pickup
+  return
+}
+
+enum RoutePlanSource {
+  optimized
+  manual
+}
+
 model Shop {
   id         String    @id @default(uuid())
   name       String
@@ -56,6 +66,7 @@ model Shop {
   appStates        AppState[]
   refreshSessions  RefreshSession[]
   deliveryFeeTiers DeliveryFeeTier[]
+  routePlans       RoutePlan[]
 
   @@map("shops")
 }
@@ -171,12 +182,55 @@ model PetRecord {
   returnReadyAt        DateTime?
 
   shop Shop @relation(fields: [shopId], references: [id], onDelete: Restrict)
+  routePlanStops RoutePlanStop[]
 
   @@index([createdAt])
   @@index([shopId])
   @@index([shopId, createdAt])
   @@index([shopId, latitude, geocodeFailedAt])
   @@map("pet_records")
+}
+
+/// Visit order of one shop for one business date (America/Sao_Paulo).
+model RoutePlan {
+  id        String          @id @default(uuid())
+  shopId    String
+  /// YYYY-MM-DD business date.
+  routeDate String
+  /// Bumped by PUT /api/routes/order; reconciliation keeps it.
+  version   Int             @default(1)
+  source    RoutePlanSource
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+
+  shop  Shop            @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  stops RoutePlanStop[]
+
+  @@unique([shopId, routeDate])
+  @@map("route_plans")
+}
+
+model RoutePlanStop {
+  planId   String
+  recordId String
+  kind     RouteStopKind
+  position Int
+
+  plan   RoutePlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  record PetRecord @relation(fields: [recordId], references: [id], onDelete: Cascade)
+
+  @@id([planId, recordId, kind])
+  @@unique([planId, position])
+  @@index([recordId])
+  @@map("route_plan_stops")
+}
+
+/// TomTom HTTP calls attempted per UTC month ("YYYY-MM") and day ("YYYY-MM-DD"). No route data.
+model TomTomUsage {
+  period   String @id
+  requests Int    @default(0)
+
+  @@map("tomtom_usage")
 }
 
 model AppState {

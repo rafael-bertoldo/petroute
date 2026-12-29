@@ -20,6 +20,8 @@ export type FieldErrors = Partial<Record<
   | 'feeAmount'
   | 'tiers'
   | 'stops'
+  | 'source'
+  | 'expectedVersion'
   | 'shopAddress'
   | 'shopId',
   string
@@ -37,6 +39,18 @@ export function badRequest(): never {
 
 export function notFound(): never {
   throw new HttpException({ error: { code: 'NOT_FOUND', message: 'Cadastro não encontrado.' } }, HttpStatus.NOT_FOUND);
+}
+
+export function routeConflict(): never {
+  throw new HttpException(
+    {
+      error: {
+        code: 'ROUTE_CONFLICT',
+        message: 'A rota foi alterada em outra tela. Recarregue e tente de novo.',
+      },
+    },
+    HttpStatus.CONFLICT,
+  );
 }
 
 export function shopScopeRequired(): never {
