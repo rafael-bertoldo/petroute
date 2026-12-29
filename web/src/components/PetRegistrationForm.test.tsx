@@ -324,4 +324,63 @@ describe('PetRegistrationForm CEP address', () => {
     expect((ui.getByLabelText('Observações') as HTMLTextAreaElement).value).toBe('apto 302');
     expect((ui.getByLabelText('Número') as HTMLInputElement).value).toBe('50');
   });
+
+  it('appends apto from comma-only legacy blob after ViaCEP', async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url.includes('viacep')) {
+          return viaCepResponse({
+            logradouro: 'Rua Via',
+            bairro: 'Centro',
+            localidade: 'Porto Alegre',
+            uf: 'RS',
+          });
+        }
+        return viaCepResponse({});
+      }),
+    );
+
+    const { container } = render(<PetRegistrationForm idPrefix="legacy-comma" onCreated={vi.fn()} />);
+    const ui = within(container);
+    const legacyBlob = 'Rua X, 50 apto 302, Centro, Porto Alegre';
+    await user.type(ui.getByLabelText('Logradouro'), legacyBlob);
+    await user.type(ui.getByLabelText('CEP'), '90000000');
+
+    await waitFor(() =>
+      expect((ui.getByLabelText('Logradouro') as HTMLInputElement).value).toBe('Rua Via'),
+    );
+    expect((ui.getByLabelText('Observações') as HTMLTextAreaElement).value).toBe('apto 302');
+    expect((ui.getByLabelText('Número') as HTMLInputElement).value).toBe('50');
+  });
+
+  it('keeps número from inline legacy street segment after ViaCEP', async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url.includes('viacep')) {
+          return viaCepResponse({
+            logradouro: 'Rua Via',
+            bairro: 'Centro',
+            localidade: 'Porto Alegre',
+            uf: 'RS',
+          });
+        }
+        return viaCepResponse({});
+      }),
+    );
+
+    const { container } = render(<PetRegistrationForm idPrefix="legacy-inline-num" onCreated={vi.fn()} />);
+    const ui = within(container);
+    await user.type(ui.getByLabelText('Logradouro'), 'Rua X 50, Centro, Porto Alegre');
+    await user.type(ui.getByLabelText('CEP'), '90000000');
+
+    await waitFor(() =>
+      expect((ui.getByLabelText('Logradouro') as HTMLInputElement).value).toBe('Rua Via'),
+    );
+    expect((ui.getByLabelText('Número') as HTMLInputElement).value).toBe('50');
+    expect((ui.getByLabelText('Observações') as HTMLTextAreaElement).value).toBe('');
+  });
 });

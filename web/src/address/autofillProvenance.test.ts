@@ -48,6 +48,13 @@ describe('extractLegacyNumero', () => {
     });
   });
 
+  it('extracts número from the first segment when city follows', () => {
+    expect(extractLegacyNumero('Rua X 50, Centro, Porto Alegre')).toEqual({
+      logradouro: 'Rua X',
+      numero: '50',
+    });
+  });
+
   it('keeps an optional letter suffix on the number', () => {
     expect(extractLegacyNumero('Av. Brasil, 12A - Jardim')).toEqual({
       logradouro: 'Av. Brasil',

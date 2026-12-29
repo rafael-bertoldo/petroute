@@ -109,8 +109,18 @@ export function parseLegacyBlobStreetParts(blob: string): LegacyBlobStreetParts 
     return { streetName: streetBlock, numero: '', complement: '', numeroUncertain: true };
   }
 
-  const streetName = parts[0];
+  let streetName = parts[0];
   const second = parts[1];
+  const trailingNumeroOnStreet = streetName.match(/^(.*\S)\s+(\d+[A-Za-z]?)\s*$/);
+  if (trailingNumeroOnStreet && parts.length >= 2 && !extractNumeroFromSegment(second)) {
+    return {
+      streetName: trailingNumeroOnStreet[1].trim(),
+      numero: trailingNumeroOnStreet[2],
+      complement: '',
+      numeroUncertain: false,
+    };
+  }
+
   const numeroInline = second.match(/^(\d+[A-Za-z]?|s\/n|sn)\s+(.+)$/i);
   if (numeroInline) {
     const numero = /^sn$/i.test(numeroInline[1]) ? 's/n' : numeroInline[1];

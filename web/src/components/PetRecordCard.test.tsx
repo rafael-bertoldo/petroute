@@ -391,6 +391,25 @@ describe('PetRecordCard CEP address edit', () => {
     vi.unstubAllGlobals();
   });
 
+  it('does not fetch ViaCEP or show Salvar when only opening address edit for saved CEP', async () => {
+    const fetchMock = vi.fn(async (url: string) => viaCepResponse({}));
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <PetRecordCard record={editablePendingRecord} editable onStatusChange={vi.fn(async () => undefined)} />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Editar endereço' }));
+
+    const cepInput = screen.getByLabelText('CEP') as HTMLInputElement;
+    expect(cepInput.value).toBe('90000-000');
+    expect((screen.getByLabelText('Logradouro') as HTMLInputElement).value).toBe('Rua A');
+
+    await waitFor(() => {
+      expect(fetchMock.mock.calls.some(([url]) => String(url).includes('viacep'))).toBe(false);
+    });
+    expect(screen.queryByRole('button', { name: 'Salvar' })).toBeNull();
+  });
+
   it('replaces seeded autofilled street when CEP changes', async () => {
     const fetchMock = vi.fn(async (url: string) => {
       if (url.includes('91220000/')) {
@@ -487,6 +506,68 @@ describe('PetRecordCard CEP address edit', () => {
 
     const observationsField = (await screen.findByLabelText('Observações')) as HTMLTextAreaElement;
     await waitFor(() => expect(observationsField.value).toBe('Portão verde\napto 302'));
+  });
+
+  it('discards legacy ViaCEP restructure and restores address and observations', async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url.includes('viacep')) {
+          return viaCepResponse({
+            logradouro: 'Rua Via',
+            bairro: 'Centro',
+            localidade: 'Porto Alegre',
+            uf: 'RS',
+          });
+        }
+        return viaCepResponse({});
+      }),
+    );
+
+    const legacyRecord: PetRecord = {
+      ...editablePendingRecord,
+      address: 'Rua X, 50 apto 302, Centro, Porto Alegre',
+      cep: null,
+      observations: 'Portão verde',
+    };
+
+    render(
+      <PetRecordCard
+        record={legacyRecord}
+        editable
+        compact
+        onStatusChange={vi.fn(async () => undefined)}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Exibir detalhes' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Editar endereço' }));
+    await user.type(screen.getByLabelText('CEP'), '90000000');
+
+    await waitFor(() =>
+      expect((screen.getByLabelText('Logradouro') as HTMLInputElement).value).toBe('Rua Via'),
+    );
+    expect((screen.getByLabelText('Número') as HTMLInputElement).value).toBe('50');
+    fireEvent.click(screen.getByRole('button', { name: 'Editar observações' }));
+    await waitFor(() =>
+      expect((screen.getByLabelText('Observações') as HTMLTextAreaElement).value).toBe(
+        'Portão verde\napto 302',
+      ),
+    );
+    expect(screen.getByRole('button', { name: 'Salvar' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Fechar detalhes' }));
+    const discardDialog = await screen.findByRole('alertdialog', { name: 'Descartar alterações não salvas?' });
+    fireEvent.click(within(discardDialog).getByRole('button', { name: 'Descartar' }));
+
+    expect(screen.queryByRole('dialog', { name: 'Detalhes do cadastro' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Exibir detalhes' }));
+    const dialog = screen.getByRole('dialog', { name: 'Detalhes do cadastro' });
+    expect(within(dialog).getByText('Rua X, 50 apto 302, Centro, Porto Alegre')).toBeTruthy();
+    expect(within(dialog).getByText('Portão verde')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Salvar' })).toBeNull();
   });
 });
 
