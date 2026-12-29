@@ -15,7 +15,7 @@
     "prisma:migrate:status": "prisma migrate status",
     "prisma:studio": "prisma studio",
     "prisma:seed": "node --experimental-strip-types prisma/seed.ts",
-    "geocode:backfill": "ts-node --transpile-only scripts/geocode-backfill.ts"
+    "geocode:backfill": "node dist/src/cli/geocode-backfill.js"
   },
   "dependencies": {
     "@nestjs/common": "^11.1.9",

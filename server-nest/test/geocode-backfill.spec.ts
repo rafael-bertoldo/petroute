@@ -1,9 +1,11 @@
+import { GeocodeUnavailableError } from '../src/records/geocode-errors';
 import {
   GEOCODE_BACKFILL_LOCK_KEY,
   backfillEligibleWhere,
   backfillFailureWhere,
   backfillSuccessWhere,
   listBackfillCandidates,
+  parseBackfillMinIntervalMs,
   runGeocodeBackfill,
 } from '../src/records/geocode-backfill';
 
@@ -249,6 +251,79 @@ describe('geocode-backfill', () => {
     expect(summary.resolved).toBe(1);
     expect(summary.remaining).toBe(2);
     expect(estimator.geocodeAddress).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects invalid minIntervalMs before touching candidates', async () => {
+    expect(() => parseBackfillMinIntervalMs('abc')).toThrow(/Invalid GEOCODE_BACKFILL_MIN_INTERVAL_MS/);
+    const prisma = makePrisma();
+    const estimator = { geocodeAddress: jest.fn() };
+    await expect(
+      runGeocodeBackfill(prisma as never, estimator as never, {
+        minIntervalMs: Number.NaN,
+        dryRun: true,
+      }),
+    ).rejects.toThrow(/Invalid GEOCODE_BACKFILL_MIN_INTERVAL_MS/);
+    expect(prisma.$queryRaw).not.toHaveBeenCalled();
+    expect(estimator.geocodeAddress).not.toHaveBeenCalled();
+  });
+
+  it('does not mark geocodeFailedAt on temporary map failures and stops after streak', async () => {
+    const candidates = [
+      { id: 't1', shopId: 'shop-1', address: 'Rua T1', cep: null },
+      { id: 't2', shopId: 'shop-1', address: 'Rua T2', cep: null },
+      { id: 't3', shopId: 'shop-1', address: 'Rua T3', cep: null },
+      { id: 't4', shopId: 'shop-1', address: 'Rua T4', cep: null },
+    ];
+    const updateMany = jest.fn();
+    const prisma = makePrisma({
+      petRecord: {
+        findMany: jest.fn().mockResolvedValue(candidates),
+        updateMany,
+        count: jest.fn().mockResolvedValue(4),
+      },
+    });
+    const estimator = {
+      geocodeAddress: jest.fn().mockRejectedValue(new GeocodeUnavailableError('http_503')),
+    };
+
+    const summary = await runGeocodeBackfill(prisma as never, estimator as never, {
+      minIntervalMs: 0,
+      now,
+      logger: { info: jest.fn(), warn: jest.fn() },
+    });
+
+    expect(summary.temporaryFailures).toBe(3);
+    expect(summary.failed).toBe(0);
+    expect(summary.stopped).toBe(true);
+    expect(summary.stoppedReason).toBe('temporary_failures');
+    expect(summary.remaining).toBe(4);
+    expect(updateMany).not.toHaveBeenCalled();
+    expect(estimator.geocodeAddress).toHaveBeenCalledTimes(3);
+  });
+
+  it('passes saved CEP into geocodeAddress', async () => {
+    const candidate = {
+      id: 'cep-1',
+      shopId: 'shop-1',
+      address: 'rua Aguias, 40- Jardim Algarve',
+      cep: '94858570',
+    };
+    const prisma = makePrisma({
+      petRecord: {
+        findMany: jest.fn().mockResolvedValue([candidate]),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        count: jest.fn().mockResolvedValue(0),
+      },
+    });
+    const geocodeAddress = jest.fn().mockResolvedValue({ latitude: -29.9, longitude: -51.0 });
+    await runGeocodeBackfill(prisma as never, { geocodeAddress } as never, {
+      minIntervalMs: 0,
+      now,
+      logger: { info: jest.fn(), warn: jest.fn() },
+    });
+    expect(geocodeAddress).toHaveBeenCalledWith(candidate.address, expect.objectContaining({
+      cep: '94858570',
+    }));
   });
 
   it('logs only ids — never address text in logger calls', async () => {

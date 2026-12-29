@@ -1,17 +1,23 @@
 /**
  * Opt-in historical geocode backfill helpers (Stage 2).
- * Used by `scripts/geocode-backfill.ts`. Not started by Nest on boot.
+ * Used by `scripts/geocode-backfill.ts` / compiled CLI. Not started by Nest on boot.
  *
  * Nominatim: one machine, single thread; default interval 15s (4/min) for
  * long/one-shot bulk compliance. Logs record ids only — never address/tutor.
  */
 
 import type { PrismaClient } from '@prisma/client';
+import { isGeocodeUnavailableError } from './geocode-errors';
 import { PickupEstimatorService } from './pickup-estimator.service';
 import { sharedNominatimThrottle } from './nominatim-throttle';
 
 /** Postgres advisory lock key namespace for petroute geocode backfill. */
 export const GEOCODE_BACKFILL_LOCK_KEY = 746_283_901;
+
+/** Stop after this many consecutive temporary map failures (resume later). */
+export const BACKFILL_MAX_CONSECUTIVE_TEMPORARY = 3;
+
+export const DEFAULT_BACKFILL_MIN_INTERVAL_MS = 15_000;
 
 export type BackfillCandidate = {
   id: string;
@@ -26,9 +32,11 @@ export type BackfillSummary = {
   candidateIds: string[];
   resolved: number;
   failed: number;
+  temporaryFailures: number;
   skippedRace: number;
   remaining: number;
   stopped: boolean;
+  stoppedReason?: 'signal' | 'temporary_failures' | null;
 };
 
 export type BackfillOptions = {
@@ -73,6 +81,23 @@ export function backfillFailureWhere(candidate: BackfillCandidate) {
   };
 }
 
+/**
+ * Parse/validate backfill spacing. Invalid values throw before any DB/Nominatim work.
+ */
+export function parseBackfillMinIntervalMs(
+  raw: string | number | null | undefined,
+  fallback = DEFAULT_BACKFILL_MIN_INTERVAL_MS,
+): number {
+  if (raw == null || raw === '') return fallback;
+  const n = typeof raw === 'number' ? raw : Number(String(raw).trim());
+  if (!Number.isFinite(n) || n < 0) {
+    throw new Error(
+      `Invalid GEOCODE_BACKFILL_MIN_INTERVAL_MS / --min-interval-ms: ${JSON.stringify(raw)} (expected a non-negative number)`,
+    );
+  }
+  return n;
+}
+
 export async function listBackfillCandidates(
   prisma: PrismaClient,
   options: { shopId?: string; limit?: number } = {},
@@ -101,8 +126,10 @@ export async function runGeocodeBackfill(
     warn: (msg: string) => console.warn(msg),
   };
 
+  // Validate before lock / candidates — bad config must not mark rows failed.
+  const jobInterval = parseBackfillMinIntervalMs(options.minIntervalMs);
+
   const previousInterval = sharedNominatimThrottle.getMinIntervalMs();
-  const jobInterval = options.minIntervalMs ?? 15_000;
   sharedNominatimThrottle.setMinIntervalMs(jobInterval);
 
   const summary: BackfillSummary = {
@@ -111,9 +138,11 @@ export async function runGeocodeBackfill(
     candidateIds: [],
     resolved: 0,
     failed: 0,
+    temporaryFailures: 0,
     skippedRace: 0,
     remaining: 0,
     stopped: false,
+    stoppedReason: null,
   };
 
   try {
@@ -136,28 +165,60 @@ export async function runGeocodeBackfill(
         return summary;
       }
 
+      let consecutiveTemporary = 0;
+
       for (let i = 0; i < candidates.length; i += batchSize) {
         if (options.shouldStop?.()) {
           summary.stopped = true;
+          summary.stoppedReason = 'signal';
           break;
         }
         const batch = candidates.slice(i, i + batchSize);
         for (const candidate of batch) {
           if (options.shouldStop?.()) {
             summary.stopped = true;
+            summary.stoppedReason = 'signal';
             break;
           }
           // Interactive saves use ~8s; backfill must outlive throttle waits (15s default).
           const deadline = now().getTime() + Math.max(60_000, jobInterval * 4 + 30_000);
           let coords: { latitude: number; longitude: number } | null = null;
+          let temporary = false;
           try {
-            coords = await estimator.geocodeAddress(candidate.address, { deadline });
+            coords = await estimator.geocodeAddress(candidate.address, {
+              deadline,
+              cep: candidate.cep,
+            });
           } catch (error) {
-            log.warn(
-              `backfill geocode error id=${candidate.id}: ${(error as Error)?.message ?? 'unknown'}`,
-            );
+            if (isGeocodeUnavailableError(error)) {
+              temporary = true;
+              log.warn(`backfill temporary id=${candidate.id} reason=${error.reason}`);
+            } else {
+              temporary = true;
+              log.warn(
+                `backfill geocode error id=${candidate.id}: ${(error as Error)?.message ?? 'unknown'}`,
+              );
+            }
             coords = null;
           }
+
+          if (temporary) {
+            summary.temporaryFailures += 1;
+            consecutiveTemporary += 1;
+            // Do NOT set geocodeFailedAt — stays eligible.
+            if (consecutiveTemporary >= BACKFILL_MAX_CONSECUTIVE_TEMPORARY) {
+              summary.stopped = true;
+              summary.stoppedReason = 'temporary_failures';
+              log.warn(
+                `backfill stopping after ${consecutiveTemporary} consecutive temporary failures`,
+              );
+              break;
+            }
+            continue;
+          }
+
+          consecutiveTemporary = 0;
+
           if (!coords) {
             const written = await prisma.petRecord.updateMany({
               where: backfillFailureWhere(candidate),
