@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   setReturningToStore,
   updateRecordStatus,
@@ -8,8 +8,10 @@ import DateTabs from '../components/DateTabs';
 import PetRecordCard from '../components/PetRecordCard';
 import StateMessage from '../components/StateMessage';
 import { useAppStateContext } from '../hooks/AppStateProvider';
-import { formatPickupDate, getRecordDates, reconcileRecordDate } from '../date';
+import { useRouteMetrics } from '../hooks/useRouteMetrics';
+import { formatPickupDate, getRecordDates, getTodayIsoDate, reconcileRecordDate } from '../date';
 import { sortActiveTripRecords } from '../driverPriority';
+import { formatKm, formatRouteTotals, routeMetricsKey, stopKey } from '../route';
 
 export default function DriverPage() {
   const { state, loading, error, refresh } = useAppStateContext();
@@ -70,8 +72,33 @@ export default function DriverPage() {
   ) ?? [];
   const isEmpty = state !== null && activeItems.length === 0 && concludedItems.length === 0;
 
-  const activeDates = getRecordDates(activeItems);
+  const today = getTodayIsoDate();
+  const savedPlan = state?.routePlan?.routeDate === today ? state.routePlan : null;
+  const { metrics } = useRouteMetrics(
+    savedPlan != null,
+    routeMetricsKey(savedPlan),
+  );
+
+  const activeDates = [...getRecordDates(activeItems)];
+  if (savedPlan && !activeDates.includes(today)) activeDates.unshift(today);
   const concludedDates = getRecordDates(concludedItems);
+  const planVisits = useMemo(() => {
+    if (!savedPlan) return [];
+    return savedPlan.stops.flatMap((stop) => {
+      const record = state?.items.find((item) => item.id === stop.recordId);
+      return record ? [{ record, kind: stop.kind, sequence: stop.sequence }] : [];
+    });
+  }, [savedPlan, state?.items]);
+  const planRecordIds = useMemo(
+    () => new Set(planVisits.map((visit) => visit.record.id)),
+    [planVisits],
+  );
+  const metricByKey = new Map(
+    metrics && metrics.method ? metrics.stops.map((stop) => [stopKey(stop), stop]) : [],
+  );
+  const totals = metrics && metrics.method
+    ? formatRouteTotals(metrics.method, metrics.totalDistanceKm, metrics.totalDurationMin)
+    : '';
   const activeDatesKey = activeDates.join('\u0001');
   const concludedDatesKey = concludedDates.join('\u0001');
 
@@ -111,7 +138,9 @@ export default function DriverPage() {
           <button
             type="button"
             className="secondary-button"
-            onClick={refresh}
+            onClick={() => {
+              refresh();
+            }}
             disabled={loading}
             aria-busy={loading}
           >
@@ -178,6 +207,57 @@ export default function DriverPage() {
                 getCount={(date) => activeItems.filter((record) => record.pickupDate === date).length}
               >
                 {(date) => {
+                  if (savedPlan && date === today && planVisits.length > 0) {
+                    const leftover = sortActiveTripRecords(
+                      activeItems.filter((record) => record.pickupDate === date && !planRecordIds.has(record.id)),
+                    );
+                    return (
+                      <div className="driver-route-list">
+                        {totals && <p className="day-route-totals">{totals}</p>}
+                        {metrics && 'attribution' in metrics && metrics.attribution && (
+                          <p className="day-route-attribution">{metrics.attribution}</p>
+                        )}
+                        <p className="day-route-note">O cálculo começa na loja.</p>
+                        {planVisits.map((visit) => {
+                          const key = stopKey({ recordId: visit.record.id, kind: visit.kind });
+                          const metric = metricByKey.get(key);
+                          return (
+                            <div key={key} className="driver-route-stop">
+                              <span className="day-route-index" aria-label={`Parada ${visit.sequence}`}>
+                                {visit.sequence}
+                              </span>
+                              <div className="driver-route-stop-body">
+                                <PetRecordCard
+                                  record={visit.record}
+                                  onStatusChange={(patch) => handleStatusChange(visit.record.id, patch)}
+                                />
+                                {metric?.distanceToNextKm != null && (
+                                  <p className="day-route-note">
+                                    Cerca de {formatKm(metric.distanceToNextKm)} km até a próxima parada
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                        {leftover.length > 0 && (
+                          <>
+                            <p className="day-route-note">Fora da rota de hoje</p>
+                            <div className="record-grid">
+                              {leftover.map((record) => (
+                                <div key={record.id}>
+                                  <PetRecordCard
+                                    record={record}
+                                    onStatusChange={(patch) => handleStatusChange(record.id, patch)}
+                                  />
+                                </div>
+                              ))}
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    );
+                  }
                   const records = sortActiveTripRecords(
                     activeItems.filter((record) => record.pickupDate === date),
                   );

@@ -116,7 +116,7 @@ describe('api auth handling', () => {
     vi.stubGlobal('fetch', fetchMock);
 
     const state = await getState();
-    expect(state).toEqual({ items: [], returningToStore: false });
+    expect(state).toEqual({ items: [], returningToStore: false, routePlan: null });
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(authSession.refreshAccessTokenOnce).toHaveBeenCalledTimes(1);
 

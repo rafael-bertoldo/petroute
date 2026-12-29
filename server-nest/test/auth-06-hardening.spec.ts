@@ -296,6 +296,9 @@ describe('AUTH-06 auth and multitenant hardening', () => {
           return { count: 1 };
         }),
       },
+      routePlan: {
+        findUnique: jest.fn(async () => null),
+      },
       appState: {
         findUnique: jest.fn(async () => null),
         upsert: jest.fn(async ({ create }: { create: { returningToStore: boolean } }) => create),

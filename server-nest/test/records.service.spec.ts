@@ -40,6 +40,7 @@ describe('RecordsService', () => {
     const prisma = {
       petRecord: { findMany: jest.fn().mockResolvedValue([{ id: '1', shopId: 'shop-1', tutor: 'Ana', address: 'Rua', pets: ['Rex'], pickupDate: new Date('2026-12-03T00:00:00.000Z'), pickupTime: '14:30', observations: null, paymentStatus: 'pago', outstandingAmount: null, estimatedDistanceKm: null, estimatedDurationMin: null, estimatedOriginAddress: null, estimatedProvider: null, createdAt: date, pickupStatus: 'coletado', returnStatus: 'pendente', serviceStatus: 'em_servico' }]) },
       appState: { findUnique: jest.fn().mockResolvedValue({ id: 'st-1', shopId: 'shop-1', returningToStore: false }) },
+      routePlan: { findUnique: jest.fn().mockResolvedValue(null) },
     };
     const { realtime, push, estimator, shop, now } = makeDeps();
     const service = new RecordsService(prisma as never, realtime as never, push as never, estimator as never, shop as never);
@@ -48,6 +49,7 @@ describe('RecordsService', () => {
       items: [{ id: '1', tutor: 'Ana', address: 'Rua', cep: null, pets: ['Rex'], pickupDate: '2026-12-03', pickupTime: '14:30', observations: null, paymentStatus: 'pago', paid: true, outstandingAmount: null, deliveryFeeAmount: null, estimatedRoundTripDistanceKm: null, estimatedRoundTripDurationMin: null, createdAt: date.toISOString(), pickupStatus: 'coletado', returnStatus: 'pendente', serviceStatus: 'em_servico', completed: false, latitude: null, longitude: null, geocodedAt: null, mapLocationStatus: 'pending', returnReadyAt: null }],
       returningToStore: false,
       shopAddress: 'Rua Exemplo, 100 - Centro, Porto Alegre',
+      routePlan: null,
     });
     expect(prisma.petRecord.findMany).toHaveBeenCalledWith({ where: { shopId: 'shop-1' }, orderBy: { createdAt: 'desc' } });
     expect(prisma.appState.findUnique).toHaveBeenCalledWith({ where: { shopId: 'shop-1' } });
@@ -58,6 +60,7 @@ describe('RecordsService', () => {
     const prisma = {
       petRecord: { findMany: jest.fn().mockResolvedValue([]) },
       appState: { findUnique: jest.fn().mockResolvedValue({ id: 'st-1', shopId: 'shop-1', returningToStore: false }) },
+      routePlan: { findUnique: jest.fn().mockResolvedValue(null) },
     };
     const shop = {
       getDefaultShopId: jest.fn().mockResolvedValue('shop-1'),
@@ -72,6 +75,7 @@ describe('RecordsService', () => {
       items: [],
       returningToStore: false,
       shopAddress: null,
+      routePlan: null,
     });
   });
 
@@ -79,6 +83,7 @@ describe('RecordsService', () => {
     const prisma = {
       petRecord: { findMany: jest.fn().mockResolvedValue([]) },
       appState: { findUnique: jest.fn().mockResolvedValue(null) },
+      routePlan: { findUnique: jest.fn().mockResolvedValue(null) },
     };
     const shop = {
       getDefaultShopId: jest.fn(),
@@ -1106,6 +1111,7 @@ describe('RecordsService', () => {
         })),
       },
       appState: { findUnique: jest.fn().mockResolvedValue(null) },
+      routePlan: { findUnique: jest.fn().mockResolvedValue(null) },
       deliveryFeeTier: { findMany: jest.fn().mockResolvedValue([]) },
     };
     const { realtime, push, estimator, now } = makeDeps({ shop, prisma, now: () => new Date('2026-12-04T12:00:00.000Z') });

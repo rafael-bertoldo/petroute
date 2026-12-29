@@ -332,7 +332,13 @@ function DetailContent({
     setWazeFailed(false);
     // `openWaze` never throws: it returns a result so a missing Waze app (or
     // both URLs failing) stays a non-blocking inline message.
-    const result = await openWaze(record.address);
+    const result = await openWaze(
+      record.address,
+      undefined,
+      record.latitude != null && record.longitude != null
+        ? { latitude: record.latitude, longitude: record.longitude }
+        : null,
+    );
     if (!result.ok) {
       setWazeFailed(true);
     }

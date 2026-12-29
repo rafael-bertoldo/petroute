@@ -76,6 +76,9 @@ export default function PetsDoDiaPage() {
       <header className="page-header">
         <h1>Pets do dia</h1>
         <p className="page-description">Cadastros, status e edição do dia.</p>
+        <p>
+          <a href="/mapa#rota-do-dia">Rota do dia</a>
+        </p>
       </header>
 
       <section

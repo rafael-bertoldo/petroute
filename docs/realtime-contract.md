@@ -158,6 +158,7 @@ Current emit points (MVP):
 - `PATCH /api/records/:id` (`reason: "status"`).
 - `DELETE /api/records/:id` (`reason: "deleted"`).
 - `PATCH /api/state` (`reason: "state"`).
+- `PUT /api/routes/order` (`reason: "route"`), after commit, without distances or durations. `POST /api/routes/optimize` emits nothing.
 
 Optional/future: may also be emitted by notify-return-ready flows (`reason: "notify"`); not required in MVP because `pet.return.ready` already signals that path.
 
@@ -170,8 +171,8 @@ Payload:
 ```
 
 Rules:
-- `reason` is required: `"created" | "updated" | "status" | "deleted" | "state" | "notify"`.
-- `recordId` is optional (omitted for global state changes such as `PATCH /api/state`).
+- `reason` is required: `"created" | "updated" | "status" | "deleted" | "state" | "notify" | "route"`.
+- `recordId` is optional (omitted for global state changes such as `PATCH /api/state` or a saved route order).
 - No secrets/tokens/PII beyond ids already used by existing realtime payloads.
 - Additive/backward-compatible: existing `pet.created` and `pet.return.ready` events remain unchanged.
 - Client behavior: dedupe by `eventId`, then refetch `GET /api/records` (or invalidate query). Unknown reasons must be handled as a generic refetch trigger.
