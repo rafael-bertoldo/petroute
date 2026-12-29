@@ -162,16 +162,19 @@ export function createRouteDb(seed: { records?: FakeRecord[]; shops?: FakeShop[]
 
   const transaction = jest.fn(async (work: (tx: any) => Promise<unknown>) => {
     const releases: Array<() => void> = [];
-    const counted: string[] = [];
+    const rollbackBy = new Map<string, number>();
     const tx = {
       ...delegates,
       /** Emulates the capped upsert of the usage counter. */
-      $queryRaw: async (_sql: TemplateStringsArray, period: string, cap: number) => {
+      $queryRaw: async (_sql: TemplateStringsArray, ...values: unknown[]) => {
+        const period = values[0] as string;
+        const count = typeof values[1] === 'number' ? values[1] : 1;
+        const cap = values[values.length - 1] as number;
         const requests = usage.get(period) ?? 0;
-        if (requests && requests >= cap) return [];
-        usage.set(period, requests + 1);
-        counted.push(period);
-        return [{ requests: requests + 1 }];
+        if (requests + count > cap) return [];
+        usage.set(period, requests + count);
+        rollbackBy.set(period, (rollbackBy.get(period) ?? 0) + count);
+        return [{ requests: requests + count }];
       },
       $executeRaw: async (_sql: TemplateStringsArray, ...values: unknown[]) => {
         const key = values.join('|');
@@ -187,7 +190,7 @@ export function createRouteDb(seed: { records?: FakeRecord[]; shops?: FakeShop[]
     try {
       return await work(tx);
     } catch (error) {
-      counted.forEach((period) => usage.set(period, usage.get(period)! - 1));
+      rollbackBy.forEach((count, period) => usage.set(period, usage.get(period)! - count));
       throw error;
     } finally {
       releases.forEach((release) => release());

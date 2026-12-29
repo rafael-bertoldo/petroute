@@ -20,8 +20,9 @@ export class TomTomUsageService {
 
   constructor(private readonly prisma: PrismaService) {}
 
-  /** Counts one request against every cap, or none when any of them is reached. */
-  async reserve(): Promise<boolean> {
+  /** Counts `count` HTTP calls against every cap, or none when any of them cannot fit. */
+  async reserve(count = 1): Promise<boolean> {
+    if (count <= 0) return true;
     const day = this.now().toISOString().slice(0, 10);
     const windows: Array<[period: string, cap: number]> = [
       [day.slice(0, 7), readCap(process.env.TOMTOM_MONTHLY_REQUEST_CAP) ?? DEFAULT_MONTHLY_REQUEST_CAP],
@@ -35,9 +36,9 @@ export class TomTomUsageService {
         for (const [period, cap] of windows) {
           // The conditional upsert locks the row, so concurrent instances cannot pass the cap.
           const counted = await tx.$queryRaw<unknown[]>`
-            INSERT INTO "tomtom_usage" ("period", "requests") VALUES (${period}, 1)
-            ON CONFLICT ("period") DO UPDATE SET "requests" = "tomtom_usage"."requests" + 1
-            WHERE "tomtom_usage"."requests" < ${cap}
+            INSERT INTO "tomtom_usage" ("period", "requests") VALUES (${period}, ${count})
+            ON CONFLICT ("period") DO UPDATE SET "requests" = "tomtom_usage"."requests" + ${count}
+            WHERE "tomtom_usage"."requests" + ${count} <= ${cap}
             RETURNING "requests"`;
           if (!counted.length) throw new CapReached();
         }

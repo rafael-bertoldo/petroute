@@ -287,12 +287,19 @@ One plan per shop per **business date** (`America/Sao_Paulo`, same helper as pus
 ### Street routing (TomTom) and fallback
 - Provider: TomTom Routing API v1 `calculateRoute` only. No OSRM. Key: env `TOMTOM_API_KEY` (optional, server-only). Never send the key to web/mobile. Never log the key or the full request URL.
 - Request sends **coordinates only** (`lat,lon` pairs). No tutor, pet, phone, address, or record id.
-- Optimize click: **one** TomTom request, path shop → located stops → shop, `computeBestOrder=true`, `routeType=shortest`, `traffic=true`, `travelMode=car`, `routeRepresentation=summaryOnly` (docs: summary without `points`; `optimizedWaypoints` still returned when `computeBestOrder=true`). `routeRepresentation=none` is **not** used for the metrics call because docs forbid it when `computeBestOrder=false`.
-- `optimizedWaypoints`: each item has `providedIndex` and `optimizedIndex`, **0-based indexes into the waypoint list only** (origin and destination are not waypoints). Docs example: provided `[0,1,2]` with optimized indexes yielding visit order `[1,2,0]`. Implementation rebuilds the visit order by placing the waypoint whose `optimizedIndex` is `k` at position `k`. Result must be a complete permutation of the located stops; otherwise discard TomTom and use Haversine.
-- `computeBestOrder` is a **distance** heuristic. Traffic affects estimated **time**, not the chosen order. UI/docs must not say the order was chosen by traffic.
-- Fallback to existing Haversine + nearest-neighbor + 2-opt when: no key, timeout (~5 s total), HTTP 4xx/5xx/429, invalid payload, or incomplete permutation. Response is still `200` with `method` set. Log only a safe reason code (`no_key`, `timeout`, `http_429`, `http_4xx`, `http_5xx`, `invalid_payload`, `incomplete_permutation`, `cap`, `rate_limit`). Never log TomTom distances, durations, or bodies.
+- Every TomTom call uses `routeType=fastest`, `traffic=true`, `travelMode=car`, `routeRepresentation=summaryOnly` (docs: summary without `points`). **Do not** send `computeBestOrder` (live tests: it is not good enough). Do not read `optimizedWaypoints`. `routeRepresentation=none` is unused.
+- **Optimize ordering (located stops ≤ 25):**
+  1. Directed street distances for every ordered pair of the `n` points (shop + located stops). Build one closed Eulerian walk of the complete directed graph (each ordered pair once). Documented limit: 150 waypoints → 152 locations / 151 legs per request; split into chunks that share the boundary point. Validate `legs.length === locations.length - 1`. Chunks run with limited concurrency. Use **only** `legs[k].summary.lengthInMeters`; discard leg times (later legs are hours ahead).
+  2. Optimize the visit order on that **asymmetric** matrix (directed 2-opt / or-opt, deterministic multi-start). Bound CPU time and yield so the event loop stays free for driver location in the same process. Symmetric 2-opt deltas are wrong here.
+  3. Request the final tour for the new order **and** for the straight-line order (`shop → stops → shop`). Keep the one with fewer real kilometres (tie: less time). Skip the second final when both orders are identical. Totals shown (km and minutes with traffic) come **only** from that winning final request.
+- **> 25 located stops:** skip the matrix. Keep the straight-line order, fetch its real km/time in one request, and set `method` from that measurement.
+- Optimize deadline ~**20 s** total, then fallback. Metrics (saved-order read) keep ~**5 s**. Button loading must block a second click.
+- Request counts per optimize click (located stops; +1 or +2 finals, skip the extra final when orders match): **5 → 2–3**, **10 → 2–3**, **15 → 3–4**, **25 → 6–7**. Each TomTom HTTP call counts against the cap, not each click. Reserve the matrix-chunk budget before step 1 and the final-request budget before step 3. If the cap is exhausted after the matrix, return the best order **without inventing time**.
+- If step 1 succeeds but the final request fails: return the best order, street km from the matrix if needed, `totalDurationMin: null`.
+- Fallback to existing Haversine + nearest-neighbor + 2-opt when: no key, optimize deadline, HTTP 4xx/5xx/429, invalid payload, wrong leg count, or a matrix/chunk failure. Response is still `200` with `method` set. Log only a safe reason code (`no_key`, `timeout`, `http_429`, `http_4xx`, `http_5xx`, `invalid_payload`, `cap`, `rate_limit`). Never log TomTom distances, durations, or bodies.
+- Order is chosen by **street (or straight-line) distance**. Traffic affects estimated **time** on the final request, not the order. UI/docs must not say the order was chosen by traffic.
 - TomTom terms: do **not** persist or cache TomTom distances, durations, geometry, or raw responses (DB, server memory cache, web storage, AsyncStorage). Do not log them. Persist only the working order of `(recordId, kind)`.
-- Caps: `TOMTOM_MONTHLY_REQUEST_CAP` (default `20000`) counted in Postgres so the count survives restart and is shared across instances. Optional `TOMTOM_DAILY_REQUEST_CAP`. When the cap is reached, skip TomTom and use fallback. Per user+shop rate limit (in-process; **not** shared across instances — a second instance has its own window). Cap counter increment happens only when a TomTom HTTP call is actually attempted.
+- Caps: `TOMTOM_MONTHLY_REQUEST_CAP` (default `20000`) counted in Postgres so the count survives restart and is shared across instances. Optional `TOMTOM_DAILY_REQUEST_CAP`. When the cap is reached, skip TomTom and use fallback. Per user+shop rate limit (in-process; **not** shared across instances — a second instance has its own window). Cap counter increment happens only when a TomTom HTTP call is actually reserved.
 
 ### `POST /api/routes/optimize` (suggestion only — does **not** save)
 Same auth as Stage 3 (admin/reception). Driver → `403`.
@@ -336,7 +343,7 @@ Auth: admin/reception. Driver → `403`.
 
 ### `GET /api/routes/metrics`
 Auth: reception/admin **or** driver of the **same shop**. `Cache-Control: no-store`.
-- Computes distances for the **saved** reconciled order with TomTom `computeBestOrder=false`, `routeType=shortest`, `traffic=true`, `travelMode=car`, `routeRepresentation=summaryOnly`. One request.
+- Computes distances for the **saved** reconciled order with one TomTom request: given order, `routeType=fastest`, `traffic=true`, `travelMode=car`, `routeRepresentation=summaryOnly`, no `computeBestOrder`. Timeout ~5 s.
 - Call from clients when the list opens, when the saved order changes, and on manual refresh. Never on a timer, on location updates, or on every render.
 - Drivers see only their shop’s saved order (existing shop scope). They cannot optimize or reorder.
 - `200` street:
@@ -405,7 +412,7 @@ Request: `{ "returningToStore": true }`
 `422`: valor não-booleano.
 
 ### Stage 3 — optimizer rules (algorithm)
-Closed tour **shop → stops → shop**. Stage 3 used straight-line distance only. Stage 4 prefers TomTom shortest streets, with that straight-line optimizer as the automatic fallback. No OSRM and no other provider. No time windows, no priority weights. Persistence and `PUT /api/routes/order` are Stage 4 (above).
+Closed tour **shop → stops → shop**. Stage 3 used straight-line distance only. Stage 4 prefers TomTom street distances (`routeType=fastest` for the HTTP call; order chosen by `lengthInMeters`, not by `computeBestOrder`), with that straight-line optimizer as the automatic fallback. No OSRM and no other provider. No time windows, no priority weights. Persistence and `PUT /api/routes/order` are Stage 4 (above).
 
 **Auth:** same as dashboard / shop settings — `AuthEnforceGuard` + web JWT + roles `admin`|`reception`. Driver device token → `403 FORBIDDEN`. `shopId` only from the actor.
 
