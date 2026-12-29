@@ -19,6 +19,8 @@ export type FieldErrors = Partial<Record<
   | 'maxKm'
   | 'feeAmount'
   | 'tiers'
+  | 'stops'
+  | 'shopAddress'
   | 'shopId',
   string
 >>;
@@ -66,6 +68,15 @@ export class ApiExceptionFilter implements ExceptionFilter {
     if (exception instanceof HttpException) {
       const status = exception.getStatus();
       const payload = exception.getResponse();
+      // Malformed JSON fails in the body parser, before the controller, with Nest's default shape.
+      if (
+        status === HttpStatus.BAD_REQUEST &&
+        typeof (payload as { error?: unknown }).error !== 'object' &&
+        ctx.getRequest<{ path?: string }>().path?.startsWith('/api/routes/')
+      ) {
+        response.status(status).json({ error: { code: 'BAD_REQUEST', message: 'Corpo da requisição inválido.' } });
+        return;
+      }
       response.status(status).json(payload);
       return;
     }

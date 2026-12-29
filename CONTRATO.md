@@ -172,8 +172,8 @@ Data is persisted in PostgreSQL configured through `DATABASE_URL`, using Prisma 
   - Web JWT (`Authorization: Bearer <accessToken>`): actor `{ type: 'user', id, shopId, role: 'admin'|'reception' }` from the AUTH-02 auth service. An invalid or expired JWT is `401` `{ "error": { "code": "UNAUTHORIZED", "message": "Não autenticado." } }` and is not tried again as a device token.
   - Otherwise the bearer is the AUTH-03 driver device token: actor `{ type: 'driver', id: device.id, shopId, deviceId, platform }`. Missing, unknown, or revoked token on a business route is the same `401 UNAUTHORIZED`. The token is not logged. `GET /api/auth/driver/me` keeps its own `DEVICE_UNAUTHORIZED` check.
   - Role matrix when `AUTH_ENFORCE=true`:
-    - Admin and reception may call `GET /api/records`, `POST /api/records`, `PATCH /api/records/:id/details`, `PATCH /api/records/:id`, `DELETE /api/records/:id`, `POST /api/records/:id/notify-return-ready`, `PATCH /api/state`, and the AUTH-03 invite/device management routes (`/api/driver-invites*`, `/api/driver-devices*`).
-    - Driver may call `GET /api/records`, `PATCH /api/records/:id` (pickup/return status only), `PATCH /api/state`, `POST /api/push/register`, and `DELETE /api/push/register` for that same device. Create, details edit, delete, notify-return-ready, invite create/list/cancel, and device list/revoke return `403` `{ "error": { "code": "FORBIDDEN", "message": "Acesso não permitido." } }`.
+    - Admin and reception may call `GET /api/records`, `POST /api/records`, `PATCH /api/records/:id/details`, `PATCH /api/records/:id`, `DELETE /api/records/:id`, `POST /api/records/:id/notify-return-ready`, `POST /api/routes/optimize`, `PATCH /api/state`, and the AUTH-03 invite/device management routes (`/api/driver-invites*`, `/api/driver-devices*`).
+    - Driver may call `GET /api/records`, `PATCH /api/records/:id` (pickup/return status only), `PATCH /api/state`, `POST /api/push/register`, and `DELETE /api/push/register` for that same device. Create, details edit, delete, notify-return-ready, route optimize, invite create/list/cancel, and device list/revoke return `403` `{ "error": { "code": "FORBIDDEN", "message": "Acesso não permitido." } }`.
     - A reception/admin JWT on push register or unregister returns `403`. Push register `deviceId` must equal the authenticated driver device; a different `deviceId` is `403`. The push row shop comes from that device, never from the body.
   - Records and push reads/writes use the actor `shopId` (`where: { shopId, ... }`). Create does not accept a client `shopId`. `GET /api/records` keeps the same payload and does not add a today-only filter; the list is only scoped to the actor shop. A record, invite, or device id that exists only in another shop is `404` with that resource's existing not-found code, not `403`. Listing never returns another shop's rows.
   - When the flag is off, invite and device management routes stay as AUTH-03 (web JWT + role `admin` or `reception`). When the flag is on, a driver device token on those routes is `403` instead of being treated as an anonymous request.
@@ -291,6 +291,70 @@ Request: all fields below are required except `cep`:
 Request: `{ "returningToStore": true }`
 `200`: `{ "returningToStore": true }`
 `422`: valor não-booleano.
+
+### Stage 3 — `POST /api/routes/optimize` (suggestion only)
+Suggests a closed tour **shop → stops → shop** for reception. Does **not** persist order, status, or schedule and does **not** emit Socket.IO events (Stage 4 applies the order). No OSRM, no paid routing, no time windows, no priority weights.
+
+**Auth:** same as dashboard / shop settings — `AuthEnforceGuard` + web JWT + roles `admin`|`reception`. Driver device token → `403 FORBIDDEN`. `shopId` only from the actor.
+
+**Request:**
+```json
+{
+  "stops": [
+    { "recordId": "uuid-coleta", "kind": "pickup" },
+    { "recordId": "uuid-devolucao", "kind": "return" }
+  ]
+}
+```
+- `stops`: required array, length **1..50**. Empty → `422` `fields.stops`. Over 50 → `422` `fields.stops`.
+- Each item: `recordId` (non-empty string) + `kind` ∈ `pickup`|`return`. Unknown fields ignored.
+- Duplicate `(recordId, kind)` → `422` `fields.stops` (`Parada duplicada na lista.`).
+- `recordId` shape: non-empty string after trim, max 64 characters, no control characters (incl. NUL); invalid → `422` `fields.stops`.
+- Wire uses `(recordId, kind)` so Stage 4 can name a visit without ambiguity (coleta vs devolução). The same `recordId` with **different** `kind` is syntactically allowed in one request, but **status rules below are mutually exclusive today** — a cadastro cannot be eligible as both `pickup` and `return` at once, so sending both for the same id currently yields `422` on the ineligible kind. Stage 4 builds mixed routes from different cadastros (and/or one kind per cadastro).
+- Every `recordId` must exist **in the actor shop**. Missing or other-shop ids → `422` `fields.stops` listing them (`Cadastro não encontrado na loja.`) — never silent omit, never leak another shop’s data.
+- Accepted status by `kind` (else `422` `fields.stops`):
+  - `pickup`: `pickupStatus` ∈ `pendente`|`a_caminho`
+  - `return`: `pickupStatus === coletado` and `returnStatus` ∈ `pendente`|`a_caminho` (includes awaiting return / ready / already `a_caminho`; excludes `entregue`)
+
+**Shop origin:** reuse persisted `shops.latitude`/`longitude` when valid for the current shop address. **Do not** call the map on every optimize. If the shop has an address but missing/invalid coords, geocode **once** with the existing Nominatim path (single-flight per shop), persist additively on success, then optimize. Failed geocode is negatively cached briefly in-process so repeated optimize does not hammer Nominatim. If there is no shop address, or geocode cannot produce coordinates: `422` `fields.shopAddress` (`Informe e salve o endereço da loja com localização no mapa antes de otimizar.`) — do not invent a depot and do not drop stops.
+
+**Algorithm (deterministic):** Haversine straight-line km + nearest-neighbor from the shop through all stops that have coordinates, then 2-opt improvement that **never worsens** total distance, with a hard iteration cap. Tie-break: prefer the earlier index in the request `stops` array. Stops **without** coordinates are appended at the end in request order, marked `excludedFromTotal: true`, and **never** removed or duplicated. Closed circuit distance = shop → ordered located stops → shop. Result for the same validated input is stable.
+
+**Response `200`:**
+```json
+{
+  "distanceMetric": "haversine_straight_line",
+  "distanceIsApproximate": true,
+  "totalDistanceKm": 12.345,
+  "excludedFromTotalCount": 1,
+  "shop": { "latitude": -30.0, "longitude": -51.2 },
+  "orderedStops": [
+    {
+      "recordId": "uuid-coleta",
+      "kind": "pickup",
+      "sequence": 1,
+      "hasCoordinates": true,
+      "latitude": -30.01,
+      "longitude": -51.21,
+      "excludedFromTotal": false
+    },
+    {
+      "recordId": "uuid-sem-pin",
+      "kind": "return",
+      "sequence": 2,
+      "hasCoordinates": false,
+      "latitude": null,
+      "longitude": null,
+      "excludedFromTotal": true
+    }
+  ]
+}
+```
+- `distanceMetric` / `distanceIsApproximate` make explicit that the total is **not** road distance.
+- `totalDistanceKm`: closed tour among shop + located stops only (3 decimal places). Stops without coordinates do not enter the sum; their count is `excludedFromTotalCount`.
+- `orderedStops`: every requested stop exactly once; `sequence` is 1-based in suggested visit order.
+
+**Errors:** `400 BAD_REQUEST` invalid JSON/non-object; `401`/`403` as AUTH-04; `422 VALIDATION_ERROR` as above (`fields` keys may include `stops`, `shopAddress`).
 
 ## Erros
 Single envelope:
