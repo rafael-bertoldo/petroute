@@ -166,10 +166,11 @@ export class PickupEstimatorService {
   }
 
   private async geocodeOriginSimple(address: string, deadline: number): Promise<GeocodeCoords | null> {
-    const query = `${this.normalizeWhitespace(address)}, RS, Brasil`;
-    const hits = await this.nominatimSearch({ q: query }, deadline);
-    const hit = hits[0];
-    return hit ? this.hitToCoords(hit) : null;
+    // Same destination resolution (neighborhood fallback + legacy) so structured
+    // shop addresses like `{rua}, {n} - {bairro}, {cidade}` do not fail the
+    // naive single-string query that Nominatim often returns empty for.
+    const resolved = await this.resolveDestinationGeocode(address, { deadline });
+    return resolved ? { latitude: resolved.latitude, longitude: resolved.longitude } : null;
   }
 
   private isAcceptableDestinationHit(hit: NominatimHit, parsed: ParsedDisplayAddress): boolean {

@@ -14,6 +14,7 @@ import {
 } from './fixtures/nominatim-live-samples';
 
 const SHOP_ORIGIN = 'Rua Loja, 1 - Centro, Porto Alegre';
+const SHOP_ORIGIN_COORDS = { latitude: -30.0, longitude: -51.2 };
 
 describe('PickupEstimatorService', () => {
   const originalFetch = global.fetch;
@@ -63,13 +64,14 @@ describe('PickupEstimatorService', () => {
 
   it('returns route estimate from OSRM when geocoding and routing succeed', async () => {
     const fetchMock = mockFetchSequence([
-      { ok: true, json: [{ lat: '-30.0', lon: '-51.2' }] },
       { ok: true, json: [{ lat: '-30.1', lon: '-51.3' }] },
       { ok: true, json: { code: 'Ok', routes: [{ distance: 12345, duration: 1500 }] } },
     ]);
     const service = new PickupEstimatorService();
 
-    const result = await service.estimate('Rua do Tutor, 100', SHOP_ORIGIN);
+    const result = await service.estimate('Rua do Tutor, 100', SHOP_ORIGIN, {
+      originCoords: SHOP_ORIGIN_COORDS,
+    });
 
     expect(result).toEqual({
       estimatedDistanceKm: 12.3,
@@ -79,8 +81,8 @@ describe('PickupEstimatorService', () => {
       estimatedOriginAddress: SHOP_ORIGIN,
       estimatedProvider: 'osrm-nominatim',
     });
-    expect(fetchMock).toHaveBeenCalledTimes(3);
-    expect(String(fetchMock.mock.calls[2][0])).toContain('router.project-osrm.org/route/v1/driving/');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(String(fetchMock.mock.calls[1][0])).toContain('router.project-osrm.org/route/v1/driving/');
   });
 
   it('returns unavailable when shop origin address is missing', async () => {
@@ -141,12 +143,11 @@ describe('PickupEstimatorService', () => {
           city: 'Alvorada',
         }),
       },
-      { ok: true, json: [{ lat: '-30.0', lon: '-51.2' }] },
       { ok: true, json: { code: 'Ok', routes: [{ distance: 8000, duration: 900 }] } },
     ]);
     const service = new PickupEstimatorService();
 
-    const result = await service.estimate(address, SHOP_ORIGIN);
+    const result = await service.estimate(address, SHOP_ORIGIN, { originCoords: SHOP_ORIGIN_COORDS });
     expect(result.estimatedProvider).toBe('osrm-nominatim');
     const firstQuery = decodeURIComponent(new URL(String(fetchMock.mock.calls[0][0])).searchParams.get('q') ?? '');
     const secondQuery = decodeURIComponent(new URL(String(fetchMock.mock.calls[1][0])).searchParams.get('q') ?? '');
@@ -161,12 +162,11 @@ describe('PickupEstimatorService', () => {
     const fetchMock = mockFetchSequence([
       { ok: true, json: [] }, // with neighborhood (Jardim Algarve) — live Nominatim often empty
       { ok: true, json: [NOMINATIM_AGUIAS_ALVORADA] },
-      { ok: true, json: [{ lat: '-30.0', lon: '-51.2' }] },
       { ok: true, json: { code: 'Ok', routes: [{ distance: 9100, duration: 1100 }] } },
     ]);
     const service = new PickupEstimatorService();
 
-    const result = await service.estimate(address, SHOP_ORIGIN);
+    const result = await service.estimate(address, SHOP_ORIGIN, { originCoords: SHOP_ORIGIN_COORDS });
     expect(result.estimatedProvider).toBe('osrm-nominatim');
     expect(result.estimatedDistanceKm).toBe(9.1);
     expectAddressDetails(fetchMock, 0);
@@ -203,6 +203,39 @@ describe('PickupEstimatorService', () => {
       longitude: -51.2014566,
     });
     expectAddressDetails(fetchMock, 1);
+  });
+
+  it('geocodes structured shop origin via neighborhood fallback (not naive single query)', async () => {
+    const shop = 'Avenida Dona Adda Mascarenhas de Moraes, 787 - Passo das Pedras, Porto Alegre';
+    const dest = 'Rua Águias, 40 - Jardim Algarve, Alvorada';
+    const fetchMock = mockFetchSequence([
+      // destination with-neighborhood empty
+      { ok: true, json: [] },
+      // destination without-neighborhood
+      { ok: true, json: [NOMINATIM_AGUIAS_ALVORADA] },
+      // origin with-neighborhood empty (naive full string would also be empty live)
+      { ok: true, json: [] },
+      // origin without-neighborhood
+      {
+        ok: true,
+        json: [{
+          lat: '-30.0244243',
+          lon: '-51.1369228',
+          display_name: 'Avenida Dona Adda Mascarenhas de Moraes, Porto Alegre',
+          address: {
+            road: 'Avenida Dona Adda Mascarenhas de Moraes',
+            city: 'Porto Alegre',
+          },
+        }],
+      },
+      { ok: true, json: { code: 'Ok', routes: [{ distance: 10300, duration: 960 }] } },
+    ]);
+    const service = new PickupEstimatorService();
+    const result = await service.estimate(dest, shop);
+    expect(result.estimatedProvider).toBe('osrm-nominatim');
+    expect(result.estimatedDistanceKm).toBe(10.3);
+    expectAddressDetails(fetchMock, 0);
+    expectAddressDetails(fetchMock, 2);
   });
 
   it('Assis Brasil shop-style string uses legacy path and accepts a live-shaped hit', async () => {
@@ -247,17 +280,16 @@ describe('PickupEstimatorService', () => {
           city: 'Porto Alegre',
         }),
       },
-      { ok: true, json: [{ lat: '-30.0', lon: '-51.2' }] },
       { ok: true, json: { code: 'Ok', routes: [{ distance: 5000, duration: 600 }] } },
     ]);
     const service = new PickupEstimatorService();
 
-    await service.estimate(address, SHOP_ORIGIN);
+    await service.estimate(address, SHOP_ORIGIN, { originCoords: SHOP_ORIGIN_COORDS });
     const firstUrl = String(fetchMock.mock.calls[0][0]);
     expect(firstUrl).toContain('nominatim.openstreetmap.org');
     const geocodeQuery = decodeURIComponent(new URL(firstUrl).searchParams.get('q') ?? '');
     expect(geocodeQuery).toContain('Centro');
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it('rejects clearly wrong street (Independência vs Maringá)', async () => {
@@ -297,19 +329,18 @@ describe('PickupEstimatorService', () => {
   it('does not cache unavailable result so transient failures can be retried', async () => {
     const fetchMock = jest.fn()
       .mockRejectedValueOnce(new Error('rate limit'))
-      .mockResolvedValueOnce({ ok: true, json: async () => [{ lat: '-30.0', lon: '-51.2' }] })
       .mockResolvedValueOnce({ ok: true, json: async () => [{ lat: '-30.1', lon: '-51.3' }] })
       .mockResolvedValueOnce({ ok: true, json: async () => ({ code: 'Ok', routes: [{ distance: 5000, duration: 600 }] }) });
     global.fetch = fetchMock as typeof fetch;
     const service = new PickupEstimatorService();
 
-    const first = await service.estimate('Rua Retry, 1', SHOP_ORIGIN);
-    const second = await service.estimate('Rua Retry, 1', SHOP_ORIGIN);
+    const first = await service.estimate('Rua Retry, 1', SHOP_ORIGIN, { originCoords: SHOP_ORIGIN_COORDS });
+    const second = await service.estimate('Rua Retry, 1', SHOP_ORIGIN, { originCoords: SHOP_ORIGIN_COORDS });
 
     expect(first.estimatedProvider).toBe('unavailable');
     expect(second.estimatedProvider).toBe('osrm-nominatim');
     expect(second.estimatedDistanceKm).toBe(5);
-    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
   it('enforces nominatim throttle of at most one request per second', async () => {
