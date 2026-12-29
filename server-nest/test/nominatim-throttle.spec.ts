@@ -27,6 +27,38 @@ describe('NominatimThrottle', () => {
     expect(sleeps).toEqual([1000, 1000]);
   });
 
+  it('holds pg gate across processes for the full min interval after each call', async () => {
+    let now = 0;
+    const sleeps: number[] = [];
+    const events: string[] = [];
+    const throttle = new NominatimThrottle(
+      {
+        now: () => now,
+        sleep: async (ms) => {
+          sleeps.push(ms);
+          now += ms;
+        },
+        pgGate: {
+          acquire: async () => {
+            events.push('acquire');
+          },
+          release: async () => {
+            events.push('release');
+          },
+        },
+      },
+      1000,
+    );
+
+    await throttle.runExclusive(async () => {
+      events.push('work');
+      now += 100;
+    });
+
+    expect(events).toEqual(['acquire', 'work', 'release']);
+    expect(sleeps).toEqual([900]);
+  });
+
   it('allows changing min interval for bulk jobs', async () => {
     const throttle = new NominatimThrottle({ now: () => 0, sleep: async () => undefined }, 1000);
     expect(throttle.getMinIntervalMs()).toBe(1000);
