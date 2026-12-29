@@ -7,6 +7,7 @@ import type { FieldErrors } from '../common/errors';
 import { CreateInput, DetailsPatch, StatusPatch } from './validation';
 import { DEFAULT_ESTIMATE_DEADLINE_MS, PickupEstimatorService } from './pickup-estimator.service';
 import type { GeocodeCoords } from './pickup-estimator.service';
+import { isGeocodeUnavailableError } from './geocode-errors';
 import { RealtimeService } from '../realtime/realtime.service';
 import { PushService } from '../push/push.service';
 import { isPickupDateToday } from './notification-date';
@@ -26,7 +27,6 @@ export class RecordsService {
   private readonly logger = new Logger(RecordsService.name);
   // Injectable field (not constructor param) so Nest DI metadata is unaffected.
   private now: () => Date = () => new Date();
-  private readonly geocodeAttempted = new Set<string>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -50,36 +50,20 @@ export class RecordsService {
       this.prisma.petRecord.findMany({ where: { shopId: resolvedShopId }, orderBy: { createdAt: 'desc' } }),
       this.prisma.appState.findUnique({ where: { shopId: resolvedShopId } }),
     ]);
-    await this.backfillMissingGeocodes(items, resolvedShopId);
+    // Stage 2: do not geocode on read. Historical gaps use the opt-in backfill CLI.
     return {
       items: items.map((item) => this.serialize(item)),
       returningToStore: state?.returningToStore ?? false,
     };
   }
 
-  private async backfillMissingGeocodes(items: Array<{ id: string; address: string; latitude?: number | null }>, shopId: string) {
-    const missing = items.filter((item) => item.latitude == null && !this.geocodeAttempted.has(item.id)).slice(0, 5);
-    for (const item of missing) {
-      this.geocodeAttempted.add(item.id);
-      const geocode = await this.geocodeSafely(item.address);
-      if (geocode.latitude == null || geocode.longitude == null) continue;
-      try {
-        await this.prisma.petRecord.updateMany({
-          where: { id: item.id, shopId },
-          data: this.geocodePersistenceData(geocode),
-        });
-        item.latitude = geocode.latitude;
-        (item as { longitude?: number | null }).longitude = geocode.longitude;
-        (item as { geocodedAt?: Date | null }).geocodedAt = geocode.geocodedAt;
-      } catch (error) {
-        this.logger.warn(`Record geocode persist failed: ${(error as Error)?.message ?? 'unknown error'}`);
-      }
-    }
-  }
-
   async create(input: CreateInput, shopId?: string) {
     const resolvedShopId = await this.resolveShopId(shopId);
-    const { estimate, geocode } = await this.resolveDestinationForSave(input.address, resolvedShopId);
+    const { estimate, geocode } = await this.resolveDestinationForSave(
+      input.address,
+      resolvedShopId,
+      input.cep,
+    );
     const deliveryFeeAmount = await this.resolveCreateDeliveryFee(
       input.deliveryFeeAmount,
       estimate?.estimatedDistanceKm ?? null,
@@ -245,12 +229,47 @@ export class RecordsService {
     const resolvedShopId = await this.resolveShopId(shopId);
     const record = await this.prisma.petRecord.findFirst({ where: { id, shopId: resolvedShopId } });
     if (!record) notFound();
-    const serialized = this.serialize(record);
-    if (serialized.completed) {
+    if (record.pickupStatus === 'coletado' && record.returnStatus === 'entregue') {
       throw new ValidationException('Não foi possível notificar retorno para um cadastro concluído.', {
         returnStatus: 'Cadastro concluído não pode ser notificado para retorno.',
       });
     }
+    if (record.pickupStatus !== 'coletado') {
+      throw new ValidationException('Não foi possível marcar pronto para devolução.', {
+        pickupStatus: 'Só pets já coletados podem ser marcados como prontos para devolução.',
+      });
+    }
+    if (record.returnStatus === 'entregue') {
+      throw new ValidationException('Não foi possível marcar pronto para devolução.', {
+        returnStatus: 'Pet já entregue não pode ser marcado como pronto para devolução.',
+      });
+    }
+
+    // Persist before notify so push/socket failure cannot undo the reception state.
+    // Idempotent: re-click keeps returnReadyAt (or sets it if still null) without changing returnStatus.
+    let working = record;
+    if (record.returnStatus === 'pendente' && record.returnReadyAt == null) {
+      const readyAt = this.now();
+      const written = await this.prisma.petRecord.updateMany({
+        where: {
+          id: record.id,
+          shopId: resolvedShopId,
+          pickupStatus: 'coletado',
+          returnStatus: 'pendente',
+          returnReadyAt: null,
+        },
+        data: { returnReadyAt: readyAt },
+      });
+      if (written.count === 1) {
+        working = { ...record, returnReadyAt: readyAt };
+      } else {
+        const fresh = await this.prisma.petRecord.findFirst({ where: { id, shopId: resolvedShopId } });
+        if (!fresh) notFound();
+        working = fresh;
+      }
+    }
+
+    const serialized = this.serialize(working);
     const payload = {
       recordId: serialized.id,
       tutor: serialized.tutor,
@@ -260,13 +279,14 @@ export class RecordsService {
       address: serialized.address,
     };
     const envelope = this.realtime.emitToRoles(['driver', 'reception'], 'pet.return.ready', payload, resolvedShopId);
+    this.publishRecordsChanged({ reason: 'status', recordId: serialized.id }, resolvedShopId);
     void this.push.sendToDrivers({
       title: 'Pet pronto para retorno',
       body: `Tutor: ${serialized.tutor} — Pets: ${(serialized.pets ?? []).join(', ')}`,
       channelId: 'pet-return-ready',
       data: { event: 'pet.return.ready', eventId: envelope.eventId, recordId: serialized.id },
     }, resolvedShopId).catch((error) => this.logger.error(`Push dispatch failed (pet.return.ready): ${(error as Error).message}`));
-    return { ok: true as const, eventId: envelope.eventId };
+    return { ok: true as const, eventId: envelope.eventId, record: serialized };
   }
 
   async updateDetails(id: string, patch: DetailsPatch, shopId?: string) {
@@ -287,8 +307,9 @@ export class RecordsService {
       // Recalc when address changes, or when CEP is newly set/changed even if
       // the visible address text is unchanged (legacy fix / unavailable retry).
       const shouldResolveDestination = addressChanged || cepChanged;
+      const cepForGeocode = patch.cep !== undefined ? patch.cep : existing.cep;
       const resolvedDestination = shouldResolveDestination
-        ? await this.resolveDestinationForSave(patch.address, resolvedShopId)
+        ? await this.resolveDestinationForSave(patch.address, resolvedShopId, cepForGeocode)
         : null;
       const estimate = resolvedDestination?.estimate ?? null;
       const geocode = resolvedDestination?.geocode ?? null;
@@ -350,7 +371,15 @@ export class RecordsService {
         throw new ValidationException('Não foi possível atualizar o status.', fields);
       }
 
-      const data = { ...patch, ...((patch.returnStatus === 'a_caminho' || patch.returnStatus === 'entregue') ? { serviceStatus: null } : {}) };
+      const data: Record<string, unknown> = { ...patch };
+      if (patch.returnStatus === 'a_caminho' || patch.returnStatus === 'entregue') {
+        data.serviceStatus = null;
+        data.returnReadyAt = null;
+      }
+      // Pickup is forward-only today; if a future revert ever lands, drop stale pronto.
+      if (patch.pickupStatus !== undefined && patch.pickupStatus !== 'coletado') {
+        data.returnReadyAt = null;
+      }
       const written = await this.prisma.petRecord.updateMany({
         where: { id: existing.id, shopId: resolvedShopId },
         data,
@@ -370,31 +399,58 @@ export class RecordsService {
     return this.now().getTime() + DEFAULT_ESTIMATE_DEADLINE_MS;
   }
 
-  private async resolveDestinationForSave(address: string, shopId: string) {
+  private async resolveDestinationForSave(
+    address: string,
+    shopId: string,
+    cep?: string | null,
+  ) {
     const deadline = this.estimateDeadline();
     const originAddress = await this.shop.getShopOriginAddress(shopId);
     const originCoords = originAddress ? await this.shop.getShopOriginCoords(shopId) : null;
-    const destCoords = await this.geocodeCoordsSafely(address, deadline);
-    const geocode = this.geocodeFromCoords(destCoords);
+    const outcome = await this.geocodeCoordsSafely(address, deadline, cep);
+    const geocode = this.geocodeFromOutcome(outcome);
     const estimate = await this.estimateSafely(address, shopId, {
       originAddress,
       originCoords,
-      destinationCoords: destCoords ?? undefined,
+      destinationCoords: outcome.coords ?? undefined,
+      destinationGeocodeResolved: true,
       deadline,
     });
     return { geocode, estimate };
   }
 
-  private geocodeFromCoords(coords: GeocodeCoords | null): {
+  private geocodeFromOutcome(outcome: {
+    coords: GeocodeCoords | null;
+    kind: 'ok' | 'not_found' | 'unavailable';
+  }): {
     latitude: number | null;
     longitude: number | null;
     geocodedAt: Date | null;
+    geocodeFailedAt: Date | null;
   } {
-    if (!coords) return { latitude: null, longitude: null, geocodedAt: null };
+    if (outcome.kind === 'ok' && outcome.coords) {
+      return {
+        latitude: outcome.coords.latitude,
+        longitude: outcome.coords.longitude,
+        geocodedAt: this.now(),
+        geocodeFailedAt: null,
+      };
+    }
+    // Temporary map outage: clear coords but stay backfill-eligible (no geocodeFailedAt).
+    if (outcome.kind === 'unavailable') {
+      return {
+        latitude: null,
+        longitude: null,
+        geocodedAt: null,
+        geocodeFailedAt: null,
+      };
+    }
+    // Map answered — permanent miss for this address/CEP.
     return {
-      latitude: coords.latitude,
-      longitude: coords.longitude,
-      geocodedAt: this.now(),
+      latitude: null,
+      longitude: null,
+      geocodedAt: null,
+      geocodeFailedAt: this.now(),
     };
   }
 
@@ -405,6 +461,7 @@ export class RecordsService {
       originAddress?: string | null;
       originCoords?: GeocodeCoords | null;
       destinationCoords?: GeocodeCoords;
+      destinationGeocodeResolved?: boolean;
       deadline?: number;
     },
   ) {
@@ -421,6 +478,7 @@ export class RecordsService {
       return await this.estimator.estimate(address, originAddress, {
         originCoords: originCoords ?? undefined,
         destinationCoords: ctx?.destinationCoords,
+        destinationGeocodeResolved: ctx?.destinationGeocodeResolved,
         deadline,
       });
     } catch (error) {
@@ -437,30 +495,37 @@ export class RecordsService {
     }
   }
 
-  private async geocodeCoordsSafely(address: string, deadline: number): Promise<GeocodeCoords | null> {
+  private async geocodeCoordsSafely(
+    address: string,
+    deadline: number,
+    cep?: string | null,
+  ): Promise<{ coords: GeocodeCoords | null; kind: 'ok' | 'not_found' | 'unavailable' }> {
     try {
-      return await this.estimator.geocodeAddress(address, { deadline });
+      const coords = await this.estimator.geocodeAddress(address, { deadline, cep });
+      if (coords) return { coords, kind: 'ok' };
+      return { coords: null, kind: 'not_found' };
     } catch (error) {
+      if (isGeocodeUnavailableError(error)) {
+        this.logger.warn(`Record geocode temporarily unavailable: ${error.reason}`);
+        return { coords: null, kind: 'unavailable' };
+      }
       this.logger.warn(`Record geocode failed unexpectedly: ${(error as Error)?.message ?? 'unknown error'}`);
-      return null;
+      return { coords: null, kind: 'unavailable' };
     }
-  }
-
-  private async geocodeSafely(address: string) {
-    const coords = await this.geocodeCoordsSafely(address, this.estimateDeadline());
-    return this.geocodeFromCoords(coords);
   }
 
   private geocodePersistenceData(geocode: {
     latitude: number | null;
     longitude: number | null;
     geocodedAt: Date | null;
+    geocodeFailedAt: Date | null;
   } | null) {
     if (!geocode) return {};
     return {
       latitude: geocode.latitude,
       longitude: geocode.longitude,
       geocodedAt: geocode.geocodedAt,
+      geocodeFailedAt: geocode.geocodeFailedAt,
     };
   }
 
@@ -496,6 +561,7 @@ export class RecordsService {
       latitude: _latitude,
       longitude: _longitude,
       geocodedAt: _geocodedAt,
+      geocodeFailedAt: _geocodeFailedAt,
       ...serialized
     } = record;
     const estimatedDistanceKm = record.estimatedDistanceKm == null
@@ -525,7 +591,22 @@ export class RecordsService {
       latitude: record.latitude == null ? null : Number(record.latitude),
       longitude: record.longitude == null ? null : Number(record.longitude),
       geocodedAt: record.geocodedAt instanceof Date ? record.geocodedAt.toISOString() : (record.geocodedAt ?? null),
+      // Derived — never expose geocodeFailedAt timestamp. pending = retry-eligible.
+      mapLocationStatus: this.resolveMapLocationStatus(record),
+      returnReadyAt: record.returnReadyAt instanceof Date
+        ? record.returnReadyAt.toISOString()
+        : (record.returnReadyAt ?? null),
     };
+  }
+
+  private resolveMapLocationStatus(record: {
+    latitude?: number | null;
+    longitude?: number | null;
+    geocodeFailedAt?: Date | string | null;
+  }): 'located' | 'not_found' | 'pending' {
+    if (record.latitude != null && record.longitude != null) return 'located';
+    if (record.geocodeFailedAt) return 'not_found';
+    return 'pending';
   }
 
   async delete(id: string, shopId?: string) {

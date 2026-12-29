@@ -6,6 +6,9 @@ export type ReturnStatus = 'pendente' | 'a_caminho' | 'entregue';
 
 export type ServiceStatus = 'em_servico';
 
+/** Derived map pin status (server). pending = retry-eligible; not_found = permanent miss. */
+export type MapLocationStatus = 'located' | 'not_found' | 'pending';
+
 export type PetRecord = {
   id: string;
   tutor: string;
@@ -34,6 +37,9 @@ export type PetRecord = {
   latitude?: number | null;
   longitude?: number | null;
   geocodedAt?: string | null;
+  mapLocationStatus?: MapLocationStatus;
+  /** ISO timestamp when reception marked pet ready for return (additive; mobile ignores). */
+  returnReadyAt?: string | null;
 };
 
 export type DriverLocationSnapshot = {

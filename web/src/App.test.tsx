@@ -103,6 +103,9 @@ const record: PetRecord = {
   pickupStatus: 'pendente',
   returnStatus: 'pendente',
   completed: false,
+  latitude: -30.0,
+  longitude: -51.2,
+  geocodedAt: '2026-12-09T12:00:00.000Z',
 };
 
 function deferred<T>() {
@@ -573,6 +576,7 @@ describe('App agenda and live map MVP', () => {
   it('shows operational status and an explicit unavailable location on the map', async () => {
     const activeRecord: PetRecord = {
       ...record,
+      pickupDate: getTodayIsoDate(),
       pickupStatus: 'a_caminho',
       returnStatus: 'pendente',
       completed: false,
@@ -586,7 +590,10 @@ describe('App agenda and live map MVP', () => {
     expect(await screen.findByText('motorista a caminho de Rex')).toBeTruthy();
     expect(screen.getByText('motorista retornando a loja')).toBeTruthy();
     expect(screen.getByText('Motorista retornando à loja')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: /Próximas coletas \(1\)/ })).toBeTruthy();
     expect(screen.getByText('Retirada a caminho')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: /Em serviço \(0\)/ })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: /Próximas devoluções \(0\)/ })).toBeTruthy();
   });
 });
 
@@ -673,6 +680,39 @@ describe('Global registration modal', () => {
     await user.click(screen.getByRole('button', { name: 'Cadastrar' }));
     const reopened = screen.getByRole('dialog', { name: 'Novo cadastro' });
     expect((within(reopened).getByLabelText('Nome do tutor') as HTMLInputElement).value).toBe('');
+  });
+
+  it('announces unlocated address warning when create returns null coordinates', async () => {
+    const user = userEvent.setup();
+    createRecordMock.mockResolvedValue({
+      ...record,
+      latitude: null,
+      longitude: null,
+      geocodedAt: null,
+    });
+    window.history.replaceState({}, '', '/pets-do-dia');
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Pets do dia' });
+
+    await user.click(screen.getByRole('button', { name: 'Cadastrar' }));
+    const dialog = screen.getByRole('dialog', { name: 'Novo cadastro' });
+    await user.type(within(dialog).getByLabelText('Nome do tutor'), 'Ana');
+    await user.type(within(dialog).getByLabelText('Logradouro'), 'Rua Fake');
+    fireEvent.change(within(dialog).getByLabelText('Data da coleta'), {
+      target: { value: '2026-12-09' },
+    });
+    fireEvent.change(within(dialog).getByLabelText('Horário da coleta'), {
+      target: { value: '14:30' },
+    });
+    await user.type(within(dialog).getByLabelText('Pet 1'), 'Rex');
+    await user.click(within(dialog).getByRole('button', { name: 'Salvar cadastro' }));
+
+    await waitFor(() =>
+      expect(
+        screen.getByText(/Cadastro salvo\. Endereço não localizado no mapa/i),
+      ).toBeTruthy(),
+    );
+    expect(screen.queryByText(/^Cadastro salvo\.$/)).toBeNull();
   });
 });
 

@@ -159,16 +159,23 @@ model PetRecord {
   latitude             Float?
   longitude            Float?
   geocodedAt           DateTime?
+  /// Set when a geocode attempt returns no coords. Cleared on address/CEP change or success.
+  /// Backfill skips rows with this set to avoid permanent-fail loops.
+  geocodeFailedAt      DateTime?
   createdAt            DateTime      @default(now())
   pickupStatus         PickupStatus  @default(pendente)
   returnStatus         ReturnStatus  @default(pendente)
   serviceStatus        ServiceStatus?
+  /// Set when reception marks pet ready for return (notify-return-ready).
+  /// Cleared when return starts (a_caminho) or is delivered. Does not change returnStatus.
+  returnReadyAt        DateTime?
 
   shop Shop @relation(fields: [shopId], references: [id], onDelete: Restrict)
 
   @@index([createdAt])
   @@index([shopId])
   @@index([shopId, createdAt])
+  @@index([shopId, latitude, geocodeFailedAt])
   @@map("pet_records")
 }
 

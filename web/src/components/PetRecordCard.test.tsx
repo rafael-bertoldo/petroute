@@ -611,6 +611,136 @@ describe('PetRecordCard delivery fee', () => {
   });
 });
 
+describe('PetRecordCard address unlocated warnings', () => {
+  it('hides unlocated warning on driver cards (non-editable, not readOnly)', () => {
+    render(
+      <PetRecordCard
+        record={{
+          ...record,
+          completed: false,
+          pickupStatus: 'pendente',
+          returnStatus: 'pendente',
+          latitude: null,
+          longitude: null,
+          mapLocationStatus: 'not_found',
+          estimatedRoundTripDistanceKm: null,
+          estimatedRoundTripDurationMin: null,
+        }}
+        onStatusChange={vi.fn(async () => undefined)}
+      />,
+    );
+
+    expect(screen.queryByText(/Endereço não localizado no mapa/i)).toBeNull();
+    expect(screen.queryByText(/salve de novo/i)).toBeNull();
+    expect(screen.getAllByText('Estimativa indisponível')).toHaveLength(2);
+  });
+
+  it('shows field-warning on editable reception cards when not_found', () => {
+    render(
+      <PetRecordCard
+        record={{
+          ...record,
+          completed: false,
+          pickupStatus: 'pendente',
+          returnStatus: 'pendente',
+          latitude: null,
+          longitude: null,
+          mapLocationStatus: 'not_found',
+        }}
+        editable
+        onStatusChange={vi.fn(async () => undefined)}
+      />,
+    );
+
+    expect(screen.getByText(/Endereço não localizado no mapa/i)).toBeTruthy();
+    expect(screen.getByText(/salve de novo/i)).toBeTruthy();
+  });
+
+  it('shows unlocated warning on compact list cards without opening details', () => {
+    render(
+      <PetRecordCard
+        record={{
+          ...record,
+          completed: false,
+          pickupStatus: 'pendente',
+          returnStatus: 'pendente',
+          latitude: null,
+          longitude: null,
+        }}
+        compact
+        onStatusChange={vi.fn(async () => undefined)}
+      />,
+    );
+
+    expect(screen.getByText(/Endereço não localizado no mapa/i)).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('shows estimate-unavailable copy when coords exist but round-trip distance is missing', () => {
+    render(
+      <PetRecordCard
+        record={{
+          ...record,
+          completed: false,
+          pickupStatus: 'pendente',
+          returnStatus: 'pendente',
+          latitude: -30.1,
+          longitude: -51.2,
+          estimatedRoundTripDistanceKm: null,
+          estimatedRoundTripDurationMin: null,
+        }}
+        readOnly
+        onStatusChange={vi.fn(async () => undefined)}
+      />,
+    );
+
+    expect(screen.queryByText(/Endereço não localizado no mapa/i)).toBeNull();
+    expect(screen.getAllByText('Estimativa de deslocamento indisponível no momento.')).toHaveLength(2);
+  });
+
+  it('shows a single details saved notice when save returns an unlocated record', async () => {
+    const editableRecord: PetRecord = {
+      ...record,
+      completed: false,
+      pickupStatus: 'pendente',
+      returnStatus: 'pendente',
+      paymentStatus: 'pago',
+      outstandingAmount: null,
+      latitude: -30.1,
+      longitude: -51.2,
+      mapLocationStatus: 'located',
+    };
+
+    updateRecordDetailsMock.mockResolvedValueOnce({
+      ...editableRecord,
+      latitude: null,
+      longitude: null,
+      mapLocationStatus: 'not_found',
+    });
+
+    render(
+      <PetRecordCard
+        record={editableRecord}
+        editable
+        compact
+        onStatusChange={vi.fn(async () => undefined)}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Exibir detalhes' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Editar observações' }));
+    const observationsInput = screen.getByLabelText('Observações');
+    fireEvent.change(observationsInput, { target: { value: 'Portão azul' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
+
+    await waitFor(() =>
+      expect(screen.getByText(/Detalhes salvos\. Endereço não localizado no mapa/i)).toBeTruthy(),
+    );
+    expect(screen.queryByText(/Confira o endereço \(rua, número/i)).toBeNull();
+    expect(screen.getAllByText(/Endereço não localizado no mapa/i)).toHaveLength(1);
+  });
+});
+
 describe('PetRecordCard estimates', () => {
   it('shows round-trip distance and duration when available', () => {
     render(
