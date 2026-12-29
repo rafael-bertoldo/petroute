@@ -147,7 +147,17 @@ export async function runGeocodeBackfill(
             summary.stopped = true;
             break;
           }
-          const coords = await estimator.geocodeAddress(candidate.address);
+          // Interactive saves use ~8s; backfill must outlive throttle waits (15s default).
+          const deadline = now().getTime() + Math.max(60_000, jobInterval * 4 + 30_000);
+          let coords: { latitude: number; longitude: number } | null = null;
+          try {
+            coords = await estimator.geocodeAddress(candidate.address, { deadline });
+          } catch (error) {
+            log.warn(
+              `backfill geocode error id=${candidate.id}: ${(error as Error)?.message ?? 'unknown'}`,
+            );
+            coords = null;
+          }
           if (!coords) {
             const written = await prisma.petRecord.updateMany({
               where: backfillFailureWhere(candidate),

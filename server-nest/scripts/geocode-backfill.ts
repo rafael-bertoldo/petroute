@@ -11,7 +11,9 @@
 
 import { config } from 'dotenv';
 import path from 'node:path';
+import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
+import { Pool } from 'pg';
 import { PickupEstimatorService } from '../src/records/pickup-estimator.service';
 import { runGeocodeBackfill } from '../src/records/geocode-backfill';
 import { NominatimThrottle, sharedNominatimThrottle } from '../src/records/nominatim-throttle';
@@ -66,7 +68,8 @@ async function main() {
   process.on('SIGINT', onStop);
   process.on('SIGTERM', onStop);
 
-  const prisma = new PrismaClient();
+  const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+  const prisma = new PrismaClient({ adapter: new PrismaPg(pool) });
   const throttle = sharedNominatimThrottle;
   throttle.setMinIntervalMs(args.minIntervalMs);
   const estimator = new PickupEstimatorService({
@@ -89,6 +92,7 @@ async function main() {
     console.log(JSON.stringify(summary, null, 2));
   } finally {
     await prisma.$disconnect();
+    await pool.end();
   }
 }
 
