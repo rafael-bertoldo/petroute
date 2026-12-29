@@ -43,7 +43,6 @@ let connectionDesired = false;
 let lastHandshakeUsedAccessJwt = false;
 let unauthorizedRecoveryUsed = false;
 let authRecovery: Promise<void> | null = null;
-let hasConnectedOnce = false;
 
 function setStatus(next: RealtimeStatus) {
   currentStatus = next;
@@ -195,12 +194,9 @@ function ensureSocket(): Socket {
   });
 
   socket.on('connect', () => {
-    const wasReconnect = hasConnectedOnce;
-    hasConnectedOnce = true;
     setStatus('connected');
     if (import.meta.env.DEV) console.info('[realtime] connected');
-    // First connect races the mount GET /api/records; resync only after a drop.
-    if (wasReconnect) notifyConnect();
+    notifyConnect();
   });
   socket.on('disconnect', (reason) => {
     // "io client disconnect" means we disconnected intentionally.
@@ -245,7 +241,6 @@ export function connectRealtime() {
 export function disconnectRealtime() {
   connectionDesired = false;
   unauthorizedRecoveryUsed = false;
-  hasConnectedOnce = false;
   if (socket) {
     applySocketAuth();
     socket.io.reconnection(false);
@@ -316,6 +311,5 @@ export function resetRealtimeForTests() {
   lastHandshakeUsedAccessJwt = false;
   unauthorizedRecoveryUsed = false;
   authRecovery = null;
-  hasConnectedOnce = false;
   currentStatus = 'disconnected';
 }

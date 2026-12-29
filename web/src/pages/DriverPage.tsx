@@ -74,7 +74,7 @@ export default function DriverPage() {
 
   const today = getTodayIsoDate();
   const savedPlan = state?.routePlan?.routeDate === today ? state.routePlan : null;
-  const { metrics, refresh: refreshMetrics } = useRouteMetrics(
+  const { metrics } = useRouteMetrics(
     savedPlan != null,
     routeMetricsKey(savedPlan),
   );
@@ -140,7 +140,6 @@ export default function DriverPage() {
             className="secondary-button"
             onClick={() => {
               refresh();
-              void refreshMetrics();
             }}
             disabled={loading}
             aria-busy={loading}

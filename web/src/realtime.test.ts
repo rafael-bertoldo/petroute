@@ -235,15 +235,15 @@ describe('realtime domain events', () => {
     realtime.resetRealtimeForTests();
   });
 
-  it('does not refetch on the first connect, only after a reconnect', async () => {
+  it('notifies on the first connect and again on reconnect so missed events are resynced', async () => {
     const realtime = await loadRealtime();
     const onConnect = vi.fn();
     realtime.subscribeRealtimeConnect(onConnect);
     realtime.connectRealtime();
-    expect(onConnect).not.toHaveBeenCalled();
+    expect(onConnect).toHaveBeenCalledTimes(1);
 
     fakeSocket.emitEvent('connect');
-    expect(onConnect).toHaveBeenCalledTimes(1);
+    expect(onConnect).toHaveBeenCalledTimes(2);
   });
 
   it('listens for driver.device.changed and delivers it to subscribers', async () => {
