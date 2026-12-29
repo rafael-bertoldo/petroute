@@ -17,10 +17,9 @@ import {
 } from '../address/seedAddressFieldsFromComposed';
 import type { AddressFieldValues } from '../address/types';
 import {
-  ADDRESS_UNLOCATED_DETAILS_NOTICE,
-  ADDRESS_UNLOCATED_MESSAGE,
+  addressUnlocatedDetailsNotice,
+  addressUnlocatedFieldMessage,
   ESTIMATE_UNAVAILABLE_MESSAGE,
-  isAddressUnlocated,
   isEstimateUnavailableWithCoords,
 } from '../addressUnlocated';
 import { mergeRecordEditField } from '../recordEditMerge';
@@ -166,7 +165,7 @@ export default function PetRecordCard({
           : pickupStatus === 'a_caminho'
             ? 'record-card--pickup-transit'
             : 'record-card--pending';
-  const addressUnlocated = isAddressUnlocated(record);
+  const unlocatedFieldMessage = addressUnlocatedFieldMessage(record);
   const operationalStatus = getReceptionOperationalStatus({
     ...record,
     pickupStatus,
@@ -356,9 +355,7 @@ export default function PetRecordCard({
       setOutstandingAmount(patch.outstandingAmount == null ? '' : String(patch.outstandingAmount));
       setDeliveryFeeAmount(patch.deliveryFeeAmount == null ? '' : String(patch.deliveryFeeAmount));
       setPets(patch.pets);
-      setDetailsSavedNotice(
-        isAddressUnlocated(updated) ? ADDRESS_UNLOCATED_DETAILS_NOTICE : null,
-      );
+      setDetailsSavedNotice(addressUnlocatedDetailsNotice(updated));
       onDetailsSaved?.();
     } catch (caught) {
       setDetailsError(caught instanceof ApiError ? caught.message : 'Não foi possível salvar os detalhes.');
@@ -731,9 +728,9 @@ export default function PetRecordCard({
                 {composedAddress || record.address || 'Não informado'}
               </p>
             )}
-            {addressUnlocated && (
+            {unlocatedFieldMessage && !detailsSavedNotice && (
               <p className="field-warning" id={`address-unlocated-${record.id}`} role="alert">
-                {ADDRESS_UNLOCATED_MESSAGE}
+                {unlocatedFieldMessage}
               </p>
             )}
           </div>
@@ -971,9 +968,9 @@ export default function PetRecordCard({
                   )}
                 </span>
               </dd>
-              {addressUnlocated && (
+              {!readOnly && unlocatedFieldMessage && (
                 <p className="field-warning" role="alert">
-                  {ADDRESS_UNLOCATED_MESSAGE}
+                  {unlocatedFieldMessage}
                 </p>
               )}
             </div>
@@ -1065,9 +1062,9 @@ export default function PetRecordCard({
             <h2 className="record-pet-name">{record.pets.join(' · ') || 'Sem pets'}</h2>
             <p className="record-compact-tutor"><span className="sr-only">Tutor: </span>{record.tutor}</p>
             <p className="record-compact-address"><span className="sr-only">Endereço: </span>{record.address}</p>
-            {addressUnlocated && (
+            {!detailsOpen && unlocatedFieldMessage && (
               <p className="field-warning record-compact-unlocated" role="alert">
-                {ADDRESS_UNLOCATED_MESSAGE}
+                {unlocatedFieldMessage}
               </p>
             )}
           </div>

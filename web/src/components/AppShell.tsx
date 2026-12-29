@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { ADDRESS_UNLOCATED_SAVE_NOTICE, isAddressUnlocated } from '../addressUnlocated';
+import { addressUnlocatedSaveNotice } from '../addressUnlocated';
 import { useAppStateContext } from '../hooks/AppStateProvider';
 import { useAuth } from '../hooks/AuthProvider';
 import type { Theme } from '../theme';
@@ -36,8 +36,9 @@ export default function AppShell({ theme, onToggleTheme, children }: AppShellPro
 
   const handleCreated = useCallback((created: PetRecord) => {
     refresh();
-    if (isAddressUnlocated(created)) {
-      setAnnouncement(ADDRESS_UNLOCATED_SAVE_NOTICE);
+    const unlocatedNotice = addressUnlocatedSaveNotice(created);
+    if (unlocatedNotice) {
+      setAnnouncement(unlocatedNotice);
       setAnnouncementWarning(true);
       return;
     }

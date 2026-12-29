@@ -612,7 +612,7 @@ describe('PetRecordCard delivery fee', () => {
 });
 
 describe('PetRecordCard address unlocated warnings', () => {
-  it('shows field-warning when the customer address has no coordinates', () => {
+  it('hides unlocated warning on driver readOnly cards', () => {
     render(
       <PetRecordCard
         record={{
@@ -622,6 +622,7 @@ describe('PetRecordCard address unlocated warnings', () => {
           returnStatus: 'pendente',
           latitude: null,
           longitude: null,
+          mapLocationStatus: 'not_found',
           estimatedRoundTripDistanceKm: null,
           estimatedRoundTripDurationMin: null,
         }}
@@ -630,9 +631,30 @@ describe('PetRecordCard address unlocated warnings', () => {
       />,
     );
 
-    expect(screen.getByText(/Endereço não localizado no mapa/i)).toBeTruthy();
-    expect(screen.queryByText(/Estimativa de deslocamento indisponível no momento/i)).toBeNull();
+    expect(screen.queryByText(/Endereço não localizado no mapa/i)).toBeNull();
+    expect(screen.queryByText(/salve de novo/i)).toBeNull();
     expect(screen.getAllByText('Estimativa indisponível')).toHaveLength(2);
+  });
+
+  it('shows field-warning on editable reception cards when not_found', () => {
+    render(
+      <PetRecordCard
+        record={{
+          ...record,
+          completed: false,
+          pickupStatus: 'pendente',
+          returnStatus: 'pendente',
+          latitude: null,
+          longitude: null,
+          mapLocationStatus: 'not_found',
+        }}
+        editable
+        onStatusChange={vi.fn(async () => undefined)}
+      />,
+    );
+
+    expect(screen.getByText(/Endereço não localizado no mapa/i)).toBeTruthy();
+    expect(screen.getByText(/salve de novo/i)).toBeTruthy();
   });
 
   it('shows unlocated warning on compact list cards without opening details', () => {
@@ -677,7 +699,7 @@ describe('PetRecordCard address unlocated warnings', () => {
     expect(screen.getAllByText('Estimativa de deslocamento indisponível no momento.')).toHaveLength(2);
   });
 
-  it('shows details saved notice when save returns an unlocated record', async () => {
+  it('shows a single details saved notice when save returns an unlocated record', async () => {
     const editableRecord: PetRecord = {
       ...record,
       completed: false,
@@ -685,12 +707,16 @@ describe('PetRecordCard address unlocated warnings', () => {
       returnStatus: 'pendente',
       paymentStatus: 'pago',
       outstandingAmount: null,
+      latitude: -30.1,
+      longitude: -51.2,
+      mapLocationStatus: 'located',
     };
 
     updateRecordDetailsMock.mockResolvedValueOnce({
       ...editableRecord,
       latitude: null,
       longitude: null,
+      mapLocationStatus: 'not_found',
     });
 
     render(
@@ -711,6 +737,8 @@ describe('PetRecordCard address unlocated warnings', () => {
     await waitFor(() =>
       expect(screen.getByText(/Detalhes salvos\. Endereço não localizado no mapa/i)).toBeTruthy(),
     );
+    expect(screen.queryByText(/Confira o endereço \(rua, número/i)).toBeNull();
+    expect(screen.getAllByText(/Endereço não localizado no mapa/i)).toHaveLength(1);
   });
 });
 
