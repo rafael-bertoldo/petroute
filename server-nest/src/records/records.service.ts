@@ -15,6 +15,8 @@ import type { RecordsChangedPayload } from '../realtime/realtime.types';
 import { ShopService } from '../shop/shop.service';
 import { resolveShopIdOrDefault } from '../shop/resolve-shop-id';
 import { resolveDeliveryFee } from '../shop-settings/shop-settings.validation';
+import { toRoutePlanWire } from '../routes/route-plan';
+import { RoutePlanService } from '../routes/route-plan.service';
 
 function normalizeRecordCep(cep: string | null | undefined): string | null {
   if (cep == null) return null;
@@ -34,6 +36,7 @@ export class RecordsService {
     private readonly push: PushService,
     private readonly estimator: PickupEstimatorService = new PickupEstimatorService(),
     private readonly shop: ShopService,
+    private readonly routePlans: RoutePlanService = new RoutePlanService(prisma),
   ) {}
 
   private publishRecordsChanged(payload: RecordsChangedPayload, shopId: string) {
@@ -53,10 +56,12 @@ export class RecordsService {
       this.shop.getShopOriginAddress(resolvedShopId),
     ]);
     // Stage 2: do not geocode on read. Historical gaps use the opt-in backfill CLI.
+    const routePlan = await this.routePlans.read(resolvedShopId, items);
     return {
       items: items.map((item) => this.serialize(item)),
       returningToStore: state?.returningToStore ?? false,
       shopAddress,
+      routePlan: routePlan ? toRoutePlanWire(routePlan) : null,
     };
   }
 

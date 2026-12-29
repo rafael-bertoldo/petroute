@@ -29,7 +29,7 @@ export type PetRealtimePayload = {
 };
 
 export type RecordsChangedPayload = {
-  reason: 'created' | 'updated' | 'status' | 'deleted' | 'state' | 'notify';
+  reason: 'created' | 'updated' | 'status' | 'deleted' | 'state' | 'notify' | 'route';
   recordId?: string;
 };
 

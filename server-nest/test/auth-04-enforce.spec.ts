@@ -111,6 +111,9 @@ describe('AUTH-04 role matrix and shop scope (AUTH_ENFORCE=true)', () => {
           return { count: 1 };
         }),
       },
+      routePlan: {
+        findUnique: jest.fn(async () => null),
+      },
       appState: {
         findUnique: jest.fn(async ({ where }: { where: { shopId: string } }) => appStates.get(where.shopId) ?? null),
         upsert: jest.fn(async ({ where, update, create }: { where: { shopId: string }; update: Record<string, unknown>; create: Record<string, unknown> }) => {
