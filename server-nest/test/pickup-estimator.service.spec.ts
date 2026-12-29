@@ -103,7 +103,23 @@ describe('PickupEstimatorService', () => {
     const geocodeQuery = new URL(nominatimUrl).searchParams.get('q') ?? '';
     expect(geocodeQuery.toLowerCase()).not.toContain('apto');
     expect(geocodeQuery).toContain('Rua das Flores, 123');
+    expect(geocodeQuery).toContain('Centro');
     expect(geocodeQuery).toContain('Porto Alegre');
+  });
+
+  it('stripComplementsForGeocode keeps neighborhood when complement shares a comma segment', () => {
+    const service = new PickupEstimatorService();
+    const input = 'Rua das Flores, 123, apto 45 - Centro, Porto Alegre - RS, 90000-000';
+    expect(service.stripComplementsForGeocode(input)).toBe(
+      'Rua das Flores, 123, Centro, Porto Alegre - RS, 90000-000',
+    );
+  });
+
+  it('stripComplementsForGeocode drops standalone complement segments', () => {
+    const service = new PickupEstimatorService();
+    expect(service.stripComplementsForGeocode('Av. Brasil, 100, apto 12, Centro, Cidade - RS')).toBe(
+      'Av. Brasil, 100, Centro, Cidade - RS',
+    );
   });
 
   it('does not cache unavailable result so transient failures can be retried', async () => {

@@ -75,8 +75,18 @@ export class PickupEstimatorService {
     if (!normalized) return normalized;
     const complementStart =
       /^(?:apto|apartamento|apt\.?|bloco|bl\.?|sala|sl\.?|casa|fundos|conjunto|cj\.?|lote|lt\.?|andar)\b/i;
+    const complementToken =
+      /^(?:apto|apartamento|apt\.?|bloco|bl\.?|sala|sl\.?|casa|fundos|conjunto|cj\.?|lote|lt\.?|andar)\s+[^\s,/-]+/i;
     const parts = normalized.split(',').map((part) => part.trim()).filter(Boolean);
-    const kept = parts.filter((part) => !complementStart.test(part));
+    const kept: string[] = [];
+    for (const part of parts) {
+      if (!complementStart.test(part)) {
+        kept.push(part);
+        continue;
+      }
+      const afterComplement = part.replace(complementToken, '').trim().replace(/^-\s*/, '').trim();
+      if (afterComplement) kept.push(afterComplement);
+    }
     return kept.join(', ').replace(/\s+/g, ' ').trim();
   }
 
