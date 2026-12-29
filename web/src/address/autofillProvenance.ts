@@ -40,18 +40,32 @@ function applyViaCepLocalityField(
   return current;
 }
 
+/** Street number token: digits with optional single letter suffix (e.g. 50, 12A). */
+function extractNumeroFromSegment(segment: string): string | null {
+  const s = segment.trim();
+  if (/^\d+[A-Za-z]?$/.test(s)) return s;
+  const leading = s.match(/^(\d+[A-Za-z]?)(?:\s|-|$)/);
+  return leading ? leading[1] : null;
+}
+
 /** Pull a trailing street number from legacy free-text logradouro when possible. */
 export function extractLegacyNumero(logradouro: string): { logradouro: string; numero: string } {
   const trimmed = logradouro.trim();
   const parts = trimmed.split(',').map((part) => part.trim()).filter(Boolean);
-  if (parts.length >= 2 && /^\d/.test(parts[1])) {
-    return { logradouro: parts[0], numero: parts[1] };
+  if (parts.length >= 2) {
+    const numero = extractNumeroFromSegment(parts[1]);
+    if (numero) {
+      return { logradouro: parts[0], numero };
+    }
   }
   const commaMatch = trimmed.match(/^(.*),\s*(\S+)\s*$/);
-  if (commaMatch && /^\d/.test(commaMatch[2])) {
-    return { logradouro: commaMatch[1].trim(), numero: commaMatch[2] };
+  if (commaMatch) {
+    const numero = extractNumeroFromSegment(commaMatch[2]);
+    if (numero) {
+      return { logradouro: commaMatch[1].trim(), numero };
+    }
   }
-  const tailMatch = trimmed.match(/^(.*\D)\s+(\d+\S*)\s*$/);
+  const tailMatch = trimmed.match(/^(.*\D)\s+(\d+[A-Za-z]?)\s*$/);
   if (tailMatch) {
     return { logradouro: tailMatch[1].trim(), numero: tailMatch[2] };
   }

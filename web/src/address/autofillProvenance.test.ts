@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   clearAutofilledLocalityFields,
   EMPTY_AUTOFILL_FLAGS,
+  extractLegacyNumero,
   isViaCepLocalityPartial,
 } from './autofillProvenance';
 import { resolvePersistedCep } from './resolvePersistedCep';
@@ -25,6 +26,29 @@ describe('clearAutofilledLocalityFields', () => {
     expect(cleared.logradouro).toBe('');
     expect(cleared.bairro).toBe('');
     expect(cleared.numero).toBe('10');
+  });
+});
+
+describe('extractLegacyNumero', () => {
+  it('extracts only the street number when neighborhood follows after dash', () => {
+    expect(extractLegacyNumero('Rua Antiga Livre, 50 - Centro, Porto Alegre')).toEqual({
+      logradouro: 'Rua Antiga Livre',
+      numero: '50',
+    });
+  });
+
+  it('accepts a lone number in the second comma segment', () => {
+    expect(extractLegacyNumero('Rua antiga longa, 50, perto do Centro, Porto Alegre')).toEqual({
+      logradouro: 'Rua antiga longa',
+      numero: '50',
+    });
+  });
+
+  it('keeps an optional letter suffix on the number', () => {
+    expect(extractLegacyNumero('Av. Brasil, 12A - Jardim')).toEqual({
+      logradouro: 'Av. Brasil',
+      numero: '12A',
+    });
   });
 });
 
