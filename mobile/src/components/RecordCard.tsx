@@ -24,6 +24,8 @@ export function RecordCard({ record, onPress }: RecordCardProps) {
   const activeTrip = isActiveTrip(record);
   const estimateLabel = formatRoundTripEstimate(record);
   const paymentLabel = getPaymentLabel(record);
+  const trimmedObservations = record.observations?.trim() ?? '';
+  const hasObservations = trimmedObservations.length > 0;
 
   const toneColor =
     operationalStatus.tone === 'success'
@@ -44,6 +46,7 @@ export function RecordCard({ record, onPress }: RecordCardProps) {
     `Tutor: ${record.tutor}`,
     activeTrip ? 'Em rota' : null,
     `Distância e tempo ida e volta: ${estimateLabel}`,
+    hasObservations ? `Observações: ${trimmedObservations}` : null,
     `Status: ${operationalStatus.label}`,
   ]
     .filter(Boolean)
@@ -92,6 +95,15 @@ export function RecordCard({ record, onPress }: RecordCardProps) {
       >
         {record.address || 'Não informado'}
       </Text>
+      {hasObservations ? (
+        <Text
+          testID={`record-observations-${record.id}`}
+          numberOfLines={2}
+          style={[styles.observations, { color: theme.colors.textMuted }]}
+        >
+          {trimmedObservations}
+        </Text>
+      ) : null}
 
       <View style={styles.metaRow}>
         <Text style={[styles.meta, { color: theme.colors.textMuted }]}>
@@ -158,6 +170,11 @@ const styles = StyleSheet.create({
   address: {
     fontSize: type.body,
     lineHeight: 21,
+  },
+  observations: {
+    fontSize: type.caption,
+    lineHeight: 18,
+    fontWeight: '500',
   },
   metaRow: {
     flexDirection: 'row',

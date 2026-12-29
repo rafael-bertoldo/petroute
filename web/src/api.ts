@@ -29,6 +29,7 @@ export const API_URL = getApiUrl();
 export type RecordField =
   | 'tutor'
   | 'address'
+  | 'cep'
   | 'pets'
   | 'pickupDate'
   | 'pickupTime'
@@ -54,6 +55,7 @@ export type RecordStatusPatch = {
 
 export type RecordDetailsPatch = {
   address: string;
+  cep?: string | null;
   observations?: string | null;
   paid: boolean;
   paymentStatus: PaymentStatus;
@@ -151,6 +153,7 @@ async function request(path: string, options: RequestOptions = {}): Promise<Resp
 const RECORD_FIELDS: RecordField[] = [
   'tutor',
   'address',
+  'cep',
   'pets',
   'pickupDate',
   'pickupTime',
@@ -256,6 +259,7 @@ function isPetRecord(value: unknown): value is PetRecord {
     typeof record.id === 'string' &&
     typeof record.tutor === 'string' &&
     typeof record.address === 'string' &&
+    (record.cep === null || (typeof record.cep === 'string' && /^\d{8}$/.test(record.cep))) &&
     Array.isArray(record.pets) &&
     record.pets.every((pet) => typeof pet === 'string') &&
     typeof record.createdAt === 'string' &&
@@ -410,7 +414,8 @@ function isDeliveryFeeSuggestion(value: unknown): value is DeliveryFeeSuggestion
     row.status === 'below_minimum' ||
     row.status === 'above_maximum' ||
     row.status === 'no_tiers' ||
-    row.status === 'invalid_distance';
+    row.status === 'invalid_distance' ||
+    row.status === 'missing_shop_address';
   return (
     typeof row.address === 'string' &&
     (row.estimatedDistanceKm === null || typeof row.estimatedDistanceKm === 'number') &&

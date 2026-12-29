@@ -344,7 +344,7 @@ export default function SettingsPage() {
               value={address}
               onChange={(event) => setAddress(event.target.value)}
               disabled={addressSaving}
-              placeholder="Ex.: Av. Dona Adda Mascarenhas de Moraes, 787, Porto Alegre - RS"
+              placeholder="Ex.: Rua Exemplo, 100 - Centro, Porto Alegre"
             />
           </div>
           {settings.shop.latitude != null && settings.shop.longitude != null && (

@@ -209,7 +209,8 @@ export type DeliveryFeeResolutionStatus =
   | 'below_minimum'
   | 'above_maximum'
   | 'no_tiers'
-  | 'invalid_distance';
+  | 'invalid_distance'
+  | 'missing_shop_address';
 
 export type DeliveryFeeResolution = {
   status: DeliveryFeeResolutionStatus;

@@ -7,6 +7,7 @@ function record(overrides: Partial<PetRecord>): PetRecord {
     id: '1',
     tutor: 'Ana',
     address: 'Rua A',
+    cep: null,
     pets: ['Rex'],
     pickupDate: '2026-12-03',
     pickupTime: '14:30',

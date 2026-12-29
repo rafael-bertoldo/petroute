@@ -7,6 +7,7 @@ function record(id: string, pickupStatus: PetRecord['pickupStatus'], returnStatu
     id,
     tutor: id,
     address: 'Rua Teste, 1',
+    cep: null,
     pets: ['Rex'],
     pickupDate: '2026-12-03',
     pickupTime: '14:30',

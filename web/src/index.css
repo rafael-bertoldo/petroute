@@ -944,12 +944,31 @@ button:disabled {
   .form-row {
     grid-template-columns: 1fr;
   }
+
+  .address-cep-field input,
+  .address-uf-field input {
+    max-width: 100%;
+  }
 }
 
 .form-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 0.75rem;
+}
+
+.address-fields-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.address-cep-field input {
+  max-width: 10.5rem;
+}
+
+.address-uf-field input {
+  max-width: 5rem;
 }
 
 textarea {

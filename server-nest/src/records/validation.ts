@@ -5,6 +5,24 @@ export type PaymentStatus = 'pago' | 'pendente' | 'indo_para_banho';
 /** Max tele fee (same ceiling as delivery_fee_tiers.feeAmount). */
 const DELIVERY_FEE_MAX = 999_999.99;
 
+const CEP_MESSAGE = 'Informe um CEP válido com 8 dígitos.';
+
+function parseCepField(
+  value: unknown,
+  fields: FieldErrors,
+  mode: 'create' | 'details',
+): string | null | undefined {
+  if (value === undefined) {
+    return mode === 'details' ? undefined : null;
+  }
+  if (value === null) return null;
+  if (typeof value !== 'string' || !/^\d{8}$/.test(value)) {
+    fields.cep = CEP_MESSAGE;
+    return undefined;
+  }
+  return value;
+}
+
 function roundMoney(value: number): number {
   return Math.round(value * 100) / 100;
 }
@@ -34,6 +52,7 @@ function parseDeliveryFeeAmount(
 export type CreateInput = {
   tutor: string;
   address: string;
+  cep: string | null;
   pets: string[];
   pickupDate: Date;
   pickupTime: string;
@@ -51,6 +70,8 @@ export type CreateInput = {
 export type StatusPatch = { pickupStatus?: 'pendente' | 'a_caminho' | 'coletado'; returnStatus?: 'pendente' | 'a_caminho' | 'entregue' };
 export type DetailsPatch = {
   address: string;
+  /** Omitted on PATCH → leave existing cep unchanged */
+  cep?: string | null;
   pets: string[];
   observations: string | null;
   paymentStatus: PaymentStatus;
@@ -138,10 +159,14 @@ export function validateCreate(body: unknown): CreateInput {
     ? parseDeliveryFeeAmount(body.deliveryFeeAmount, fields, { required: false })
     : undefined;
 
+  const cepValue = own('cep') ? body.cep : undefined;
+  const cep = parseCepField(cepValue, fields, 'create');
+
   if (Object.keys(fields).length) throw new ValidationException('Não foi possível salvar o cadastro.', fields);
   return {
     tutor,
     address,
+    cep: cep ?? null,
     pets,
     pickupDate: pickupDate!,
     pickupTime: pickupTimeValue as string,
@@ -237,8 +262,10 @@ export function validateDetails(body: unknown): DetailsPatch {
     if (parsed !== undefined) deliveryFeeAmount = parsed;
   }
 
+  const cep = own('cep') ? parseCepField(body.cep, fields, 'details') : undefined;
+
   if (Object.keys(fields).length) throw new ValidationException('Não foi possível atualizar os detalhes.', fields);
-  return {
+  const patch: DetailsPatch = {
     address,
     pets,
     observations,
@@ -248,6 +275,8 @@ export function validateDetails(body: unknown): DetailsPatch {
     pickupDate: pickupDate!,
     pickupTime: pickupTimeValue as string,
   };
+  if (cep !== undefined) patch.cep = cep;
+  return patch;
 }
 
 export function validateDeliveryFeeSuggestion(body: unknown): DeliveryFeeSuggestionInput {
