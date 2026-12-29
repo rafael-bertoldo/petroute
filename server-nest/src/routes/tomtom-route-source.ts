@@ -108,7 +108,9 @@ export class TomTomRouteSource implements RouteSource {
 
   private async calculateRoute(depot: GeoPoint, stops: GeoPoint[], computeBestOrder: boolean): Promise<unknown> {
     const locations = [depot, ...stops, depot].map((point) => `${point.latitude},${point.longitude}`).join(':');
+    // Routing API v1 documents the key as the `key` query parameter. The URL is never logged.
     const query = new URLSearchParams({
+      key: this.apiKey,
       computeBestOrder: String(computeBestOrder),
       routeType: 'shortest',
       traffic: 'true',
@@ -120,7 +122,6 @@ export class TomTomRouteSource implements RouteSource {
     let response: Response;
     try {
       response = await this.fetchImpl(`${BASE_URL}/${locations}/json?${query}`, {
-        headers: { 'TomTom-Api-Key': this.apiKey },
         redirect: 'error',
         signal,
       });

@@ -122,7 +122,7 @@ describe('visitOrder', () => {
 });
 
 describe('TomTom request', () => {
-  it('asks for the best shortest order with coordinates only and the key in a header', async () => {
+  it('asks for the best shortest order with coordinates only and the documented key query', async () => {
     const { routes, fetchMock } = setup();
 
     await routes.optimize('shop-a', 'user-a', {});
@@ -132,16 +132,18 @@ describe('TomTom request', () => {
     expect(request.host).toBe('https://api.tomtom.com');
     expect(request.locations).toEqual(['-30,-51.2', '-29.9,-51.2', '-29.8,-51.2', '-29.7,-51.2', '-30,-51.2']);
     expect(request.query).toEqual({
+      key: KEY,
       computeBestOrder: 'true',
       routeType: 'shortest',
       traffic: 'true',
       travelMode: 'car',
       routeRepresentation: 'summaryOnly',
     });
-    expect(request.init.headers).toEqual({ 'TomTom-Api-Key': KEY });
+    expect(request.init.headers).toBeUndefined();
     expect(request.init.signal).toBeInstanceOf(AbortSignal);
-    expect(request.url).not.toContain(KEY);
     expect(request.url).not.toMatch(/first|Rua|Ana|Rex|shop/);
+    expect(logged().join('\n')).not.toContain(KEY);
+    expect(logged().join('\n')).not.toContain('api.tomtom.com');
   });
 
   it('measures the saved order with computeBestOrder=false and never routeRepresentation=none', async () => {
@@ -155,6 +157,7 @@ describe('TomTom request', () => {
     const request = requestOf(fetchMock);
     expect(request.locations).toEqual(['-30,-51.2', '-29.7,-51.2', '-29.9,-51.2', '-29.8,-51.2', '-30,-51.2']);
     expect(request.query).toEqual({
+      key: KEY,
       computeBestOrder: 'false',
       routeType: 'shortest',
       traffic: 'true',
