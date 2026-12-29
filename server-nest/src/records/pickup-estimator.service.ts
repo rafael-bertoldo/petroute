@@ -188,8 +188,10 @@ export class PickupEstimatorService {
       throw new GeocodeUnavailableError('deadline');
     }
     const parsed = parseDisplayAddress(normalized);
-    const cepHint = await this.lookupCep(options?.cep);
-    const strategies = buildGeocodeStrategies(parsed, cepHint);
+    const cepHintRaw = await this.lookupCep(options?.cep);
+    const cepHint = resolveCepHintForAddress(parsed, cepHintRaw);
+    const legacyParts = parsed.kind === 'legacy' ? tryParseLegacyStreetParts(parsed.query) : null;
+    const strategies = buildGeocodeStrategies(parsed, cepHint, legacyParts);
 
     let sawSuccessfulSearch = false;
     for (const strategy of strategies) {
@@ -199,7 +201,7 @@ export class PickupEstimatorService {
       const hits = await this.nominatimSearch(strategy.params, deadline);
       sawSuccessfulSearch = true;
       for (const hit of hits) {
-        if (!this.isAcceptableDestinationHit(hit, parsed, cepHint)) continue;
+        if (!this.isAcceptableDestinationHit(hit, parsed, cepHint, legacyParts)) continue;
         const coords = this.hitToCoords(hit);
         if (!coords) continue;
         return { ...coords, metadata: { queryKind: strategy.kind, displayName: hit.display_name } };
@@ -223,13 +225,23 @@ export class PickupEstimatorService {
     hit: NominatimHit,
     parsed: ParsedDisplayAddress,
     cepHint?: CepLocalityHint | null,
+    legacyParts?: LegacyStreetParts | null,
   ): boolean {
     if (parsed.kind === 'legacy') {
-      // When CEP supplied a city, prefer hits that match that city (avoid wrong municipality).
       if (cepHint?.city) {
         const resultCity = extractCityFromHit(hit);
         if (resultCity && !citiesMatch(cepHint.city, resultCity)) {
           return false;
+        }
+        // Street check only when CEP-assisted strategies were used (stricter).
+        if (legacyParts) {
+          const road = hit.address?.road ?? '';
+          return streetsCompatible(
+            legacyParts.street,
+            legacyParts.number,
+            road,
+            hit.display_name ?? '',
+          );
         }
       }
       return true;
@@ -370,9 +382,67 @@ export function parseDisplayAddress(address: string): ParsedDisplayAddress {
   };
 }
 
+export type LegacyStreetParts = {
+  street: string;
+  number: string;
+  neighborhood: string | null;
+};
+
+const ADDRESS_COMPLEMENT_RE =
+  /^(apto|apartamento|ap\.?|bloco|bl\.?|casa|fundos|sala|compl\.?|complemento)\b/i;
+
+/** True for apto/bloco fragments that must not be treated as a neighborhood. */
+export function isAddressComplementFragment(value: string): boolean {
+  return ADDRESS_COMPLEMENT_RE.test(value.trim());
+}
+
+/**
+ * Recover street/number/(neighborhood) from legacy shapes like
+ * `rua Aguias, 40- Jardim Algarve` without inventing a city.
+ */
+export function tryParseLegacyStreetParts(query: string): LegacyStreetParts | null {
+  const trimmed = query.trim().replace(/\s+/g, ' ');
+  const withDash = /^([^,]+),\s*(\d+[A-Za-z]?)\s*-\s*(.+)$/i.exec(trimmed);
+  if (withDash) {
+    const street = withDash[1]?.trim() ?? '';
+    const number = withDash[2]?.trim() ?? '';
+    const rest = withDash[3]?.trim() ?? '';
+    if (!street || !number || street.includes(',')) return null;
+    if (CEP_RE.test(rest) || UF_RE.test(rest)) return null;
+    if (isAddressComplementFragment(rest)) {
+      return { street, number, neighborhood: null };
+    }
+    return { street, number, neighborhood: rest };
+  }
+  const numberOnly = /^([^,]+),\s*(\d+[A-Za-z]?)$/i.exec(trimmed);
+  if (numberOnly) {
+    const street = numberOnly[1]?.trim() ?? '';
+    const number = numberOnly[2]?.trim() ?? '';
+    if (!street || !number || street.includes(',')) return null;
+    return { street, number, neighborhood: null };
+  }
+  return null;
+}
+
+/**
+ * When structured city disagrees with ViaCEP city, drop the CEP hint so we do
+ * not silently pin the wrong municipality.
+ */
+export function resolveCepHintForAddress(
+  parsed: ParsedDisplayAddress,
+  cepHint: CepLocalityHint | null | undefined,
+): CepLocalityHint | null {
+  if (!cepHint?.city) return null;
+  if (parsed.kind === 'structured' && !citiesMatch(parsed.city, cepHint.city)) {
+    return null;
+  }
+  return cepHint;
+}
+
 export function buildGeocodeStrategies(
   parsed: ParsedDisplayAddress,
   cepHint?: CepLocalityHint | null,
+  legacyParts?: LegacyStreetParts | null,
 ): Array<{ kind: GeocodeMetadata['queryKind']; params: Record<string, string> }> {
   if (parsed.kind === 'legacy') {
     // Without CEP/city: do not invent a municipality — single legacy query only.
@@ -380,20 +450,38 @@ export function buildGeocodeStrategies(
       return [{ kind: 'legacy', params: { q: `${parsed.query}, RS, Brasil` } }];
     }
     const state = cepHint.state || 'RS';
-    return [
-      {
-        kind: 'legacy',
-        params: { q: `${parsed.query}, ${cepHint.city}, ${state}, Brasil` },
-      },
-      {
+    const parts = legacyParts ?? tryParseLegacyStreetParts(parsed.query);
+    if (parts) {
+      const streetLine = `${parts.street}, ${parts.number}`;
+      const strategies: Array<{ kind: GeocodeMetadata['queryKind']; params: Record<string, string> }> = [];
+      if (parts.neighborhood) {
+        strategies.push({
+          kind: 'with_neighborhood',
+          params: {
+            q: `${streetLine} - ${parts.neighborhood}, ${cepHint.city}, ${state}, Brasil`,
+          },
+        });
+      }
+      strategies.push({
+        kind: 'without_neighborhood',
+        params: { q: `${streetLine}, ${cepHint.city}, ${state}, Brasil` },
+      });
+      strategies.push({
         kind: 'structured',
         params: {
-          street: parsed.query,
+          street: streetLine,
           city: cepHint.city,
           state,
           country: 'Brasil',
           postalcode: cepHint.postalcode,
         },
+      });
+      return strategies;
+    }
+    return [
+      {
+        kind: 'legacy',
+        params: { q: `${parsed.query}, ${cepHint.city}, ${state}, Brasil` },
       },
     ];
   }

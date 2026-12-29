@@ -269,16 +269,56 @@ describe('PickupEstimatorService', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it('Águias legacy with saved CEP uses ViaCEP city hint without rewriting address', async () => {
+  it('Águias legacy with saved CEP builds street/number/city queries (not raw 40- Jardim)', async () => {
     const legacy = 'rua Aguias, 40- Jardim Algarve';
+    const fetchMock = jest.fn().mockImplementation(async (url: string) => {
+      const u = new URL(String(url));
+      const q = decodeURIComponent(u.searchParams.get('q') ?? '');
+      const street = u.searchParams.get('street') ?? '';
+      // Restrictive mock: only accept well-formed Águias queries (real Nominatim shape).
+      const okQuery =
+        /^rua Aguias, 40 - Jardim Algarve, Alvorada, RS, Brasil$/i.test(q)
+        || /^rua Aguias, 40, Alvorada, RS, Brasil$/i.test(q)
+        || /^rua Aguias, 40$/i.test(street);
+      if (!okQuery) {
+        return { ok: true, status: 200, json: async () => [] };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => nominatimHit({
+          lat: '-30.0356312',
+          lon: '-51.077073',
+          road: 'Rua Águias',
+          city: 'Alvorada',
+        }),
+      };
+    });
+    global.fetch = fetchMock as typeof fetch;
+    const lookupCep = jest.fn().mockResolvedValue({
+      city: 'Alvorada',
+      state: 'RS',
+      postalcode: '94858570',
+    });
+    const service = new PickupEstimatorService({ lookupCep });
+    const coords = await service.geocodeAddress(legacy, { cep: '94858570' });
+    expect(coords).toEqual({ latitude: -30.0356312, longitude: -51.077073 });
+    expect(lookupCep).toHaveBeenCalledWith('94858570');
+    const firstQ = decodeURIComponent(new URL(String(fetchMock.mock.calls[0][0])).searchParams.get('q') ?? '');
+    expect(firstQ).toBe('rua Aguias, 40 - Jardim Algarve, Alvorada, RS, Brasil');
+    expect(firstQ).not.toContain('40- Jardim');
+  });
+
+  it('ignores CEP hint when it contradicts a structured typed city', async () => {
+    const address = 'Rua das Flores, 10 - Centro, Porto Alegre';
     const fetchMock = mockFetchSequence([
       {
         ok: true,
         json: nominatimHit({
-          lat: '-29.99',
-          lon: '-51.08',
-          road: 'Rua Águias',
-          city: 'Alvorada',
+          lat: '-30.03',
+          lon: '-51.21',
+          road: 'Rua das Flores',
+          city: 'Porto Alegre',
         }),
       },
     ]);
@@ -288,12 +328,36 @@ describe('PickupEstimatorService', () => {
       postalcode: '94858570',
     });
     const service = new PickupEstimatorService({ lookupCep });
-    const coords = await service.geocodeAddress(legacy, { cep: '94858570' });
-    expect(coords).toEqual({ latitude: -29.99, longitude: -51.08 });
-    expect(lookupCep).toHaveBeenCalledWith('94858570');
+    const coords = await service.geocodeAddress(address, { cep: '94858570' });
+    expect(coords).toEqual({ latitude: -30.03, longitude: -51.21 });
     const query = decodeURIComponent(new URL(String(fetchMock.mock.calls[0][0])).searchParams.get('q') ?? '');
-    expect(query).toContain('Alvorada');
-    expect(query.startsWith(legacy)).toBe(true);
+    expect(query).toContain('Porto Alegre');
+    expect(query).not.toContain('Alvorada');
+  });
+
+  it('does not treat apto complement as neighborhood when CEP supplies city', async () => {
+    const legacy = 'Rua X, 50 - apto 302';
+    const fetchMock = mockFetchSequence([
+      {
+        ok: true,
+        json: nominatimHit({
+          lat: '-30.01',
+          lon: '-51.2',
+          road: 'Rua X',
+          city: 'Porto Alegre',
+        }),
+      },
+    ]);
+    const lookupCep = jest.fn().mockResolvedValue({
+      city: 'Porto Alegre',
+      state: 'RS',
+      postalcode: '90010000',
+    });
+    const service = new PickupEstimatorService({ lookupCep });
+    await service.geocodeAddress(legacy, { cep: '90010000' });
+    const query = decodeURIComponent(new URL(String(fetchMock.mock.calls[0][0])).searchParams.get('q') ?? '');
+    expect(query).toBe('Rua X, 50, Porto Alegre, RS, Brasil');
+    expect(query.toLowerCase()).not.toContain('apto');
   });
 
   it('throws GeocodeUnavailableError on Nominatim HTTP 503', async () => {
