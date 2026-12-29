@@ -14,8 +14,9 @@ Provider query may differ:
 4. **Same resolution** for estimate destination and saved `latitude`/`longitude` — geocode once per save; reuse shop stored coords as origin when they match current shop address.
 5. **Nominatim ≤ 1 req/s process-wide**; **time-bound** total geocode/estimate work so create/update never blocks long (e.g. overall deadline ~8s); on timeout → unavailable, still save.
 6. Legacy free-text must not get worse than develop (still try full string first).
+7. **Rua Águias / Alvorada (production):** legacy `rua Aguias, 40- Jardim Algarve` (no city, no accent, odd hyphen) must **not** silently invent a city. With CEP 94858-570 → composed with Alvorada; Nominatim often fails with neighborhood but succeeds as `Rua Águias, 40, Alvorada, RS, Brasil` — use no-neighborhood fallback. Saving an edit that only adds/changes `cep` (even if trimmed `address` is unchanged) must **retry** estimate + coordinates.
 
-Tests: mocked Nominatim/OSRM for Alvorada neighborhood mismatch success via fallback; neighborhood-kept when match needed; wrong-street rejection; city validation. Optional live Nominatim check at ≤1 req/s with synthetic addresses — report table.
+Tests: mocked Nominatim for Alvorada neighborhood mismatch / Águias fallback; neighborhood-kept when match needed; wrong-street rejection; city validation; RecordsService retries when only `cep` changes. Optional live Nominatim ≤1 req/s — report table including Águias.
 
 ## B. Remove `STORE_ADDRESS`
 
