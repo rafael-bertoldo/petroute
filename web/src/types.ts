@@ -10,6 +10,7 @@ export type PetRecord = {
   id: string;
   tutor: string;
   address: string;
+  cep: string | null;
   pets: string[];
   pickupDate: string;
   pickupTime: string;
@@ -59,6 +60,7 @@ export type AppState = {
 export type CreateRecordInput = {
   tutor: string;
   address: string;
+  cep?: string | null;
   pets: string[];
   pickupDate: string;
   pickupTime: string;

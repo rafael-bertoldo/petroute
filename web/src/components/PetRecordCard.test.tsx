@@ -21,6 +21,7 @@ const record: PetRecord = {
   id: 'record-1',
   tutor: 'Ana',
   address: 'Rua das Flores, 10',
+  cep: null,
   pets: ['Rex'],
   pickupDate: '2026-12-03',
   pickupTime: '14:30',
@@ -324,7 +325,7 @@ describe('PetRecordCard compact summary', () => {
     expect(screen.getByText('Portão azul')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Editar endereço' }));
-    expect((screen.getByLabelText('Endereço') as HTMLInputElement).value).toBe('Rua das Flores, 10');
+    expect((screen.getByLabelText('Logradouro') as HTMLInputElement).value).toBe('Rua das Flores, 10');
   });
 
   it('keeps the delete action only inside the details modal', () => {

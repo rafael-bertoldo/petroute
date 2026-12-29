@@ -18,6 +18,11 @@ import {
 import { useAppStateContext } from '../hooks/AppStateProvider';
 import { formatPickupDate, getTodayIsoDate } from '../date';
 import { findActiveSameStreetRecords } from '../streetMatch';
+import AddressFieldsGroup from '../address/AddressFieldsGroup';
+import { cepDigitsFromMasked } from '../address/cep';
+import { composeAddress } from '../address/composeAddress';
+import { seedAddressFieldsFromComposed } from '../address/seedAddressFieldsFromComposed';
+import { EMPTY_ADDRESS_FIELDS, type AddressFieldValues } from '../address/types';
 import type { CreateRecordInput, DeliveryFeeSuggestion, PaymentStatus, PetRecord } from '../types';
 
 const SAVE_ERROR_MESSAGE = 'Não foi possível salvar o cadastro.';
@@ -176,7 +181,7 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
   ) {
     const { state } = useAppStateContext();
     const [tutor, setTutor] = useState('');
-    const [address, setAddress] = useState('');
+    const [addressFields, setAddressFields] = useState<AddressFieldValues>(EMPTY_ADDRESS_FIELDS);
     const [pets, setPets] = useState<string[]>(['']);
     const [pickupDate, setPickupDate] = useState(defaultPickupDate ?? '');
     const [pickupTime, setPickupTime] = useState('');
@@ -207,9 +212,11 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
     deliveryFeeTouchedRef.current = deliveryFeeTouched;
     const feeSuggestionRequestRef = useRef(0);
 
+    const composedAddress = useMemo(() => composeAddress(addressFields), [addressFields]);
+
     const isDirty =
       tutor !== '' ||
-      address !== '' ||
+      composedAddress !== '' ||
       pets.length !== 1 ||
       pets[0] !== '' ||
       pickupDate !== (defaultPickupDate ?? '') ||
@@ -250,7 +257,7 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
     }, [saving, focusTutorAfterSave]);
 
     useEffect(() => {
-      const trimmed = address.trim();
+      const trimmed = composedAddress.trim();
       if (trimmed.length < 5) {
         setFeeSuggestion(null);
         setFeeSuggestionError(null);
@@ -287,7 +294,7 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
       return () => {
         window.clearTimeout(timer);
       };
-    }, [address]);
+    }, [composedAddress]);
 
     function updateSaving(next: boolean): void {
       savingRef.current = next;
@@ -310,7 +317,7 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
 
     function resetForm(): void {
       setTutor('');
-      setAddress('');
+      setAddressFields(EMPTY_ADDRESS_FIELDS);
       setPets(['']);
       setPickupDate(defaultPickupDateRef.current ?? '');
       pickupDateTouchedRef.current = false;
@@ -336,8 +343,8 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
     );
 
     const sameStreetMatches = useMemo(
-      () => findActiveSameStreetRecords(state?.items ?? [], address, getTodayIsoDate()),
-      [address, state?.items],
+      () => findActiveSameStreetRecords(state?.items ?? [], composedAddress, getTodayIsoDate()),
+      [composedAddress, state?.items],
     );
 
     const filteredTutorSuggestions = useMemo(() => {
@@ -383,7 +390,7 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
 
     function handleSelectTutorSuggestion(suggestion: TutorSuggestion): void {
       setTutor(suggestion.tutor);
-      setAddress(suggestion.address);
+      setAddressFields(seedAddressFieldsFromComposed(suggestion.address, null));
       setPets(suggestion.pets.length > 0 ? [...suggestion.pets] : ['']);
       clearFieldError('tutor');
       clearFieldError('address');
@@ -432,12 +439,6 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
       }
     }
 
-    function handleAddressChange(value: string): void {
-      setAddress(value);
-      clearFieldError('address');
-      clearStatus();
-    }
-
     function handlePickupDateChange(value: string): void {
       pickupDateTouchedRef.current = true;
       setPickupDate(value);
@@ -480,7 +481,8 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
       const parsedFee = trimmedFee === '' ? null : Number(trimmedFee);
       const input: CreateRecordInput = {
         tutor: tutor.trim(),
-        address: address.trim(),
+        address: composedAddress.trim(),
+        cep: cepDigitsFromMasked(addressFields.cep),
         pets: pets.map((pet) => pet.trim()),
         pickupDate,
         pickupTime,
@@ -602,36 +604,28 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
           )}
         </div>
 
-        <div className="form-field">
-          <label htmlFor={`${idPrefix}-address`}>Endereço</label>
-          <input
-            id={`${idPrefix}-address`}
-            name="address"
-            type="text"
-            value={address}
-            onChange={(event) => handleAddressChange(event.target.value)}
-            aria-invalid={Boolean(fieldErrors.address)}
-            aria-describedby={fieldErrors.address ? `${idPrefix}-address-error` : undefined}
-            disabled={saving}
-          />
-          {fieldErrors.address && (
-            <span className="field-error" id={`${idPrefix}-address-error`} role="alert">
-              {fieldErrors.address}
-            </span>
-          )}
-          {sameStreetMatches.length > 0 && (
-            <div className="same-street-warning" role="status">
-              <p className="same-street-warning-title">Já existe coleta ativa nesta rua. Vale tentar encaixar no mesmo dia e horário.</p>
-              <ul className="same-street-warning-list">
-                {sameStreetMatches.map((match) => (
-                  <li key={match.id}>
-                    {match.tutor} · {match.pets.join(', ')} · {formatPickupDate(match.pickupDate)} · {match.pickupTime || 'horário não informado'}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </div>
+        <AddressFieldsGroup
+          idPrefix={idPrefix}
+          fields={addressFields}
+          onFieldsChange={setAddressFields}
+          disabled={saving}
+          addressError={fieldErrors.address}
+          onClearAddressError={() => clearFieldError('address')}
+          afterFields={
+            sameStreetMatches.length > 0 ? (
+              <div className="same-street-warning" role="status">
+                <p className="same-street-warning-title">Já existe coleta ativa nesta rua. Vale tentar encaixar no mesmo dia e horário.</p>
+                <ul className="same-street-warning-list">
+                  {sameStreetMatches.map((match) => (
+                    <li key={match.id}>
+                      {match.tutor} · {match.pets.join(', ')} · {formatPickupDate(match.pickupDate)} · {match.pickupTime || 'horário não informado'}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null
+          }
+        />
         </section>
 
         <section className="form-section" aria-labelledby={`${idPrefix}-section-pickup`}>
