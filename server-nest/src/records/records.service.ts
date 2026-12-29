@@ -15,6 +15,12 @@ import { ShopService } from '../shop/shop.service';
 import { resolveShopIdOrDefault } from '../shop/resolve-shop-id';
 import { resolveDeliveryFee } from '../shop-settings/shop-settings.validation';
 
+function normalizeRecordCep(cep: string | null | undefined): string | null {
+  if (cep == null) return null;
+  const digits = String(cep).replace(/\D/g, '');
+  return digits.length > 0 ? digits : null;
+}
+
 @Injectable()
 export class RecordsService {
   private readonly logger = new Logger(RecordsService.name);
@@ -276,7 +282,12 @@ export class RecordsService {
 
       const addressChanged = typeof existing.address === 'string'
         && existing.address.trim() !== patch.address;
-      const resolvedDestination = addressChanged
+      const cepChanged = patch.cep !== undefined
+        && normalizeRecordCep(patch.cep) !== normalizeRecordCep(existing.cep);
+      // Recalc when address changes, or when CEP is newly set/changed even if
+      // the visible address text is unchanged (legacy fix / unavailable retry).
+      const shouldResolveDestination = addressChanged || cepChanged;
+      const resolvedDestination = shouldResolveDestination
         ? await this.resolveDestinationForSave(patch.address, resolvedShopId)
         : null;
       const estimate = resolvedDestination?.estimate ?? null;
@@ -292,8 +303,8 @@ export class RecordsService {
         deliveryFeeAmount: this.toDecimalMoney(patch.deliveryFeeAmount),
         pickupDate: patch.pickupDate,
         pickupTime: patch.pickupTime,
-        ...(addressChanged ? this.estimatePersistenceData(estimate) : {}),
-        ...(addressChanged ? this.geocodePersistenceData(geocode) : {}),
+        ...(shouldResolveDestination ? this.estimatePersistenceData(estimate) : {}),
+        ...(shouldResolveDestination ? this.geocodePersistenceData(geocode) : {}),
       };
       const written = await this.prisma.petRecord.updateMany({
         where: { id: existing.id, shopId: resolvedShopId },

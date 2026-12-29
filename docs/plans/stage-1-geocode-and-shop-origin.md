@@ -18,6 +18,18 @@ Provider query may differ:
 
 Tests: mocked Nominatim for Alvorada neighborhood mismatch / Águias fallback; neighborhood-kept when match needed; wrong-street rejection; city validation; RecordsService retries when only `cep` changes. Optional live Nominatim ≤1 req/s — report table including Águias.
 
+### Live Nominatim before/after (checked 2026-12-29, ≤1 req/s)
+
+“Before” = develop/prod full-string or neighborhood-kept only; “After” = neighborhood-first → no-neighborhood fallback + city/street validation (legacy never invents a city).
+
+| Case | Query sent | Live result | Before | After |
+|------|------------|-------------|--------|-------|
+| Águias legacy blob | `rua Aguias, 40- Jardim Algarve, RS, Brasil` | **empty** | unavailable | still legacy-only (no Alvorada invent); unavailable until CEP edit |
+| Legacy text + Alvorada kept | `rua Aguias, 40- Jardim Algarve, Alvorada, RS, Brasil` | **empty** | unavailable | n/a for structured path; do not treat as success by guessing |
+| CEP compose + nbhd | `Rua Águias, 40 - Jardim Algarve, Alvorada, RS, Brasil` | **empty** | unavailable | try next strategy |
+| CEP compose no nbhd | `Rua Águias, 40, Alvorada, RS, Brasil` | **hit** Rua Águias, Porto Verde, Algarve, Alvorada (~-30.0356312, -51.0770730) | not tried → unavailable | **used** → estimate + coords |
+| Edit: CEP only, same address | n/a (RecordsService) | — | skip recalc | **retry** geocode + estimate |
+
 ## B. Remove `STORE_ADDRESS`
 
 - Remove runtime hard-coded Av. Dona Adda… from estimator, ShopService, Settings placeholder, docs describing fixed origin. Neutral example elsewhere. No edits to applied migrations.

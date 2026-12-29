@@ -69,6 +69,27 @@ describe('isPetRecord', () => {
     ).toBe(true);
   });
 
+  it('accepts null estimates and ignores stripped estimatedOriginAddress if present', () => {
+    expect(
+      isPetRecord(
+        makeRecord({
+          estimatedRoundTripDistanceKm: null,
+          estimatedRoundTripDurationMin: null,
+        }),
+      ),
+    ).toBe(true);
+    // Wire strips estimatedOriginAddress; if an older payload still includes it, guard must not reject.
+    expect(
+      isPetRecord({
+        ...makeRecord({
+          estimatedRoundTripDistanceKm: null,
+          estimatedRoundTripDurationMin: null,
+        }),
+        estimatedOriginAddress: null,
+      } as PetRecord),
+    ).toBe(true);
+  });
+
   it('rejects records missing required wire fields', () => {
     const { completed, ...withoutCompleted } = makeRecord();
     expect(completed).toBe(false);

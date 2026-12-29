@@ -287,6 +287,81 @@ describe('RecordsService', () => {
     expect(result.estimatedRoundTripDurationMin).toBe(20);
   });
 
+  it('retries estimate and coords when unavailable record gets only a CEP added (same address)', async () => {
+    const date = new Date('2026-12-03T21:00:00.000Z');
+    const existing = {
+      id: '1',
+      shopId: 'shop-1',
+      address: 'Rua Águias, 40 - Jardim Algarve, Alvorada',
+      cep: null as string | null,
+      pickupStatus: 'pendente',
+      returnStatus: 'pendente',
+      estimatedDistanceKm: null,
+      estimatedDurationMin: null,
+      estimatedOriginAddress: 'Loja PetRoute',
+      estimatedProvider: 'unavailable',
+      latitude: null,
+      longitude: null,
+      geocodedAt: null,
+    };
+    const estimate = {
+      estimatedDistanceKm: 9.5,
+      estimatedDurationMin: 18,
+      estimatedRoundTripDistanceKm: 19,
+      estimatedRoundTripDurationMin: 36,
+      estimatedOriginAddress: 'Loja PetRoute',
+      estimatedProvider: 'osrm-nominatim' as const,
+    };
+    const prisma = {
+      petRecord: {
+        findFirst: jest.fn().mockResolvedValue(existing),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+    };
+    const estimator = {
+      estimate: jest.fn().mockResolvedValue(estimate),
+      geocodeAddress: jest.fn().mockResolvedValue({ latitude: -30.0356, longitude: -51.0771 }),
+    };
+    const { realtime, push, shop, now } = makeDeps();
+    const service = new RecordsService(prisma as never, realtime as never, push as never, estimator as never, shop as never);
+    (service as any).now = now;
+
+    const result = await service.updateDetails('1', {
+      address: 'Rua Águias, 40 - Jardim Algarve, Alvorada',
+      cep: '94858570',
+      pets: ['Rex'],
+      observations: null,
+      paymentStatus: 'pago',
+      outstandingAmount: null,
+      deliveryFeeAmount: null,
+      pickupDate: new Date('2026-12-10T00:00:00.000Z'),
+      pickupTime: '16:15',
+    });
+
+    expect(estimator.geocodeAddress).toHaveBeenCalledWith(
+      'Rua Águias, 40 - Jardim Algarve, Alvorada',
+      expect.any(Object),
+    );
+    expect(estimator.estimate).toHaveBeenCalledWith(
+      'Rua Águias, 40 - Jardim Algarve, Alvorada',
+      'Rua Exemplo, 100 - Centro, Porto Alegre',
+      expect.any(Object),
+    );
+    expect(prisma.petRecord.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        cep: '94858570',
+        address: 'Rua Águias, 40 - Jardim Algarve, Alvorada',
+        estimatedDistanceKm: 9.5,
+        estimatedDurationMin: 18,
+        estimatedProvider: 'osrm-nominatim',
+        latitude: -30.0356,
+        longitude: -51.0771,
+      }),
+    }));
+    expect(result.estimatedRoundTripDistanceKm).toBe(19);
+    expect(result.cep).toBe('94858570');
+  });
+
   it('persists null estimate when address changes but estimator is unavailable (no failure)', async () => {
     const date = new Date('2026-12-03T21:00:00.000Z');
     const existing = { id: '1', shopId: 'shop-1', address: 'Rua Antiga', pickupStatus: 'pendente', returnStatus: 'pendente', estimatedDistanceKm: 7, estimatedDurationMin: 10, estimatedOriginAddress: 'Loja PetRoute', estimatedProvider: 'osrm-nominatim' };
