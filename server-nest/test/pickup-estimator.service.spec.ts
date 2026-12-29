@@ -1,9 +1,17 @@
 import {
   PickupEstimatorService,
   citiesMatch,
+  expandPortugueseNumberWords,
   parseDisplayAddress,
   streetsCompatible,
 } from '../src/records/pickup-estimator.service';
+import {
+  NOMINATIM_AGUIAS_ALVORADA,
+  NOMINATIM_ASSIS_BRASIL_POA,
+  NOMINATIM_HIT_WITHOUT_ADDRESS,
+  NOMINATIM_INDEPENDENCIA_WRONG,
+  NOMINATIM_VINTE_QUATRO_POA,
+} from './fixtures/nominatim-live-samples';
 
 const SHOP_ORIGIN = 'Rua Loja, 1 - Centro, Porto Alegre';
 
@@ -26,6 +34,13 @@ describe('PickupEstimatorService', () => {
     });
     global.fetch = fn as typeof fetch;
     return fn;
+  }
+
+  function expectAddressDetails(fetchMock: jest.Mock, callIndex = 0) {
+    const url = new URL(String(fetchMock.mock.calls[callIndex][0]));
+    expect(url.searchParams.get('addressdetails')).toBe('1');
+    expect(url.searchParams.get('format')).toBe('jsonv2');
+    expect(url.searchParams.get('countrycodes')).toBe('br');
   }
 
   function nominatimHit(overrides: {
@@ -145,24 +160,17 @@ describe('PickupEstimatorService', () => {
     const address = 'Rua Águias, 40 - Jardim Algarve, Alvorada';
     const fetchMock = mockFetchSequence([
       { ok: true, json: [] }, // with neighborhood (Jardim Algarve) — live Nominatim often empty
-      {
-        ok: true,
-        json: nominatimHit({
-          lat: '-30.0356',
-          lon: '-51.0771',
-          road: 'Rua Águias',
-          city: 'Alvorada',
-          display_name: 'Rua Águias, Porto Verde / Algarve, Alvorada, RS, Brasil',
-        }),
-      },
+      { ok: true, json: [NOMINATIM_AGUIAS_ALVORADA] },
       { ok: true, json: [{ lat: '-30.0', lon: '-51.2' }] },
-      { ok: true, json: { code: 'Ok', routes: [{ distance: 9500, duration: 1100 }] } },
+      { ok: true, json: { code: 'Ok', routes: [{ distance: 9100, duration: 1100 }] } },
     ]);
     const service = new PickupEstimatorService();
 
     const result = await service.estimate(address, SHOP_ORIGIN);
     expect(result.estimatedProvider).toBe('osrm-nominatim');
-    expect(result.estimatedDistanceKm).toBe(9.5);
+    expect(result.estimatedDistanceKm).toBe(9.1);
+    expectAddressDetails(fetchMock, 0);
+    expectAddressDetails(fetchMock, 1);
 
     const withNbhd = decodeURIComponent(new URL(String(fetchMock.mock.calls[0][0])).searchParams.get('q') ?? '');
     const withoutNbhd = decodeURIComponent(new URL(String(fetchMock.mock.calls[1][0])).searchParams.get('q') ?? '');
@@ -170,6 +178,45 @@ describe('PickupEstimatorService', () => {
     expect(withNbhd).toContain('Alvorada');
     expect(withoutNbhd).toBe('Rua Águias, 40, Alvorada, RS, Brasil');
     expect(withoutNbhd).not.toContain('Jardim Algarve');
+  });
+
+  it('rejects structured hits that lack address details (addressdetails missing)', async () => {
+    const address = 'Rua Águias, 40 - Jardim Algarve, Alvorada';
+    mockFetchSequence([
+      { ok: true, json: [NOMINATIM_HIT_WITHOUT_ADDRESS] },
+      { ok: true, json: [NOMINATIM_HIT_WITHOUT_ADDRESS] },
+      { ok: true, json: [NOMINATIM_HIT_WITHOUT_ADDRESS] },
+    ]);
+    const service = new PickupEstimatorService();
+    await expect(service.geocodeAddress(address)).resolves.toBeNull();
+  });
+
+  it('accepts Vinte e Quatro de Outubro when OSM names the road 24 de Outubro', async () => {
+    const address = 'Rua Vinte e Quatro de Outubro, 500 - Auxiliadora, Porto Alegre';
+    const fetchMock = mockFetchSequence([
+      { ok: true, json: [] },
+      { ok: true, json: [NOMINATIM_VINTE_QUATRO_POA] },
+    ]);
+    const service = new PickupEstimatorService();
+    await expect(service.geocodeAddress(address)).resolves.toEqual({
+      latitude: -30.0251282,
+      longitude: -51.2014566,
+    });
+    expectAddressDetails(fetchMock, 1);
+  });
+
+  it('Assis Brasil shop-style string uses legacy path and accepts a live-shaped hit', async () => {
+    const legacy = 'Av. Assis Brasil, 3000, Porto Alegre - RS, 91110-000';
+    expect(parseDisplayAddress(legacy).kind).toBe('legacy');
+    const fetchMock = mockFetchSequence([{ ok: true, json: [NOMINATIM_ASSIS_BRASIL_POA] }]);
+    const service = new PickupEstimatorService();
+    await expect(service.geocodeAddress(legacy)).resolves.toEqual({
+      latitude: -30.002205,
+      longitude: -51.1343675,
+    });
+    const query = decodeURIComponent(new URL(String(fetchMock.mock.calls[0][0])).searchParams.get('q') ?? '');
+    expect(query).toBe(`${legacy}, RS, Brasil`);
+    expectAddressDetails(fetchMock, 0);
   });
 
   it('Águias legacy without city: does not invent a city in the Nominatim query', async () => {
@@ -215,24 +262,16 @@ describe('PickupEstimatorService', () => {
 
   it('rejects clearly wrong street (Independência vs Maringá)', async () => {
     const address = 'Rua Maringá, 100 - Centro, Porto Alegre';
-    mockFetchSequence([
-      {
-        ok: true,
-        json: nominatimHit({
-          lat: '-30.03',
-          lon: '-51.2',
-          road: 'Rua Independência',
-          city: 'Porto Alegre',
-        }),
-      },
-      { ok: true, json: [] },
-      { ok: true, json: [] },
-      { ok: true, json: [{ lat: '-30.0', lon: '-51.2' }] },
+    const fetchMock = mockFetchSequence([
+      { ok: true, json: [NOMINATIM_INDEPENDENCIA_WRONG] },
+      { ok: true, json: [NOMINATIM_INDEPENDENCIA_WRONG] },
+      { ok: true, json: [NOMINATIM_INDEPENDENCIA_WRONG] },
     ]);
     const service = new PickupEstimatorService();
 
     const coords = await service.geocodeAddress(address);
     expect(coords).toBeNull();
+    expectAddressDetails(fetchMock, 0);
   });
 
   it('geocodeAddress uses the same destination resolution as estimate', async () => {
@@ -343,6 +382,23 @@ describe('parseDisplayAddress', () => {
       city: 'Alvorada',
     });
   });
+
+  it('accepts s/n house numbers as structured', () => {
+    expect(parseDisplayAddress('Rua X, s/n - Centro, Porto Alegre')).toEqual({
+      kind: 'structured',
+      street: 'Rua X',
+      number: 's/n',
+      neighborhood: 'Centro',
+      city: 'Porto Alegre',
+    });
+  });
+
+  it('keeps Assis Brasil UF/CEP shop shape on the legacy path', () => {
+    expect(parseDisplayAddress('Av. Assis Brasil, 3000, Porto Alegre - RS, 91110-000')).toEqual({
+      kind: 'legacy',
+      query: 'Av. Assis Brasil, 3000, Porto Alegre - RS, 91110-000',
+    });
+  });
 });
 
 describe('geocode validation helpers', () => {
@@ -356,5 +412,20 @@ describe('geocode validation helpers', () => {
     expect(streetsCompatible('Rua Maringá', '100', 'Rua Independência', '')).toBe(false);
     expect(streetsCompatible('Rua das Flores', '10', 'Rua das Flores', '')).toBe(true);
     expect(streetsCompatible('Avenida Brasil', '200', 'Av Brasil', '')).toBe(true);
+  });
+
+  it('equates written-out street numbers with digits', () => {
+    expect(expandPortugueseNumberWords('Rua Vinte e Quatro de Outubro')).toContain('24');
+    expect(
+      streetsCompatible(
+        'Rua Vinte e Quatro de Outubro',
+        '500',
+        'Rua 24 de Outubro',
+        NOMINATIM_VINTE_QUATRO_POA.display_name,
+      ),
+    ).toBe(true);
+    expect(
+      streetsCompatible('Rua Maringá', '300', 'Rua Independência', NOMINATIM_INDEPENDENCIA_WRONG.display_name),
+    ).toBe(false);
   });
 });

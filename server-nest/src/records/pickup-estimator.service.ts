@@ -203,6 +203,8 @@ export class PickupEstimatorService {
       format: 'jsonv2',
       limit: '5',
       countrycodes: 'br',
+      // Required so hit.address (city/road) is present for validation.
+      addressdetails: '1',
       ...params,
     });
     const response = await fetch(`https://nominatim.openstreetmap.org/search?${search}`, {
@@ -261,22 +263,52 @@ export class PickupEstimatorService {
   }
 }
 
+const HOUSE_NUMBER_RE = /^(?:\d+[A-Za-z]?|s\/n)$/i;
+const CEP_RE = /^\d{5}-?\d{3}$/;
+const UF_RE = /^[A-Za-z]{2}$/;
+
+/**
+ * Only treat as structured when the string clearly matches reception compose:
+ * `{logradouro}, {numero} - {bairro}, {cidade}`. Ambiguous legacy shapes
+ * (UF/CEP suffixes, comma-separated city-UF, etc.) stay on the legacy path.
+ */
 export function parseDisplayAddress(address: string): ParsedDisplayAddress {
   const trimmed = address.trim().replace(/\s+/g, ' ');
-  const match = /^(.+),\s*([^-]+?)\s*-\s*([^,]+),\s*(.+)$/.exec(trimmed);
+  const match = /^([^,]+),\s*([^-]+?)\s*-\s*([^,]+),\s*(.+)$/.exec(trimmed);
   if (!match) {
     return { kind: 'legacy', query: trimmed };
   }
-  const [, street, number, neighborhood, city] = match;
-  if (!street?.trim() || !number?.trim() || !neighborhood?.trim() || !city?.trim()) {
+  const street = match[1]?.trim() ?? '';
+  const number = match[2]?.trim() ?? '';
+  const neighborhood = match[3]?.trim() ?? '';
+  const city = match[4]?.trim() ?? '';
+  if (!street || !number || !neighborhood || !city) {
+    return { kind: 'legacy', query: trimmed };
+  }
+  // Street must be a single logradouro segment (no nested commas).
+  if (street.includes(',')) {
+    return { kind: 'legacy', query: trimmed };
+  }
+  if (!HOUSE_NUMBER_RE.test(number)) {
+    return { kind: 'legacy', query: trimmed };
+  }
+  if (UF_RE.test(neighborhood) || CEP_RE.test(neighborhood)) {
+    return { kind: 'legacy', query: trimmed };
+  }
+  // City must not be UF/CEP, and must not look like "Porto Alegre - RS" leftovers.
+  if (UF_RE.test(city) || CEP_RE.test(city) || /-\s*[A-Za-z]{2}\b/.test(city) || CEP_RE.test(city.replace(/\s/g, ''))) {
+    return { kind: 'legacy', query: trimmed };
+  }
+  // Reject city tails that still embed postal/UF noise.
+  if (/,/.test(city) || /\bRS\b/i.test(city) || /\d{5}/.test(city)) {
     return { kind: 'legacy', query: trimmed };
   }
   return {
     kind: 'structured',
-    street: street.trim(),
-    number: number.trim(),
-    neighborhood: neighborhood.trim(),
-    city: city.trim(),
+    street,
+    number,
+    neighborhood,
+    city,
   };
 }
 
@@ -334,8 +366,74 @@ export function citiesMatch(expected: string, actual: string): boolean {
 const STREET_PREFIX_RE =
   /^(rua|r\.|av\.?|avenida|travessa|trav\.?|alameda|estrada|rodovia|praça|largo)\s+/i;
 
+/** Portuguese number words → digits (street names like "Vinte e Quatro" ↔ "24"). */
+const PT_ONES: Record<string, number> = {
+  zero: 0,
+  um: 1,
+  uma: 1,
+  dois: 2,
+  duas: 2,
+  tres: 3,
+  quatro: 4,
+  cinco: 5,
+  seis: 6,
+  sete: 7,
+  oito: 8,
+  nove: 9,
+  dez: 10,
+  onze: 11,
+  doze: 12,
+  treze: 13,
+  quatorze: 14,
+  catorze: 14,
+  quinze: 15,
+  dezesseis: 16,
+  dezessete: 17,
+  dezoito: 18,
+  dezenove: 19,
+};
+
+const PT_TENS: Record<string, number> = {
+  vinte: 20,
+  trinta: 30,
+  quarenta: 40,
+  cinquenta: 50,
+  sessenta: 60,
+  setenta: 70,
+  oitenta: 80,
+  noventa: 90,
+};
+
+export function expandPortugueseNumberWords(input: string): string {
+  const raw = stripAccents(input).toLowerCase();
+  const tokens = raw.split(/\s+/).filter(Boolean);
+  const out: string[] = [];
+  for (let i = 0; i < tokens.length; i += 1) {
+    const t = tokens[i];
+    if (Object.prototype.hasOwnProperty.call(PT_TENS, t)) {
+      let value = PT_TENS[t];
+      if (tokens[i + 1] === 'e' && tokens[i + 2] && Object.prototype.hasOwnProperty.call(PT_ONES, tokens[i + 2])) {
+        value += PT_ONES[tokens[i + 2]];
+        i += 2;
+      }
+      out.push(String(value));
+      continue;
+    }
+    if (Object.prototype.hasOwnProperty.call(PT_ONES, t)) {
+      out.push(String(PT_ONES[t]));
+      continue;
+    }
+    if (t === 'e') {
+      // Drop connective when it did not bind a tens+ones pair above.
+      continue;
+    }
+    out.push(t);
+  }
+  return out.join(' ');
+}
+
 function normalizeStreetKey(street: string): string {
-  let value = stripAccents(street).toLowerCase();
+  let value = expandPortugueseNumberWords(street);
   value = value.replace(STREET_PREFIX_RE, '');
   value = value.replace(/[^\p{L}\p{N}\s]/gu, ' ');
   value = value.replace(/\s+/g, ' ').trim();
@@ -345,17 +443,21 @@ function normalizeStreetKey(street: string): string {
 function significantTokens(key: string): string[] {
   return key
     .split(/\s+/)
-    .filter((token) => token.length > 2 && !/^\d+$/.test(token));
+    .filter((token) => token.length > 0 && !/^(de|da|do|das|dos|e)$/i.test(token));
 }
 
+/**
+ * Compare logradouro names. House number is not part of the street identity
+ * (OSM `road` rarely includes it). Written numbers and digits are equivalent.
+ */
 export function streetsCompatible(
   expectedStreet: string,
-  expectedNumber: string,
+  _expectedNumber: string,
   resultRoad: string,
   displayName: string,
 ): boolean {
-  const expectedKey = normalizeStreetKey(`${expectedStreet} ${expectedNumber}`);
-  const actualKey = normalizeStreetKey(resultRoad || displayName);
+  const expectedKey = normalizeStreetKey(expectedStreet);
+  const actualKey = normalizeStreetKey(resultRoad || displayName.split(',')[0] || '');
   if (!expectedKey || !actualKey) return false;
 
   if (expectedKey === actualKey) return true;
@@ -372,27 +474,19 @@ export function streetsCompatible(
   );
   if (!shared.length) return false;
 
-  const expectedCore = expectedTokens.join(' ');
-  const actualCore = actualTokens.join(' ');
-  if (expectedCore !== actualCore) {
-    const onlyInExpected = expectedTokens.filter((t) => !shared.includes(t));
-    const onlyInActual = actualTokens.filter((t) => !shared.some((s) => t === s || t.includes(s)));
-    if (onlyInExpected.length && onlyInActual.length) {
-      const distinct = onlyInExpected.some((a) =>
-        onlyInActual.some((b) => !a.includes(b) && !b.includes(a)),
-      );
-      if (distinct) return false;
-    }
+  const onlyInExpected = expectedTokens.filter((t) => !shared.includes(t));
+  const onlyInActual = actualTokens.filter((t) => !shared.some((s) => t === s || t.includes(s) || s.includes(t)));
+  if (onlyInExpected.length && onlyInActual.length) {
+    const distinct = onlyInExpected.some((a) =>
+      onlyInActual.some((b) => a !== b && !a.includes(b) && !b.includes(a)),
+    );
+    if (distinct) return false;
   }
 
-  const expectedDigits = (expectedStreet + expectedNumber).match(/\d+/g) ?? [];
-  const actualDigits = (resultRoad + displayName).match(/\d+/g) ?? [];
-  if (expectedDigits.length && actualDigits.length) {
-    const expectedJoined = expectedDigits.join('');
-    const hasOverlap = actualDigits.some((d) => expectedJoined.includes(d));
-    if (!hasOverlap && !actualKey.includes(expectedNumber.replace(/\D/g, ''))) {
-      return false;
-    }
+  // Require overlapping significant tokens covering most of the shorter name.
+  const shorter = Math.min(expectedTokens.length, actualTokens.length);
+  if (shared.length < Math.max(1, Math.ceil(shorter * 0.6))) {
+    return false;
   }
 
   return true;
