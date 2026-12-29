@@ -173,4 +173,51 @@ describe('useAddressCepLookup', () => {
     expect(fields.logradouro).not.toContain('Porto Alegre');
     expect(fields.numero.startsWith('50')).toBe(true);
   });
+
+  it('treats city-only ViaCEP as city_wide and keeps persisted cep outcome', async () => {
+    let fields = {
+      ...EMPTY_ADDRESS_FIELDS,
+      cep: '90000-000',
+      logradouro: 'Rua salva',
+      bairro: 'Bairro salvo',
+    };
+    let autofilled = {
+      logradouro: true,
+      bairro: true,
+      cidade: false,
+      uf: false,
+    };
+
+    const fetchImpl = vi.fn(async () =>
+      viaCepResponse({
+        logradouro: '',
+        bairro: '',
+        localidade: 'Porto Alegre',
+        uf: 'RS',
+      }),
+    );
+
+    const onFieldsChange = vi.fn((next: typeof fields) => {
+      fields = next;
+    });
+    const onAutofilledChange = vi.fn((next: typeof autofilled) => {
+      autofilled = next;
+    });
+
+    const { result } = renderHook(() =>
+      useAddressCepLookup({
+        fields,
+        onFieldsChange,
+        autofilled,
+        onAutofilledChange,
+        fetchImpl: fetchImpl as typeof fetch,
+      }),
+    );
+
+    await waitFor(() => expect(fields.cidade).toBe('Porto Alegre'));
+    expect(fields.logradouro).toBe('');
+    expect(fields.bairro).toBe('');
+    expect(result.current.statusHint).toContain('geral da cidade');
+    expect(result.current.getPersistedCep()).toBe('90000000');
+  });
 });

@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  applyViaCepCityWide,
+  applyViaCepWithProvenance,
   clearAutofilledLocalityFields,
   EMPTY_AUTOFILL_FLAGS,
   extractLegacyNumero,
   isViaCepLocalityPartial,
+  localityAutofillFlagsFromSeed,
+  parseLegacyBlobStreetParts,
 } from './autofillProvenance';
 import { resolvePersistedCep } from './resolvePersistedCep';
 import { EMPTY_ADDRESS_FIELDS } from './types';
@@ -70,6 +74,93 @@ describe('isViaCepLocalityPartial', () => {
         uf: 'RS',
       }),
     ).toBe(false);
+  });
+});
+
+describe('parseLegacyBlobStreetParts', () => {
+  it('splits apto complement after confident número', () => {
+    expect(parseLegacyBlobStreetParts('Rua X, 50, apto 302 - Centro, Porto Alegre')).toEqual({
+      streetName: 'Rua X',
+      numero: '50',
+      complement: 'apto 302',
+      numeroUncertain: false,
+    });
+  });
+
+  it('reads número glued to complement in one segment', () => {
+    expect(parseLegacyBlobStreetParts('Rua X, 50 apto 302, Centro, Porto Alegre')).toEqual({
+      streetName: 'Rua X',
+      numero: '50',
+      complement: 'apto 302',
+      numeroUncertain: false,
+    });
+  });
+});
+
+describe('localityAutofillFlagsFromSeed', () => {
+  it('marks non-empty locality fields when reopening with cep', () => {
+    const fields = {
+      ...EMPTY_ADDRESS_FIELDS,
+      logradouro: 'Rua A',
+      bairro: 'Centro',
+      cidade: 'Porto Alegre',
+      uf: 'RS',
+    };
+    expect(localityAutofillFlagsFromSeed(fields, true)).toEqual({
+      logradouro: true,
+      bairro: true,
+      cidade: true,
+      uf: true,
+    });
+    expect(localityAutofillFlagsFromSeed(fields, false)).toEqual(EMPTY_AUTOFILL_FLAGS);
+  });
+});
+
+describe('applyViaCepCityWide', () => {
+  it('clears only autofilled street and neighborhood while filling city', () => {
+    const fields = {
+      ...EMPTY_ADDRESS_FIELDS,
+      logradouro: 'Via Autofill',
+      bairro: 'Bairro Autofill',
+      numero: '10',
+      cidade: 'Outra',
+    };
+    const autofilled = {
+      logradouro: true,
+      bairro: true,
+      cidade: true,
+      uf: false,
+    };
+    const { fields: next, autofilled: nextAutofill } = applyViaCepCityWide(fields, autofilled, {
+      logradouro: '',
+      bairro: '',
+      localidade: 'Porto Alegre',
+      uf: 'RS',
+    });
+    expect(next.logradouro).toBe('');
+    expect(next.bairro).toBe('');
+    expect(next.cidade).toBe('Porto Alegre');
+    expect(next.numero).toBe('10');
+    expect(nextAutofill.logradouro).toBe(false);
+    expect(nextAutofill.cidade).toBe(true);
+  });
+});
+
+describe('applyViaCepWithProvenance legacy complement', () => {
+  it('returns observations append fragment for legacy blob', () => {
+    const { fields, legacyMeta } = applyViaCepWithProvenance(
+      { ...EMPTY_ADDRESS_FIELDS, logradouro: 'Rua X, 50, apto 302 - Centro, Porto Alegre' },
+      EMPTY_AUTOFILL_FLAGS,
+      {
+        logradouro: 'Rua Via',
+        bairro: 'Centro',
+        localidade: 'Porto Alegre',
+        uf: 'RS',
+      },
+      { legacyLogradouroBlob: true },
+    );
+    expect(fields.numero).toBe('50');
+    expect(legacyMeta?.observationsAppend).toBe('apto 302');
   });
 });
 

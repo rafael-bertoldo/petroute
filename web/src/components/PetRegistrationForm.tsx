@@ -21,6 +21,11 @@ import { findActiveSameStreetRecords } from '../streetMatch';
 import AddressFieldsGroup, { type AddressFieldsGroupHandle } from '../address/AddressFieldsGroup';
 import { cepForCreateOrUpdatePayload } from '../address/cepForPayload';
 import { composeAddress } from '../address/composeAddress';
+import { appendObservationsFragment } from '../address/appendObservations';
+import {
+  EMPTY_AUTOFILL_FLAGS,
+  localityAutofillFlagsFromSeed,
+} from '../address/autofillProvenance';
 import {
   isLegacyLogradouroBlob,
   seedAddressFieldsFromComposed,
@@ -191,6 +196,7 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
       address: string;
       cep: string | null;
     } | null>(null);
+    const [addressSeedKey, setAddressSeedKey] = useState('initial');
     const [pets, setPets] = useState<string[]>(['']);
     const [pickupDate, setPickupDate] = useState(defaultPickupDate ?? '');
     const [pickupTime, setPickupTime] = useState('');
@@ -223,12 +229,20 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
     const feeSuggestionRequestRef = useRef(0);
 
     const composedAddress = useMemo(() => composeAddress(addressFields), [addressFields]);
-    const legacyLogradouroBlob = useMemo(
-      () =>
-        addressSeedSource !== null &&
-        isLegacyLogradouroBlob(addressSeedSource.address, addressSeedSource.cep, addressFields),
-      [addressSeedSource, addressFields],
-    );
+    const legacyLogradouroBlob = useMemo(() => {
+      if (addressSeedSource) {
+        return isLegacyLogradouroBlob(addressSeedSource.address, addressSeedSource.cep, addressFields);
+      }
+      return isLegacyLogradouroBlob(addressFields.logradouro, null, addressFields);
+    }, [addressSeedSource, addressFields]);
+
+    const addressGroupAutofillSeed = useMemo(() => {
+      if (!addressSeedSource?.cep) return EMPTY_AUTOFILL_FLAGS;
+      return localityAutofillFlagsFromSeed(
+        seedAddressFieldsFromComposed(addressSeedSource.address, addressSeedSource.cep),
+        true,
+      );
+    }, [addressSeedSource]);
 
     const isDirty =
       tutor !== '' ||
@@ -408,6 +422,7 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
     function handleSelectTutorSuggestion(suggestion: TutorSuggestion): void {
       setTutor(suggestion.tutor);
       setAddressSeedSource({ address: suggestion.address, cep: suggestion.cep });
+      setAddressSeedKey(`tutor-${suggestion.tutor}-${suggestion.cep ?? 'legacy'}`);
       setAddressFields(seedAddressFieldsFromComposed(suggestion.address, suggestion.cep));
       setPets(suggestion.pets.length > 0 ? [...suggestion.pets] : ['']);
       clearFieldError('tutor');
@@ -632,6 +647,12 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
           fields={addressFields}
           onFieldsChange={setAddressFields}
           legacyLogradouroBlob={legacyLogradouroBlob}
+          addressSeedKey={addressSeedKey}
+          localityAutofillSeed={addressGroupAutofillSeed}
+          deferLookupCepDigits={addressSeedSource?.cep ?? null}
+          onObservationsAppend={(fragment) =>
+            setObservations((current) => appendObservationsFragment(current, fragment))
+          }
           disabled={saving}
           addressError={fieldErrors.address}
           onClearAddressError={() => clearFieldError('address')}

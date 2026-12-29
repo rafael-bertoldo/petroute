@@ -25,6 +25,12 @@ export type AddressFieldsGroupProps = {
   afterFields?: ReactNode;
   fetchImpl?: typeof fetch;
   legacyLogradouroBlob?: boolean;
+  /** Bumps when parent reseeds address (reopen record, tutor suggestion). */
+  addressSeedKey?: string;
+  localityAutofillSeed?: LocalityAutofillFlags;
+  /** Persisted 8-digit CEP to defer lookup until the user changes CEP. */
+  deferLookupCepDigits?: string | null;
+  onObservationsAppend?: (fragment: string) => void;
 };
 
 const LOCALITY_FIELD_KEYS: LocalityAutofillKey[] = ['logradouro', 'bairro', 'cidade', 'uf'];
@@ -41,21 +47,39 @@ const AddressFieldsGroup = forwardRef<AddressFieldsGroupHandle, AddressFieldsGro
       afterFields,
       fetchImpl,
       legacyLogradouroBlob = false,
+      addressSeedKey,
+      localityAutofillSeed,
+      deferLookupCepDigits = null,
+      onObservationsAppend,
     },
     ref,
   ) {
     const groupId = useId();
     const numeroRef = useRef<HTMLInputElement>(null);
-    const [autofilled, setAutofilled] = useState<LocalityAutofillFlags>(EMPTY_AUTOFILL_FLAGS);
-    const { loading, statusHint, focusNumeroAfterLookup, getPersistedCep } = useAddressCepLookup({
-      fields,
-      onFieldsChange,
-      autofilled,
-      onAutofilledChange: setAutofilled,
-      disabled,
-      fetchImpl,
-      legacyLogradouroBlob,
-    });
+    const [autofilled, setAutofilled] = useState<LocalityAutofillFlags>(
+      localityAutofillSeed ?? EMPTY_AUTOFILL_FLAGS,
+    );
+    const lastSeedKeyRef = useRef<string | undefined>(addressSeedKey);
+
+    useEffect(() => {
+      if (addressSeedKey === undefined) return;
+      if (lastSeedKeyRef.current === addressSeedKey) return;
+      lastSeedKeyRef.current = addressSeedKey;
+      setAutofilled(localityAutofillSeed ?? EMPTY_AUTOFILL_FLAGS);
+    }, [addressSeedKey, localityAutofillSeed]);
+
+    const { loading, statusHint, focusNumeroAfterLookup, getPersistedCep, notifyCepEditedByUser } =
+      useAddressCepLookup({
+        fields,
+        onFieldsChange,
+        autofilled,
+        onAutofilledChange: setAutofilled,
+        disabled,
+        fetchImpl,
+        legacyLogradouroBlob,
+        deferLookupCepDigits,
+        onObservationsAppend,
+      });
 
     useImperativeHandle(ref, () => ({ getPersistedCep }), [getPersistedCep]);
 
@@ -74,6 +98,9 @@ const AddressFieldsGroup = forwardRef<AddressFieldsGroupHandle, AddressFieldsGro
 
     function patchField<K extends keyof AddressFieldValues>(key: K, value: AddressFieldValues[K]): void {
       onClearAddressError?.();
+      if (key === 'cep') {
+        notifyCepEditedByUser();
+      }
       if (LOCALITY_FIELD_KEYS.includes(key as LocalityAutofillKey)) {
         setAutofilled((current) => markLocalityUserEdited(current, key as LocalityAutofillKey));
       }

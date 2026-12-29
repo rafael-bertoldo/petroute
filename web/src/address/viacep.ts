@@ -11,6 +11,12 @@ export const VIACEP_HINT_COPY: Record<ViaCepLookupFailureReason, string> = {
 
 export const VIACEP_LOADING_COPY = 'Buscando CEP…';
 
+export const VIACEP_CITY_WIDE_COPY =
+  'Este CEP é geral da cidade. Informe logradouro e bairro manualmente.';
+
+export const LEGACY_NUMERO_UNCERTAIN_COPY =
+  'Confira o número do endereço; não foi possível identificá-lo com segurança no texto antigo.';
+
 export const CEP_HELP_COPY = 'Informe o CEP para preencher logradouro, bairro, cidade e UF.';
 
 type FetchImpl = typeof fetch;

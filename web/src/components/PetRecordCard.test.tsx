@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PetRecord } from '../types';
 
@@ -365,6 +366,127 @@ describe('PetRecordCard compact summary', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Exibir detalhes' }));
     fireEvent.click(screen.getByRole('button', { name: 'Fechar detalhes' }));
     expect(screen.queryByRole('dialog', { name: 'Detalhes do cadastro' })).toBeNull();
+  });
+});
+
+function viaCepResponse(body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status: 200,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+const editablePendingRecord: PetRecord = {
+  ...record,
+  completed: false,
+  pickupStatus: 'pendente',
+  returnStatus: 'pendente',
+  address: 'Rua A, 10 - Centro, Porto Alegre',
+  cep: '90000000',
+  pickupTime: '14:30',
+};
+
+describe('PetRecordCard CEP address edit', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('replaces seeded autofilled street when CEP changes', async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.includes('91220000/')) {
+        return viaCepResponse({
+          logradouro: 'Rua Nova',
+          bairro: 'Bela Vista',
+          localidade: 'Porto Alegre',
+          uf: 'RS',
+        });
+      }
+      return viaCepResponse({});
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <PetRecordCard record={editablePendingRecord} editable onStatusChange={vi.fn(async () => undefined)} />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Editar endereço' }));
+
+    const logradouro = screen.getByLabelText('Logradouro') as HTMLInputElement;
+    expect(logradouro.value).toBe('Rua A');
+
+    const cepInput = screen.getByLabelText('CEP') as HTMLInputElement;
+    fireEvent.change(cepInput, { target: { value: '91220-000' } });
+
+    await waitFor(() => expect(logradouro.value).toBe('Rua Nova'));
+    expect((screen.getByLabelText('Bairro') as HTMLInputElement).value).toBe('Bela Vista');
+    expect((screen.getByLabelText('Número') as HTMLInputElement).value).toBe('10');
+  });
+
+  it('shows city-wide hint and keeps CEP persistable on save', async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url.includes('viacep')) {
+          return viaCepResponse({
+            logradouro: '',
+            bairro: '',
+            localidade: 'Porto Alegre',
+            uf: 'RS',
+          });
+        }
+        return viaCepResponse({});
+      }),
+    );
+
+    render(
+      <PetRecordCard record={editablePendingRecord} editable onStatusChange={vi.fn(async () => undefined)} />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Editar endereço' }));
+    fireEvent.change(screen.getByLabelText('CEP'), { target: { value: '91220-000' } });
+
+    await screen.findByText('Este CEP é geral da cidade. Informe logradouro e bairro manualmente.');
+    await user.clear(screen.getByLabelText('Logradouro'));
+    await user.type(screen.getByLabelText('Logradouro'), 'Rua manual');
+    await user.clear(screen.getByLabelText('Bairro'));
+    await user.type(screen.getByLabelText('Bairro'), 'Centro');
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
+
+    await waitFor(() => expect(updateRecordDetailsMock).toHaveBeenCalled());
+    expect(updateRecordDetailsMock.mock.calls[0][1].cep).toBe('91220000');
+  });
+
+  it('surfaces legacy apto in observations before save', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url.includes('viacep')) {
+          return viaCepResponse({
+            logradouro: 'Rua Via',
+            bairro: 'Centro',
+            localidade: 'Porto Alegre',
+            uf: 'RS',
+          });
+        }
+        return viaCepResponse({});
+      }),
+    );
+
+    const legacyRecord: PetRecord = {
+      ...editablePendingRecord,
+      address: 'Rua X, 50, apto 302 - Centro, Porto Alegre',
+      cep: null,
+      observations: 'Portão verde',
+    };
+
+    render(
+      <PetRecordCard record={legacyRecord} editable onStatusChange={vi.fn(async () => undefined)} />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Editar endereço' }));
+    await userEvent.type(screen.getByLabelText('CEP'), '90000000');
+    fireEvent.click(screen.getByRole('button', { name: 'Editar observações' }));
+
+    const observationsField = (await screen.findByLabelText('Observações')) as HTMLTextAreaElement;
+    await waitFor(() => expect(observationsField.value).toBe('Portão verde\napto 302'));
   });
 });
 

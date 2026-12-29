@@ -4,6 +4,8 @@ import { ApiError, notifyReturnReady, updateRecordDetails, type RecordDetailsPat
 import type { PaymentStatus, PetRecord, PickupStatus, ReturnStatus } from '../types';
 import { formatPickupDate } from '../date';
 import { buildWazeUrl } from '../waze';
+import { appendObservationsFragment } from '../address/appendObservations';
+import { localityAutofillFlagsFromSeed } from '../address/autofillProvenance';
 import AddressFieldsGroup, { type AddressFieldsGroupHandle } from '../address/AddressFieldsGroup';
 import { cepDigitsFromMasked } from '../address/cep';
 import { cepForCreateOrUpdatePayload } from '../address/cepForPayload';
@@ -101,6 +103,14 @@ export default function PetRecordCard({
   const legacyLogradouroBlob = useMemo(
     () => isLegacyLogradouroBlob(record.address, record.cep ?? null, addressFields),
     [record.address, record.cep, addressFields],
+  );
+  const persistedAddressSeed = useMemo(
+    () => seedAddressFieldsFromComposed(record.address, record.cep ?? null),
+    [record.address, record.cep],
+  );
+  const addressGroupAutofillSeed = useMemo(
+    () => localityAutofillFlagsFromSeed(persistedAddressSeed, Boolean(record.cep)),
+    [persistedAddressSeed, record.cep],
   );
   const [pickupDate, setPickupDate] = useState(record.pickupDate);
   const [pickupTime, setPickupTime] = useState(record.pickupTime ?? '');
@@ -665,6 +675,7 @@ export default function PetRecordCard({
             </div>
             {editingFields.address ? (
               <AddressFieldsGroup
+                key={`address-fields-${record.id}`}
                 ref={addressFieldsGroupRef}
                 idPrefix={`address-${record.id}`}
                 fields={addressFields}
@@ -673,6 +684,19 @@ export default function PetRecordCard({
                 addressError={detailsErrors.address}
                 onClearAddressError={() => setDetailsErrors((current) => ({ ...current, address: undefined }))}
                 legacyLogradouroBlob={legacyLogradouroBlob}
+                addressSeedKey={`${record.id}-${record.cep ?? 'none'}`}
+                localityAutofillSeed={addressGroupAutofillSeed}
+                deferLookupCepDigits={record.cep}
+                onObservationsAppend={(fragment) => {
+                  setObservations((current) => {
+                    const next = appendObservationsFragment(current, fragment);
+                    setDirtyFields((dirty) => ({
+                      ...dirty,
+                      observations: next !== (record.observations ?? ''),
+                    }));
+                    return next;
+                  });
+                }}
               />
             ) : (
               <p className="detail-value">

@@ -18,6 +18,20 @@ export function isViaCepLocalityPartial(data: ViaCepData): boolean {
   return !data.logradouro.trim() && !data.bairro.trim();
 }
 
+/** Mark structured locality fields as ViaCEP-sourced when reopening a saved row or tutor suggestion with CEP. */
+export function localityAutofillFlagsFromSeed(
+  fields: AddressFieldValues,
+  seededWithPersistedCep: boolean,
+): LocalityAutofillFlags {
+  if (!seededWithPersistedCep) return EMPTY_AUTOFILL_FLAGS;
+  return {
+    logradouro: Boolean(fields.logradouro.trim()),
+    bairro: Boolean(fields.bairro.trim()),
+    cidade: Boolean(fields.cidade.trim()),
+    uf: Boolean(fields.uf.trim()),
+  };
+}
+
 export function clearAutofilledLocalityFields(
   fields: AddressFieldValues,
   autofilled: LocalityAutofillFlags,
@@ -43,6 +57,7 @@ function applyViaCepLocalityField(
 /** Street number token: digits with optional single letter suffix (e.g. 50, 12A). */
 function extractNumeroFromSegment(segment: string): string | null {
   const s = segment.trim();
+  if (/^s\/n$/i.test(s) || /^sn$/i.test(s)) return 's/n';
   if (/^\d+[A-Za-z]?$/.test(s)) return s;
   const leading = s.match(/^(\d+[A-Za-z]?)(?:\s|-|$)/);
   return leading ? leading[1] : null;
@@ -50,31 +65,134 @@ function extractNumeroFromSegment(segment: string): string | null {
 
 /** Pull a trailing street number from legacy free-text logradouro when possible. */
 export function extractLegacyNumero(logradouro: string): { logradouro: string; numero: string } {
-  const trimmed = logradouro.trim();
-  const parts = trimmed.split(',').map((part) => part.trim()).filter(Boolean);
-  if (parts.length >= 2) {
-    const numero = extractNumeroFromSegment(parts[1]);
-    if (numero) {
-      return { logradouro: parts[0], numero };
-    }
+  const parsed = parseLegacyBlobStreetParts(logradouro);
+  if (parsed.numeroUncertain) {
+    return { logradouro: logradouro.trim(), numero: '' };
   }
-  const commaMatch = trimmed.match(/^(.*),\s*(\S+)\s*$/);
-  if (commaMatch) {
-    const numero = extractNumeroFromSegment(commaMatch[2]);
-    if (numero) {
-      return { logradouro: commaMatch[1].trim(), numero };
-    }
-  }
-  const tailMatch = trimmed.match(/^(.*\D)\s+(\d+[A-Za-z]?)\s*$/);
-  if (tailMatch) {
-    return { logradouro: tailMatch[1].trim(), numero: tailMatch[2] };
-  }
-  return { logradouro: trimmed, numero: '' };
+  return { logradouro: parsed.streetName, numero: parsed.numero };
 }
+
+export type LegacyBlobStreetParts = {
+  streetName: string;
+  numero: string;
+  complement: string;
+  numeroUncertain: boolean;
+};
+
+/**
+ * Parses comma segments before " - bairro, cidade" in a legacy logradouro blob.
+ * Confident number only; otherwise marks numeroUncertain and leaves parsing shallow.
+ */
+export function parseLegacyBlobStreetParts(blob: string): LegacyBlobStreetParts {
+  const trimmed = blob.trim();
+  let streetBlock = trimmed;
+  const dashIdx = trimmed.indexOf(' - ');
+  if (dashIdx >= 0) {
+    streetBlock = trimmed.slice(0, dashIdx).trim();
+  }
+
+  const parts = streetBlock.split(',').map((part) => part.trim()).filter(Boolean);
+  if (parts.length === 0) {
+    return { streetName: trimmed, numero: '', complement: '', numeroUncertain: true };
+  }
+
+  if (parts.length === 1) {
+    const tailMatch = streetBlock.match(/^(.*\D)\s+(\d+[A-Za-z]?)\s*$/);
+    if (tailMatch) {
+      return {
+        streetName: tailMatch[1].trim(),
+        numero: tailMatch[2],
+        complement: '',
+        numeroUncertain: false,
+      };
+    }
+    return { streetName: streetBlock, numero: '', complement: '', numeroUncertain: true };
+  }
+
+  const streetName = parts[0];
+  const second = parts[1];
+  const numeroInline = second.match(/^(\d+[A-Za-z]?|s\/n|sn)\s+(.+)$/i);
+  if (numeroInline) {
+    const numero = /^sn$/i.test(numeroInline[1]) ? 's/n' : numeroInline[1];
+    return {
+      streetName,
+      numero,
+      complement: numeroInline[2].trim(),
+      numeroUncertain: false,
+    };
+  }
+
+  const numeroOnly = extractNumeroFromSegment(second);
+  if (numeroOnly && parts.length >= 2) {
+    const complementParts = parts.slice(2);
+    return {
+      streetName,
+      numero: numeroOnly,
+      complement: complementParts.join(', ').trim(),
+      numeroUncertain: false,
+    };
+  }
+
+  if (parts.length === 2 && extractNumeroFromSegment(parts[1])) {
+    return {
+      streetName,
+      numero: extractNumeroFromSegment(parts[1])!,
+      complement: '',
+      numeroUncertain: false,
+    };
+  }
+
+  return { streetName: streetBlock, numero: '', complement: '', numeroUncertain: true };
+}
+
+export type ApplyViaCepLegacyMeta = {
+  observationsAppend?: string;
+  showNumeroUncertainHint?: boolean;
+};
 
 export type ApplyViaCepOptions = {
   legacyLogradouroBlob?: boolean;
 };
+
+export type ApplyViaCepWithProvenanceResult = {
+  fields: AddressFieldValues;
+  autofilled: LocalityAutofillFlags;
+  legacyMeta?: ApplyViaCepLegacyMeta;
+};
+
+/**
+ * City-wide CEP: fill city/UF, clear only previously autofilled street/neighborhood.
+ */
+export function applyViaCepCityWide(
+  fields: AddressFieldValues,
+  autofilled: LocalityAutofillFlags,
+  data: ViaCepData,
+): { fields: AddressFieldValues; autofilled: LocalityAutofillFlags } {
+  let nextFields = { ...fields };
+  const nextAutofilled: LocalityAutofillFlags = { ...autofilled };
+
+  if (autofilled.logradouro) {
+    nextFields.logradouro = '';
+    nextAutofilled.logradouro = false;
+  }
+  if (autofilled.bairro) {
+    nextFields.bairro = '';
+    nextAutofilled.bairro = false;
+  }
+
+  for (const key of ['cidade', 'uf'] as const) {
+    const viaValue = key === 'cidade' ? data.localidade : data.uf;
+    const applied = applyViaCepLocalityField(nextFields[key], viaValue, autofilled[key]);
+    if (applied !== nextFields[key]) {
+      nextFields[key] = applied;
+      nextAutofilled[key] = Boolean(applied.trim());
+    } else if (applied.trim() && autofilled[key]) {
+      nextAutofilled[key] = true;
+    }
+  }
+
+  return { fields: nextFields, autofilled: nextAutofilled };
+}
 
 /**
  * Applies a successful ViaCEP payload using autofill provenance.
@@ -85,18 +203,28 @@ export function applyViaCepWithProvenance(
   autofilled: LocalityAutofillFlags,
   data: ViaCepData,
   options?: ApplyViaCepOptions,
-): { fields: AddressFieldValues; autofilled: LocalityAutofillFlags } {
+): ApplyViaCepWithProvenanceResult {
   let nextFields = { ...fields };
   let numero = fields.numero;
+  let legacyMeta: ApplyViaCepLegacyMeta | undefined;
+  let preserveLegacyLogradouro = false;
 
   let workingAutofilled = { ...autofilled };
 
   if (options?.legacyLogradouroBlob && fields.logradouro.trim()) {
-    const extracted = extractLegacyNumero(fields.logradouro);
-    numero = numero.trim() ? numero : extracted.numero;
-    // Replace the legacy blob with ViaCEP street on success.
-    workingAutofilled = { ...workingAutofilled, logradouro: true };
-    nextFields = { ...nextFields, logradouro: '' };
+    const legacyBlob = fields.logradouro.trim();
+    const parsed = parseLegacyBlobStreetParts(legacyBlob);
+    if (parsed.numeroUncertain) {
+      preserveLegacyLogradouro = true;
+      legacyMeta = { ...legacyMeta, showNumeroUncertainHint: true };
+    } else {
+      numero = numero.trim() ? numero : parsed.numero;
+      if (parsed.complement) {
+        legacyMeta = { ...legacyMeta, observationsAppend: parsed.complement };
+      }
+      workingAutofilled = { ...workingAutofilled, logradouro: true };
+      nextFields = { ...nextFields, logradouro: '' };
+    }
   }
 
   const nextAutofilled: LocalityAutofillFlags = { ...workingAutofilled };
@@ -104,6 +232,9 @@ export function applyViaCepWithProvenance(
   for (const key of LOCALITY_KEYS) {
     const viaValue =
       key === 'cidade' ? data.localidade : key === 'logradouro' ? data.logradouro : data[key];
+    if (preserveLegacyLogradouro && key === 'logradouro') {
+      continue;
+    }
     const applied = applyViaCepLocalityField(nextFields[key], viaValue, workingAutofilled[key]);
     if (applied !== nextFields[key]) {
       nextFields[key] = applied;
@@ -118,7 +249,7 @@ export function applyViaCepWithProvenance(
   }
   nextFields.numero = numero;
 
-  return { fields: nextFields, autofilled: nextAutofilled };
+  return { fields: nextFields, autofilled: nextAutofilled, legacyMeta };
 }
 
 export function markLocalityUserEdited(
