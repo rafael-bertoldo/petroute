@@ -131,6 +131,52 @@ describe('getState', () => {
     expect(init.signal).toBeInstanceOf(AbortSignal);
   });
 
+  it('passes through shopAddress when the server sends it', async () => {
+    const record = makeRecord();
+    fetchMock.mockResolvedValue(
+      jsonResponse({
+        items: [record],
+        returningToStore: false,
+        shopAddress: '  Rua Loja, 10  ',
+      }),
+    );
+
+    await expect(getState()).resolves.toEqual({
+      items: [record],
+      returningToStore: false,
+      shopAddress: 'Rua Loja, 10',
+    });
+  });
+
+  it('keeps working when shopAddress is null or omitted (older servers)', async () => {
+    const record = makeRecord();
+    fetchMock
+      .mockResolvedValueOnce(
+        jsonResponse({ items: [record], returningToStore: false, shopAddress: null }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({ items: [record], returningToStore: true }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({ items: [record], returningToStore: false, shopAddress: '   ' }),
+      );
+
+    await expect(getState()).resolves.toEqual({
+      items: [record],
+      returningToStore: false,
+      shopAddress: null,
+    });
+    await expect(getState()).resolves.toEqual({
+      items: [record],
+      returningToStore: true,
+    });
+    await expect(getState()).resolves.toEqual({
+      items: [record],
+      returningToStore: false,
+      shopAddress: null,
+    });
+  });
+
   it('rejects an invalid payload with the list fallback message', async () => {
     fetchMock.mockResolvedValue(
       jsonResponse({ items: [{ id: 'x' }], returningToStore: false }),

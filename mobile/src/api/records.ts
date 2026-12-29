@@ -81,6 +81,25 @@ function readRecord(payload: unknown): PetRecord {
   throw new ApiError('INTERNAL_ERROR', STATUS_ERROR_MESSAGE);
 }
 
+/**
+ * Optional additive field from `GET /records`. Older servers omit it; treat
+ * blank strings as absent so the Waze offer never fires without a real address.
+ */
+function readShopAddress(payload: Record<string, unknown>): string | null | undefined {
+  if (!('shopAddress' in payload)) {
+    return undefined;
+  }
+  const value = payload.shopAddress;
+  if (value === null) {
+    return null;
+  }
+  if (typeof value !== 'string') {
+    return null;
+  }
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
 /** `GET /api/records` — the only endpoint polled by the driver app. */
 export async function getState(signal?: AbortSignal): Promise<AppState> {
   const payload = await request('/records', {
@@ -95,7 +114,10 @@ export async function getState(signal?: AbortSignal): Promise<AppState> {
       items.every(isPetRecord) &&
       typeof returningToStore === 'boolean'
     ) {
-      return { items, returningToStore };
+      const shopAddress = readShopAddress(payload);
+      return shopAddress === undefined
+        ? { items, returningToStore }
+        : { items, returningToStore, shopAddress };
     }
   }
 
