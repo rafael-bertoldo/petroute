@@ -3,22 +3,17 @@ import StateMessage from '../components/StateMessage';
 import { useAppStateContext } from '../hooks/AppStateProvider';
 import { useDriverLocation } from '../hooks/useDriverLocation';
 import { getTodayIsoDate } from '../date';
-import { formatPetNames, getStatusMessages } from '../status';
+import {
+  MAP_PANEL_GROUP_EMPTY_COPY,
+  MAP_PANEL_GROUP_HEADINGS,
+  getMapPanelPhaseLabel,
+  groupMapPanelRecords,
+  mapPanelPetTitle,
+  type MapPanelGroupId,
+} from '../mapPanelGroups';
+import { getStatusMessages } from '../status';
 import { isTrackingActive } from '../tracking';
 import type { PetRecord } from '../types';
-
-function isActiveTrip(record: PetRecord): boolean {
-  return record.pickupStatus === 'a_caminho' || record.returnStatus === 'a_caminho';
-}
-
-function tripPhase(record: PetRecord): string {
-  if (record.returnStatus === 'a_caminho') return 'Devolução a caminho';
-  return 'Retirada a caminho';
-}
-
-function isNextStop(record: PetRecord, today: string): boolean {
-  return record.pickupDate === today && record.completed !== true;
-}
 
 function formatLocationTime(value: string): string {
   const date = new Date(value);
@@ -26,13 +21,49 @@ function formatLocationTime(value: string): string {
   return date.toLocaleString('pt-BR');
 }
 
+function PanelGroup({
+  groupId,
+  records,
+}: {
+  groupId: MapPanelGroupId;
+  records: PetRecord[];
+}) {
+  const title = MAP_PANEL_GROUP_HEADINGS[groupId];
+  const headingId = `map-panel-${groupId}`;
+
+  return (
+    <section className="map-panel-group" aria-labelledby={headingId}>
+      <h3 id={headingId}>
+        {title} <span className="map-panel-count">({records.length})</span>
+      </h3>
+      {records.length === 0 ? (
+        <p className="status-panel-empty">{MAP_PANEL_GROUP_EMPTY_COPY[groupId]}</p>
+      ) : (
+        <ul className="map-trip-list">
+          {records.map((item) => (
+            <li className="map-trip" key={item.id}>
+              <strong>{mapPanelPetTitle(item)}</strong>
+              <span className="map-trip-phase">{getMapPanelPhaseLabel(item, groupId)}</span>
+              <span>
+                {item.tutor} — {item.address}
+              </span>
+              {(item.latitude == null || item.longitude == null) && (
+                <span className="map-missing-coords">Sem localização no mapa</span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 export default function MapPage() {
   const { state, loading, error, refresh } = useAppStateContext();
   const driverLocation = useDriverLocation();
   const today = getTodayIsoDate();
   const tracking = isTrackingActive(state) || driverLocation.tracking;
-  const activeTrips = state?.items.filter(isActiveTrip) ?? [];
-  const nextStops = state?.items.filter((record) => isNextStop(record, today)) ?? [];
+  const { groups, activeStops } = groupMapPanelRecords(state?.items ?? [], today);
 
   return (
     <section className="page">
@@ -46,7 +77,7 @@ export default function MapPage() {
           <DriverMap
             location={driverLocation.location}
             tracking={tracking}
-            stops={nextStops}
+            stops={activeStops}
           />
         </section>
 
@@ -77,37 +108,11 @@ export default function MapPage() {
                 ))}
               </ul>
 
-              {activeTrips.length > 0 && (
-                <>
-                  <h3>Deslocamentos ativos</h3>
-                  <ul className="map-trip-list">
-                    {activeTrips.map((record) => (
-                      <li className="map-trip" key={record.id}>
-                        <strong>{formatPetNames(record.pets)}</strong>
-                        <span>{tripPhase(record)}</span>
-                        <span>{record.tutor} — {record.address}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </>
-              )}
-
-              <h3>Próximas coletas</h3>
-              {nextStops.length === 0 ? (
-                <p className="status-panel-empty">Nenhuma coleta pendente para hoje.</p>
-              ) : (
-                <ul className="map-trip-list">
-                  {nextStops.map((record) => (
-                    <li className="map-trip" key={record.id}>
-                      <strong>{formatPetNames(record.pets)}</strong>
-                      <span>{record.tutor} — {record.address}</span>
-                      {(record.latitude == null || record.longitude == null) && (
-                        <span className="map-missing-coords">Sem localização no mapa</span>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              )}
+              <div className="map-panel-groups">
+                <PanelGroup groupId="coletas" records={groups.coletas} />
+                <PanelGroup groupId="em_servico" records={groups.em_servico} />
+                <PanelGroup groupId="devolucoes" records={groups.devolucoes} />
+              </div>
             </>
           )}
 

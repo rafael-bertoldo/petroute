@@ -2780,6 +2780,26 @@ textarea[aria-invalid='true'] {
   line-height: 22px;
 }
 
+.map-panel-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.map-panel-group {
+  min-width: 0;
+}
+
+.map-panel-count {
+  font-weight: 600;
+  color: var(--muted-text, var(--text-secondary));
+}
+
+.map-trip-phase {
+  font-weight: 600;
+  color: var(--primary, #6d28d9);
+}
+
 .map-returning-status {
   margin: 0 0 8px;
 }
