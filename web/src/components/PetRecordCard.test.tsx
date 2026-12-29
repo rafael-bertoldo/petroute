@@ -611,6 +611,89 @@ describe('PetRecordCard delivery fee', () => {
   });
 });
 
+describe('PetRecordCard address unlocated warnings', () => {
+  it('shows field-warning when the customer address has no coordinates', () => {
+    render(
+      <PetRecordCard
+        record={{
+          ...record,
+          completed: false,
+          pickupStatus: 'pendente',
+          returnStatus: 'pendente',
+          latitude: null,
+          longitude: null,
+          estimatedRoundTripDistanceKm: null,
+          estimatedRoundTripDurationMin: null,
+        }}
+        readOnly
+        onStatusChange={vi.fn(async () => undefined)}
+      />,
+    );
+
+    expect(screen.getByText(/Endereço não localizado no mapa/i)).toBeTruthy();
+    expect(screen.queryByText(/Estimativa de deslocamento indisponível no momento/i)).toBeNull();
+    expect(screen.getAllByText('Estimativa indisponível')).toHaveLength(2);
+  });
+
+  it('shows estimate-unavailable copy when coords exist but round-trip distance is missing', () => {
+    render(
+      <PetRecordCard
+        record={{
+          ...record,
+          completed: false,
+          pickupStatus: 'pendente',
+          returnStatus: 'pendente',
+          latitude: -30.1,
+          longitude: -51.2,
+          estimatedRoundTripDistanceKm: null,
+          estimatedRoundTripDurationMin: null,
+        }}
+        readOnly
+        onStatusChange={vi.fn(async () => undefined)}
+      />,
+    );
+
+    expect(screen.queryByText(/Endereço não localizado no mapa/i)).toBeNull();
+    expect(screen.getAllByText('Estimativa de deslocamento indisponível no momento.')).toHaveLength(2);
+  });
+
+  it('shows details saved notice when save returns an unlocated record', async () => {
+    const editableRecord: PetRecord = {
+      ...record,
+      completed: false,
+      pickupStatus: 'pendente',
+      returnStatus: 'pendente',
+      paymentStatus: 'pago',
+      outstandingAmount: null,
+    };
+
+    updateRecordDetailsMock.mockResolvedValueOnce({
+      ...editableRecord,
+      latitude: null,
+      longitude: null,
+    });
+
+    render(
+      <PetRecordCard
+        record={editableRecord}
+        editable
+        compact
+        onStatusChange={vi.fn(async () => undefined)}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Exibir detalhes' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Editar observações' }));
+    const observationsInput = screen.getByLabelText('Observações');
+    fireEvent.change(observationsInput, { target: { value: 'Portão azul' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
+
+    await waitFor(() =>
+      expect(screen.getByText(/Detalhes salvos\. Endereço não localizado no mapa/i)).toBeTruthy(),
+    );
+  });
+});
+
 describe('PetRecordCard estimates', () => {
   it('shows round-trip distance and duration when available', () => {
     render(

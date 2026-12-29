@@ -16,6 +16,13 @@ import {
   seedAddressFieldsFromComposed,
 } from '../address/seedAddressFieldsFromComposed';
 import type { AddressFieldValues } from '../address/types';
+import {
+  ADDRESS_UNLOCATED_DETAILS_NOTICE,
+  ADDRESS_UNLOCATED_MESSAGE,
+  ESTIMATE_UNAVAILABLE_MESSAGE,
+  isAddressUnlocated,
+  isEstimateUnavailableWithCoords,
+} from '../addressUnlocated';
 import { mergeRecordEditField } from '../recordEditMerge';
 import { getReceptionOperationalStatus } from '../status';
 
@@ -31,6 +38,20 @@ function formatEstimatedDurationMin(value: number | null | undefined): string {
   const hours = Math.floor(total / 60);
   const minutes = total % 60;
   return minutes === 0 ? `${hours} h` : `${hours} h ${minutes} min`;
+}
+
+function formatRoundTripDistanceDisplay(
+  record: Pick<PetRecord, 'latitude' | 'longitude' | 'estimatedRoundTripDistanceKm'>,
+): string {
+  if (isEstimateUnavailableWithCoords(record)) return ESTIMATE_UNAVAILABLE_MESSAGE;
+  return formatEstimatedDistanceKm(record.estimatedRoundTripDistanceKm);
+}
+
+function formatRoundTripDurationDisplay(
+  record: Pick<PetRecord, 'latitude' | 'longitude' | 'estimatedRoundTripDistanceKm' | 'estimatedRoundTripDurationMin'>,
+): string {
+  if (isEstimateUnavailableWithCoords(record)) return ESTIMATE_UNAVAILABLE_MESSAGE;
+  return formatEstimatedDurationMin(record.estimatedRoundTripDurationMin);
 }
 
 
@@ -74,6 +95,7 @@ export default function PetRecordCard({
   const [notifying, setNotifying] = useState(false);
   const [notifyMessage, setNotifyMessage] = useState<string | null>(null);
   const [notifyError, setNotifyError] = useState<string | null>(null);
+  const [detailsSavedNotice, setDetailsSavedNotice] = useState<string | null>(null);
   const [statusOverride, setStatusOverride] = useState<StatusSnapshot | null>(null);
   const [editingFields, setEditingFields] = useState({
     address: false,
@@ -144,6 +166,7 @@ export default function PetRecordCard({
           : pickupStatus === 'a_caminho'
             ? 'record-card--pickup-transit'
             : 'record-card--pending';
+  const addressUnlocated = isAddressUnlocated(record);
   const operationalStatus = getReceptionOperationalStatus({
     ...record,
     pickupStatus,
@@ -190,6 +213,7 @@ export default function PetRecordCard({
     setPets(record.pets);
     setDetailsErrors({});
     setDetailsError(null);
+    setDetailsSavedNotice(null);
     setDetailsOpen(false);
     setDiscardDetailsOpen(false);
     setDeleteConfirmOpen(false);
@@ -321,7 +345,7 @@ export default function PetRecordCard({
     setDetailsError(null);
 
     try {
-      await updateRecordDetails(record.id, patch);
+      const updated = await updateRecordDetails(record.id, patch);
       setEditingFields({ address: false, observations: false, paymentStatus: false, outstandingAmount: false, deliveryFeeAmount: false, pets: false, pickupDate: false, pickupTime: false });
       setDirtyFields({ address: false, observations: false, paymentStatus: false, outstandingAmount: false, deliveryFeeAmount: false, pets: false, pickupDate: false, pickupTime: false });
       setAddressFields(seedAddressFieldsFromComposed(patch.address, patch.cep ?? record.cep ?? null));
@@ -332,6 +356,9 @@ export default function PetRecordCard({
       setOutstandingAmount(patch.outstandingAmount == null ? '' : String(patch.outstandingAmount));
       setDeliveryFeeAmount(patch.deliveryFeeAmount == null ? '' : String(patch.deliveryFeeAmount));
       setPets(patch.pets);
+      setDetailsSavedNotice(
+        isAddressUnlocated(updated) ? ADDRESS_UNLOCATED_DETAILS_NOTICE : null,
+      );
       onDetailsSaved?.();
     } catch (caught) {
       setDetailsError(caught instanceof ApiError ? caught.message : 'Não foi possível salvar os detalhes.');
@@ -401,6 +428,7 @@ export default function PetRecordCard({
     setPets(record.pets);
     setDetailsErrors({});
     setDetailsError(null);
+    setDetailsSavedNotice(null);
   }
 
   function closeDetailsModal(): void {
@@ -703,6 +731,11 @@ export default function PetRecordCard({
                 {composedAddress || record.address || 'Não informado'}
               </p>
             )}
+            {addressUnlocated && (
+              <p className="field-warning" id={`address-unlocated-${record.id}`} role="alert">
+                {ADDRESS_UNLOCATED_MESSAGE}
+              </p>
+            )}
           </div>
 
           <div className="inline-detail" id={`pickup-date-edit-${record.id}`}>
@@ -899,6 +932,11 @@ export default function PetRecordCard({
             )}
           </div>
 
+          {detailsSavedNotice && (
+            <p className="field-warning" role="status">
+              {detailsSavedNotice}
+            </p>
+          )}
           {detailsError && <p className="status-error" role="alert">{detailsError}</p>}
           {hasUnsavedChanges && <div className="details-actions"><button type="submit" className="primary-button" disabled={savingDetails}>Salvar</button></div>}
         </form>
@@ -933,6 +971,11 @@ export default function PetRecordCard({
                   )}
                 </span>
               </dd>
+              {addressUnlocated && (
+                <p className="field-warning" role="alert">
+                  {ADDRESS_UNLOCATED_MESSAGE}
+                </p>
+              )}
             </div>
             <div><dt>Data da coleta</dt><dd>{formatPickupDate(record.pickupDate || 'Não informada')}</dd></div>
             <div><dt>Horário da coleta</dt><dd>{record.pickupTime || 'Não informado'}</dd></div>
@@ -949,11 +992,11 @@ export default function PetRecordCard({
         <dl className="record-details record-estimate-details">
           <div>
             <dt>Distância estimada</dt>
-            <dd>{formatEstimatedDistanceKm(record.estimatedRoundTripDistanceKm)}</dd>
+            <dd>{formatRoundTripDistanceDisplay(record)}</dd>
           </div>
           <div>
             <dt>Tempo estimado</dt>
-            <dd>{formatEstimatedDurationMin(record.estimatedRoundTripDurationMin)}</dd>
+            <dd>{formatRoundTripDurationDisplay(record)}</dd>
           </div>
         </dl>
       </section>

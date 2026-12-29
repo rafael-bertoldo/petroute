@@ -5,6 +5,7 @@ import PetRegistrationForm from '../components/PetRegistrationForm';
 import StateMessage from '../components/StateMessage';
 import { useAppStateContext } from '../hooks/AppStateProvider';
 import { getReceptionStatusItems } from '../status';
+import { ADDRESS_UNLOCATED_SAVE_NOTICE, isAddressUnlocated } from '../addressUnlocated';
 import { formatPickupDate, getTodayIsoDate } from '../date';
 import type { PetRecord } from '../types';
 
@@ -51,6 +52,10 @@ export default function PetsDoDiaPage() {
   function handleCreated(created: PetRecord): void {
     refresh();
     setErrorMessage(null);
+    if (isAddressUnlocated(created)) {
+      setSuccessMessage(ADDRESS_UNLOCATED_SAVE_NOTICE);
+      return;
+    }
     setSuccessMessage(
       created.pickupDate === today
         ? `Cadastro de ${created.tutor} salvo.`
