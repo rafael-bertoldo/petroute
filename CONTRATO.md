@@ -405,7 +405,7 @@ Request: `{ "returningToStore": true }`
 `422`: valor não-booleano.
 
 ### Stage 3 — optimizer rules (algorithm)
-Closed tour **shop → stops → shop**. No OSRM, no paid routing, no time windows, no priority weights. Persistence and `PUT /api/routes/order` are Stage 4 (above).
+Closed tour **shop → stops → shop**. Stage 3 used straight-line distance only. Stage 4 prefers TomTom shortest streets, with that straight-line optimizer as the automatic fallback. No OSRM and no other provider. No time windows, no priority weights. Persistence and `PUT /api/routes/order` are Stage 4 (above).
 
 **Auth:** same as dashboard / shop settings — `AuthEnforceGuard` + web JWT + roles `admin`|`reception`. Driver device token → `403 FORBIDDEN`. `shopId` only from the actor.
 
@@ -418,7 +418,7 @@ Closed tour **shop → stops → shop**. No OSRM, no paid routing, no time windo
   ]
 }
 ```
-- Stage 4: `stops` is **optional**. Omitted → server uses today’s eligible stops. When present, Stage 3 validation below still applies, then the result is persisted (Stage 4).
+- Stage 4: `stops` is **optional**. Omitted → server uses today’s eligible stops. When present, Stage 3 validation below still applies. Optimize returns a suggestion and does **not** persist; saving is `PUT /api/routes/order`.
 - `stops`: when present, array length **1..50**. Empty → `422` `fields.stops`. Over 50 → `422` `fields.stops`.
 - Each item: `recordId` (non-empty string) + `kind` ∈ `pickup`|`return`. Unknown fields ignored.
 - Duplicate `(recordId, kind)` → `422` `fields.stops` (`Parada duplicada na lista.`).
