@@ -576,6 +576,7 @@ describe('App agenda and live map MVP', () => {
   it('shows operational status and an explicit unavailable location on the map', async () => {
     const activeRecord: PetRecord = {
       ...record,
+      pickupDate: getTodayIsoDate(),
       pickupStatus: 'a_caminho',
       returnStatus: 'pendente',
       completed: false,
@@ -589,7 +590,10 @@ describe('App agenda and live map MVP', () => {
     expect(await screen.findByText('motorista a caminho de Rex')).toBeTruthy();
     expect(screen.getByText('motorista retornando a loja')).toBeTruthy();
     expect(screen.getByText('Motorista retornando à loja')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: /Próximas coletas \(1\)/ })).toBeTruthy();
     expect(screen.getByText('Retirada a caminho')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: /Em serviço \(0\)/ })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: /Próximas devoluções \(0\)/ })).toBeTruthy();
   });
 });
 
