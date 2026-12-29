@@ -44,6 +44,11 @@ export type PetRecord = {
 export type AppState = {
   items: PetRecord[];
   returningToStore: boolean;
+  /**
+   * Address of the shop bound to this device (for "return to store" → Waze).
+   * Omitted by older servers; `null` when the shop has no address cadastrado.
+   */
+  shopAddress?: string | null;
 };
 
 export type RecordStatusPatch = {

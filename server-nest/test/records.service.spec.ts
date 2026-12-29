@@ -47,9 +47,55 @@ describe('RecordsService', () => {
     await expect(service.getState()).resolves.toEqual({
       items: [{ id: '1', tutor: 'Ana', address: 'Rua', cep: null, pets: ['Rex'], pickupDate: '2026-12-03', pickupTime: '14:30', observations: null, paymentStatus: 'pago', paid: true, outstandingAmount: null, deliveryFeeAmount: null, estimatedRoundTripDistanceKm: null, estimatedRoundTripDurationMin: null, createdAt: date.toISOString(), pickupStatus: 'coletado', returnStatus: 'pendente', serviceStatus: 'em_servico', completed: false, latitude: null, longitude: null, geocodedAt: null, mapLocationStatus: 'pending', returnReadyAt: null }],
       returningToStore: false,
+      shopAddress: 'Rua Exemplo, 100 - Centro, Porto Alegre',
     });
     expect(prisma.petRecord.findMany).toHaveBeenCalledWith({ where: { shopId: 'shop-1' }, orderBy: { createdAt: 'desc' } });
     expect(prisma.appState.findUnique).toHaveBeenCalledWith({ where: { shopId: 'shop-1' } });
+    expect(shop.getShopOriginAddress).toHaveBeenCalledWith('shop-1');
+  });
+
+  it('exposes null shopAddress when the bound shop has no cadastrado address', async () => {
+    const prisma = {
+      petRecord: { findMany: jest.fn().mockResolvedValue([]) },
+      appState: { findUnique: jest.fn().mockResolvedValue({ id: 'st-1', shopId: 'shop-1', returningToStore: false }) },
+    };
+    const shop = {
+      getDefaultShopId: jest.fn().mockResolvedValue('shop-1'),
+      getShopOriginAddress: jest.fn().mockResolvedValue(null),
+      getShopOriginCoords: jest.fn().mockResolvedValue(null),
+    };
+    const { realtime, push, estimator, now } = makeDeps({ prisma, shop });
+    const service = new RecordsService(prisma as never, realtime as never, push as never, estimator as never, shop as never);
+    (service as any).now = now;
+
+    await expect(service.getState()).resolves.toEqual({
+      items: [],
+      returningToStore: false,
+      shopAddress: null,
+    });
+  });
+
+  it('resolves shopAddress for the actor shopId only', async () => {
+    const prisma = {
+      petRecord: { findMany: jest.fn().mockResolvedValue([]) },
+      appState: { findUnique: jest.fn().mockResolvedValue(null) },
+    };
+    const shop = {
+      getDefaultShopId: jest.fn(),
+      getShopOriginAddress: jest.fn().mockImplementation(async (id: string) =>
+        id === 'shop-b' ? 'Rua Loja B, 20' : 'Rua Loja A, 10',
+      ),
+      getShopOriginCoords: jest.fn().mockResolvedValue(null),
+    };
+    const { realtime, push, estimator, now } = makeDeps({ prisma, shop });
+    const service = new RecordsService(prisma as never, realtime as never, push as never, estimator as never, shop as never);
+    (service as any).now = now;
+
+    await expect(service.getState('shop-b')).resolves.toMatchObject({
+      shopAddress: 'Rua Loja B, 20',
+    });
+    expect(shop.getShopOriginAddress).toHaveBeenCalledWith('shop-b');
+    expect(shop.getDefaultShopId).not.toHaveBeenCalled();
   });
 
   it('rejects detail edits for completed records', async () => {
