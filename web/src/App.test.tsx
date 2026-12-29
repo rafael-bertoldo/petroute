@@ -686,8 +686,9 @@ describe('Global registration modal', () => {
       longitude: null,
       geocodedAt: null,
     });
-    renderApp();
-    await screen.findByRole('heading', { name: 'Agenda' });
+    window.history.replaceState({}, '', '/pets-do-dia');
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Pets do dia' });
 
     await user.click(screen.getByRole('button', { name: 'Cadastrar' }));
     const dialog = screen.getByRole('dialog', { name: 'Novo cadastro' });
@@ -707,7 +708,7 @@ describe('Global registration modal', () => {
         screen.getByText(/Cadastro salvo\. Endereço não localizado no mapa/i),
       ).toBeTruthy(),
     );
-    expect(screen.queryByText('Cadastro salvo.')).toBeNull();
+    expect(screen.queryByText(/^Cadastro salvo\.$/)).toBeNull();
   });
 });
 
