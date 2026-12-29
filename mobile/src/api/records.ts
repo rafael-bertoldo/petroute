@@ -12,6 +12,7 @@
  * React tree.
  */
 
+import { readRouteMetrics, readRoutePlan, type RouteMetrics } from '../lib/route';
 import { request } from './client';
 import { ApiError } from './errors';
 import type {
@@ -68,6 +69,8 @@ export function isPetRecord(value: unknown): value is PetRecord {
     isNullableNumber(value.estimatedRoundTripDurationMin) &&
     isOneOf(value.pickupStatus, PICKUP_STATUSES) &&
     isOneOf(value.returnStatus, RETURN_STATUSES) &&
+    (value.latitude === undefined || isNullableNumber(value.latitude)) &&
+    (value.longitude === undefined || isNullableNumber(value.longitude)) &&
     (value.serviceStatus === null || value.serviceStatus === 'em_servico') &&
     typeof value.createdAt === 'string' &&
     typeof value.completed === 'boolean'
@@ -115,9 +118,13 @@ export async function getState(signal?: AbortSignal): Promise<AppState> {
       typeof returningToStore === 'boolean'
     ) {
       const shopAddress = readShopAddress(payload);
-      return shopAddress === undefined
-        ? { items, returningToStore }
-        : { items, returningToStore, shopAddress };
+      const routePlan = readRoutePlan(payload.routePlan);
+      return {
+        items,
+        returningToStore,
+        ...(shopAddress === undefined ? {} : { shopAddress }),
+        routePlan,
+      };
     }
   }
 
@@ -162,4 +169,22 @@ export async function setReturningToStore(value: boolean): Promise<boolean> {
   }
 
   throw new ApiError('INTERNAL_ERROR', STATUS_ERROR_MESSAGE);
+}
+
+const METRICS_ERROR_MESSAGE = 'Não foi possível carregar as distâncias da rota.';
+
+/** `GET /api/routes/metrics` — saved order only. 404 means an older server. */
+export async function getRouteMetrics(signal?: AbortSignal): Promise<RouteMetrics | null> {
+  try {
+    const payload = await request('/routes/metrics', {
+      signal,
+      fallbackMessage: METRICS_ERROR_MESSAGE,
+    });
+    return readRouteMetrics(payload);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) {
+      return null;
+    }
+    throw error;
+  }
 }

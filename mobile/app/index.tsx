@@ -20,8 +20,10 @@ import { useAppTheme } from '../src/hooks/useAppTheme';
 import { useIsOnline } from '../src/hooks/useIsOnline';
 import { useRecords } from '../src/hooks/useRecords';
 import { useReturningToStoreMutation } from '../src/hooks/useReturningToStoreMutation';
+import { useRouteMetrics } from '../src/hooks/useRouteMetrics';
 import { getTodayIsoDate } from '../src/lib/date';
 import { sortActiveTripRecords } from '../src/lib/driverPriority';
+import { formatKm, formatRouteTotals, stopKey } from '../src/lib/route';
 import { offerReturningWazePrompt } from '../src/lib/returningWazePrompt';
 import { isCompletedRecord } from '../src/lib/status';
 import {
@@ -124,24 +126,45 @@ export default function HomeScreen() {
 
   const items = data?.items ?? [];
   const today = getTodayIsoDate();
+  const savedPlan = data?.routePlan?.routeDate === today ? data.routePlan : null;
+  const { metrics, refresh: refreshMetrics } = useRouteMetrics(
+    savedPlan != null,
+    savedPlan ? `${savedPlan.version}:${savedPlan.updatedAt}` : null,
+  );
+  const planVisits = savedPlan
+    ? savedPlan.stops.flatMap((stop) => {
+        const record = items.find((item) => item.id === stop.recordId);
+        return record ? [{ record, kind: stop.kind, sequence: stop.sequence }] : [];
+      })
+    : [];
   const todayItems = items.filter((record) => record.pickupDate === today);
-  const activeItems = todayItems.filter((record) => !isCompletedRecord(record));
-  const concludedItems = todayItems.filter(isCompletedRecord);
+  const listedToday =
+    planVisits.length > 0 ? planVisits.map((visit) => visit.record) : todayItems;
+  const uniqueListed = listedToday.filter(
+    (record, index) => listedToday.findIndex((item) => item.id === record.id) === index,
+  );
+  const activeItems = uniqueListed.filter((record) => !isCompletedRecord(record));
+  const concludedItems = uniqueListed.filter(isCompletedRecord);
 
+  const visibleVisits =
+    segment === 'active' ? planVisits.filter((visit) => !isCompletedRecord(visit.record)) : [];
   const segmentRecords = segment === 'active' ? activeItems : concludedItems;
   const visibleRecords =
-    segment === 'active'
-      ? sortActiveTripRecords(segmentRecords)
-      : segmentRecords;
+    segment === 'active' && visibleVisits.length > 0
+      ? visibleVisits.map((visit) => visit.record)
+      : segment === 'active'
+        ? sortActiveTripRecords(segmentRecords)
+        : segmentRecords;
 
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
     try {
       await refetch();
+      await refreshMetrics();
     } finally {
       setRefreshing(false);
     }
-  }, [refetch]);
+  }, [refetch, refreshMetrics]);
 
   if (isPending) {
     return <LoadingScreen theme={theme} offline={!online} />;
@@ -182,7 +205,7 @@ export default function HomeScreen() {
     return <LoadingScreen theme={theme} offline={!online} />;
   }
 
-  if (todayItems.length === 0) {
+  if (uniqueListed.length === 0) {
     return (
       <StateScreen theme={theme} offline={!online}>
         <Text
@@ -293,20 +316,64 @@ export default function HomeScreen() {
 
       <FlatList
         data={visibleRecords}
-        keyExtractor={(record) => record.id}
-        renderItem={({ item }) => (
-          <RecordCard
-            record={item}
-            onPress={() =>
-              router.push(`/record/${encodeURIComponent(item.id)}`)
-            }
-          />
-        )}
+        keyExtractor={(record, index) => {
+          const visit = visibleVisits[index];
+          return visit ? stopKey({ recordId: visit.record.id, kind: visit.kind }) : record.id;
+        }}
+        renderItem={({ item, index }) => {
+          const visit = visibleVisits[index];
+          const metric =
+            visit && metrics && metrics.method
+              ? metrics.stops.find((stop) => stopKey(stop) === stopKey({ recordId: visit.record.id, kind: visit.kind }))
+              : undefined;
+          return (
+            <View>
+              {visit ? (
+                <Text
+                  testID={`route-sequence-${visit.sequence}`}
+                  style={[styles.todayTitle, { color: theme.colors.primary }]}
+                >
+                  {visit.sequence}
+                </Text>
+              ) : null}
+              <RecordCard
+                record={item}
+                onPress={() =>
+                  router.push(`/record/${encodeURIComponent(item.id)}`)
+                }
+              />
+              {metric?.distanceToNextKm != null ? (
+                <Text style={[styles.emptyText, { color: theme.colors.textMuted }]}>
+                  Cerca de {formatKm(metric.distanceToNextKm)} km até a próxima parada
+                </Text>
+              ) : null}
+            </View>
+          );
+        }}
         ListHeaderComponent={
           <View style={styles.todayHeader}>
             <Text style={[styles.todayTitle, { color: theme.colors.text }]}>
               {segment === 'active' ? 'Em andamento hoje' : 'Concluídas hoje'}
             </Text>
+            {segment === 'active' && metrics && metrics.method ? (
+              <>
+                <Text style={[styles.emptyText, { color: theme.colors.textMuted }]}>
+                  {formatRouteTotals(
+                    metrics.method,
+                    metrics.totalDistanceKm,
+                    metrics.totalDurationMin,
+                  )}
+                </Text>
+                {'attribution' in metrics && metrics.attribution ? (
+                  <Text style={[styles.emptyText, { color: theme.colors.textMuted }]}>
+                    {metrics.attribution}
+                  </Text>
+                ) : null}
+                <Text style={[styles.emptyText, { color: theme.colors.textMuted }]}>
+                  O cálculo começa na loja.
+                </Text>
+              </>
+            ) : null}
           </View>
         }
         ListEmptyComponent={

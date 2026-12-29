@@ -61,6 +61,8 @@ export type DriverLocationState = {
 export type AppState = {
   items: PetRecord[];
   returningToStore: boolean;
+  /** Today's visit order when the server has a saved plan; omitted/null on older APIs. */
+  routePlan?: import('./route').RoutePlan | null;
 };
 
 export type CreateRecordInput = {

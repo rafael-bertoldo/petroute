@@ -42,6 +42,15 @@ describe('buildWazeDeepLink', () => {
     );
   });
 
+  it('uses coordinates when both are finite', () => {
+    expect(buildWazeDeepLink('Rua A, 123', { latitude: -30.03, longitude: -51.23 })).toBe(
+      'waze://?ll=-30.03,-51.23&navigate=yes',
+    );
+    expect(buildWazeWebUrl('Rua A, 123', { latitude: -30.03, longitude: -51.23 })).toBe(
+      'https://waze.com/ul?ll=-30.03,-51.23&navigate=yes',
+    );
+  });
+
   it('trims surrounding whitespace before encoding', () => {
     expect(buildWazeDeepLink('  Rua A, 123  ')).toBe(
       'waze://?q=Rua%20A%2C%20123&navigate=yes',

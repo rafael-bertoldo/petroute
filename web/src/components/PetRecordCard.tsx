@@ -954,7 +954,12 @@ export default function PetRecordCard({
                   {!readOnly && !editable && record.address.trim() && (
                     <a
                       className="waze-navigation-icon"
-                      href={buildWazeUrl(record.address)}
+                      href={buildWazeUrl(
+                        record.address,
+                        record.latitude != null && record.longitude != null
+                          ? { latitude: record.latitude, longitude: record.longitude }
+                          : null,
+                      )}
                       target="_blank"
                       rel="noopener noreferrer"
                       aria-label={`Abrir endereço no Waze: ${record.address}`}

@@ -194,6 +194,8 @@ describe('MapPage', () => {
 
     render(<MapPage />);
 
+    expect(screen.getByRole('heading', { name: 'Rota do dia' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Otimizar rota' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: /Próximas coletas \(1\)/ })).toBeTruthy();
     expect(screen.getByRole('heading', { name: /Em serviço \(1\)/ })).toBeTruthy();
     expect(screen.getByRole('heading', { name: /Próximas devoluções \(1\)/ })).toBeTruthy();

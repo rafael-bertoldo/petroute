@@ -39,6 +39,8 @@ export type PetRecord = {
   serviceStatus: ServiceStatus | null;
   createdAt: string; // ISO 8601
   completed: boolean; // derived: pickupStatus === 'coletado' && returnStatus === 'entregue'
+  latitude?: number | null;
+  longitude?: number | null;
 };
 
 export type AppState = {
@@ -49,6 +51,8 @@ export type AppState = {
    * Omitted by older servers; `null` when the shop has no address cadastrado.
    */
   shopAddress?: string | null;
+  /** Today's visit order. Omitted/null on older servers. */
+  routePlan?: import('../lib/route').RoutePlan | null;
 };
 
 export type RecordStatusPatch = {
