@@ -89,7 +89,7 @@ describe('PetRegistrationForm CEP address', () => {
     createRecordMock.mockResolvedValue({
       id: 'r1',
       tutor: 'Maria',
-      address: 'Rua A, 10 - Centro, Porto Alegre - RS, 90000-000',
+      address: 'Rua A, 10 - Centro, Porto Alegre',
       cep: '90000000',
       pets: ['Rex'],
       pickupDate: '2026-12-03',
@@ -142,7 +142,7 @@ describe('PetRegistrationForm CEP address', () => {
     expect((container.querySelector('#cep-miss-logradouro') as HTMLInputElement).value).toBe('Minha rua');
   });
 
-  it('persists cep on create payload', async () => {
+  it('persists cep on create payload without cep in address string', async () => {
     const user = userEvent.setup();
     vi.stubGlobal(
       'fetch',
@@ -178,8 +178,71 @@ describe('PetRegistrationForm CEP address', () => {
     await waitFor(() => expect(createRecordMock).toHaveBeenCalled());
     const payload = createRecordMock.mock.calls[0][0];
     expect(payload.cep).toBe('90000000');
-    expect(payload.address).toContain('Rua A');
-    expect(payload.address).toContain('90000-000');
+    expect(payload.address).toBe('Rua A, 10 - Centro, Porto Alegre');
+    expect(payload.address).not.toContain('90000-000');
+  });
+
+  it('sends cep null when lookup was not_found', async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => (url.includes('viacep') ? viaCepResponse({ erro: true }) : viaCepResponse({}))),
+    );
+
+    const { container } = render(<PetRegistrationForm idPrefix="cep-null" onCreated={vi.fn()} />);
+    const scope = within(container);
+    await fillMinimalForm(
+      user,
+      {
+        cep: '90000000',
+        logradouro: 'Rua manual',
+        numero: '1',
+        bairro: 'Centro',
+        cidade: 'Porto Alegre',
+      },
+      container,
+    );
+    await screen.findByText('CEP não encontrado. Preencha o endereço manualmente.');
+    await user.click(scope.getByRole('button', { name: 'Salvar cadastro' }));
+
+    await waitFor(() => expect(createRecordMock).toHaveBeenCalled());
+    const payload = createRecordMock.mock.calls[0][0];
+    expect(payload.cep).toBeNull();
+    expect(payload.address).not.toMatch(/\d{5}-?\d{3}/);
+  });
+
+  it('may still persist typed cep after timeout lookup', async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        if (init?.signal) {
+          return new Promise(() => {
+            init.signal?.addEventListener('abort', () => undefined);
+          });
+        }
+        return viaCepResponse({});
+      }),
+    );
+
+    const { container } = render(<PetRegistrationForm idPrefix="cep-timeout" onCreated={vi.fn()} />);
+    const scope = within(container);
+    await fillMinimalForm(
+      user,
+      {
+        cep: '90000000',
+        logradouro: 'Rua manual',
+        numero: '1',
+        bairro: 'Centro',
+        cidade: 'Porto Alegre',
+      },
+      container,
+    );
+    await user.click(scope.getByRole('button', { name: 'Salvar cadastro' }));
+
+    await waitFor(() => expect(createRecordMock).toHaveBeenCalled());
+    const payload = createRecordMock.mock.calls[0][0];
+    expect(payload.cep).toBe('90000000');
   });
 
   it('ignores stale ViaCEP responses when CEP changes quickly', async () => {
@@ -223,5 +286,12 @@ describe('PetRegistrationForm CEP address', () => {
     firstResolve?.();
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect((container.querySelector('#cep-stale-logradouro') as HTMLInputElement).value).toBe('Rua Nova');
+  });
+
+  it('shows observations field hint', () => {
+    render(<PetRegistrationForm idPrefix="obs-hint" onCreated={vi.fn()} />);
+    expect(
+      screen.getByText('Bloco, apto, ponto de referência e outras orientações para o motorista.'),
+    ).toBeTruthy();
   });
 });

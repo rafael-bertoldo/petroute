@@ -18,8 +18,8 @@ import {
 import { useAppStateContext } from '../hooks/AppStateProvider';
 import { formatPickupDate, getTodayIsoDate } from '../date';
 import { findActiveSameStreetRecords } from '../streetMatch';
-import AddressFieldsGroup from '../address/AddressFieldsGroup';
-import { cepDigitsFromMasked } from '../address/cep';
+import AddressFieldsGroup, { type AddressFieldsGroupHandle } from '../address/AddressFieldsGroup';
+import { cepForCreateOrUpdatePayload } from '../address/cepForPayload';
 import { composeAddress } from '../address/composeAddress';
 import { seedAddressFieldsFromComposed } from '../address/seedAddressFieldsFromComposed';
 import { EMPTY_ADDRESS_FIELDS, type AddressFieldValues } from '../address/types';
@@ -33,6 +33,7 @@ type TutorSuggestion = {
   key: string;
   tutor: string;
   address: string;
+  cep: string | null;
   pets: string[];
   petsLabel: string;
   createdAt: number;
@@ -81,6 +82,7 @@ function buildTutorSuggestions(records: PetRecord[]): TutorSuggestion[] {
         key,
         tutor,
         address: record.address.trim(),
+        cep: record.cep ?? null,
         pets,
         petsLabel: pets.join(', '),
         createdAt: safeCreatedAt,
@@ -200,6 +202,7 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
     const [tutorSuggestionsOpen, setTutorSuggestionsOpen] = useState(false);
     const [activeSuggestionIndex, setActiveSuggestionIndex] = useState(-1);
 
+    const addressFieldsGroupRef = useRef<AddressFieldsGroupHandle>(null);
     const tutorInputRef = useRef<HTMLInputElement>(null);
     const tutorFieldRef = useRef<HTMLDivElement>(null);
     const savingRef = useRef(saving);
@@ -390,7 +393,7 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
 
     function handleSelectTutorSuggestion(suggestion: TutorSuggestion): void {
       setTutor(suggestion.tutor);
-      setAddressFields(seedAddressFieldsFromComposed(suggestion.address, null));
+      setAddressFields(seedAddressFieldsFromComposed(suggestion.address, suggestion.cep));
       setPets(suggestion.pets.length > 0 ? [...suggestion.pets] : ['']);
       clearFieldError('tutor');
       clearFieldError('address');
@@ -479,10 +482,14 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
 
       const trimmedFee = deliveryFeeAmount.trim();
       const parsedFee = trimmedFee === '' ? null : Number(trimmedFee);
+      const resolvedCep = cepForCreateOrUpdatePayload(
+        addressFields.cep,
+        addressFieldsGroupRef.current?.getPersistedCep,
+      );
       const input: CreateRecordInput = {
         tutor: tutor.trim(),
         address: composedAddress.trim(),
-        cep: cepDigitsFromMasked(addressFields.cep),
+        cep: resolvedCep,
         pets: pets.map((pet) => pet.trim()),
         pickupDate,
         pickupTime,
@@ -605,6 +612,7 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
         </div>
 
         <AddressFieldsGroup
+          ref={addressFieldsGroupRef}
           idPrefix={idPrefix}
           fields={addressFields}
           onFieldsChange={setAddressFields}
@@ -689,7 +697,11 @@ const PetRegistrationForm = forwardRef<PetRegistrationFormHandle, PetRegistratio
             }}
             rows={3}
             disabled={saving}
+            aria-describedby={`${idPrefix}-observations-hint`}
           />
+          <p className="field-hint" id={`${idPrefix}-observations-hint`}>
+            Bloco, apto, ponto de referência e outras orientações para o motorista.
+          </p>
         </div>
         </section>
 

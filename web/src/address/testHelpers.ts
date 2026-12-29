@@ -8,7 +8,6 @@ export async function fillStructuredAddress(
     cep?: string;
     logradouro: string;
     numero?: string;
-    complemento?: string;
     bairro?: string;
     cidade?: string;
     uf?: string;
@@ -23,9 +22,6 @@ export async function fillStructuredAddress(
   await user.type(screen.getByLabelText('Logradouro'), values.logradouro);
   if (values.numero) {
     await user.type(screen.getByLabelText('Número'), values.numero);
-  }
-  if (values.complemento) {
-    await user.type(screen.getByLabelText('Complemento (opcional)'), values.complemento);
   }
   if (values.bairro) {
     await user.type(screen.getByLabelText('Bairro'), values.bairro);

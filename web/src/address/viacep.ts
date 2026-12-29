@@ -1,6 +1,6 @@
 import type { ViaCepData, ViaCepFetchResult, ViaCepLookupFailureReason } from './types';
 
-export const VIACEP_TIMEOUT_MS = 1000;
+export const VIACEP_TIMEOUT_MS = 3000;
 
 export const VIACEP_HINT_COPY: Record<ViaCepLookupFailureReason, string> = {
   not_found: 'CEP não encontrado. Preencha o endereço manualmente.',

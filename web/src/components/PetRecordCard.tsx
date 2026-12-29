@@ -4,10 +4,14 @@ import { ApiError, notifyReturnReady, updateRecordDetails, type RecordDetailsPat
 import type { PaymentStatus, PetRecord, PickupStatus, ReturnStatus } from '../types';
 import { formatPickupDate } from '../date';
 import { buildWazeUrl } from '../waze';
-import AddressFieldsGroup from '../address/AddressFieldsGroup';
+import AddressFieldsGroup, { type AddressFieldsGroupHandle } from '../address/AddressFieldsGroup';
 import { cepDigitsFromMasked } from '../address/cep';
+import { cepForCreateOrUpdatePayload } from '../address/cepForPayload';
 import { composeAddress } from '../address/composeAddress';
-import { seedAddressFieldsFromComposed } from '../address/seedAddressFieldsFromComposed';
+import {
+  isUnchangedLegacyAddressSeed,
+  seedAddressFieldsFromComposed,
+} from '../address/seedAddressFieldsFromComposed';
 import type { AddressFieldValues } from '../address/types';
 import { mergeRecordEditField } from '../recordEditMerge';
 import { getReceptionOperationalStatus } from '../status';
@@ -59,6 +63,7 @@ export default function PetRecordCard({
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [discardDetailsOpen, setDiscardDetailsOpen] = useState(false);
+  const addressFieldsGroupRef = useRef<AddressFieldsGroupHandle>(null);
   const detailsDialogRef = useRef<HTMLDivElement>(null);
   const detailsToggleRef = useRef<HTMLButtonElement>(null);
   const keepEditingDetailsRef = useRef<HTMLButtonElement>(null);
@@ -92,6 +97,10 @@ export default function PetRecordCard({
     seedAddressFieldsFromComposed(record.address, record.cep ?? null),
   );
   const composedAddress = useMemo(() => composeAddress(addressFields), [addressFields]);
+  const legacyLogradouroBlob = useMemo(
+    () => isUnchangedLegacyAddressSeed(record.address, record.cep ?? null, addressFields),
+    [record.address, record.cep, addressFields],
+  );
   const [pickupDate, setPickupDate] = useState(record.pickupDate);
   const [pickupTime, setPickupTime] = useState(record.pickupTime ?? '');
   const [observations, setObservations] = useState(record.observations ?? '');
@@ -274,9 +283,18 @@ export default function PetRecordCard({
       return;
     }
 
+    const addressToPersist =
+      !dirtyFields.address && isUnchangedLegacyAddressSeed(record.address, record.cep ?? null, addressFields)
+        ? record.address
+        : trimmedAddress;
+    const resolvedCep = cepForCreateOrUpdatePayload(
+      addressFields.cep,
+      addressFieldsGroupRef.current?.getPersistedCep,
+    );
+
     const patch: RecordDetailsPatch = {
-      address: trimmedAddress,
-      cep: cepDigitsFromMasked(addressFields.cep),
+      address: addressToPersist,
+      cep: resolvedCep,
       observations: trimmedObservations || null,
       paid: paymentStatus === 'pago',
       paymentStatus,
@@ -646,12 +664,14 @@ export default function PetRecordCard({
             </div>
             {editingFields.address ? (
               <AddressFieldsGroup
+                ref={addressFieldsGroupRef}
                 idPrefix={`address-${record.id}`}
                 fields={addressFields}
                 onFieldsChange={markAddressDirty}
                 disabled={savingDetails}
                 addressError={detailsErrors.address}
                 onClearAddressError={() => setDetailsErrors((current) => ({ ...current, address: undefined }))}
+                legacyLogradouroBlob={legacyLogradouroBlob}
               />
             ) : (
               <p className="detail-value">
@@ -774,7 +794,14 @@ export default function PetRecordCard({
             {editingFields.observations ? (
               <div className="form-field">
                 <label className="sr-only" htmlFor={`observations-${record.id}`}>Observações</label>
-                <textarea id={`observations-${record.id}`} name="observations" rows={3} value={observations} onChange={(event) => { const value = event.target.value; setObservations(value); setDirtyFields((current) => ({ ...current, observations: value !== (record.observations ?? '') })); setDetailsErrors((current) => ({ ...current, observations: undefined })); }} aria-invalid={Boolean(detailsErrors.observations)} aria-describedby={detailsErrors.observations ? `observations-error-${record.id}` : undefined} disabled={savingDetails} />
+                <textarea id={`observations-${record.id}`} name="observations" rows={3} value={observations} onChange={(event) => { const value = event.target.value; setObservations(value); setDirtyFields((current) => ({ ...current, observations: value !== (record.observations ?? '') })); setDetailsErrors((current) => ({ ...current, observations: undefined })); }} aria-invalid={Boolean(detailsErrors.observations)} aria-describedby={
+                  detailsErrors.observations
+                    ? `observations-error-${record.id}`
+                    : `observations-hint-${record.id}`
+                } disabled={savingDetails} />
+                <p className="field-hint" id={`observations-hint-${record.id}`}>
+                  Bloco, apto, ponto de referência e outras orientações para o motorista.
+                </p>
                 {detailsErrors.observations && <span className="field-error" id={`observations-error-${record.id}`} role="alert">{detailsErrors.observations}</span>}
               </div>
             ) : <p className="detail-value">{observations || 'Nenhuma observação'}</p>}

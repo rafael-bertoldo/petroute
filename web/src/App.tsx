@@ -14,7 +14,6 @@ import MapPage from './pages/MapPage';
 import PetsDoDiaPage from './pages/PetsDoDiaPage';
 import SettingsPage from './pages/SettingsPage';
 import SignupPage from './pages/SignupPage';
-import CepAddressDemoPage from './pages/CepAddressDemoPage';
 import { applyTheme, getInitialTheme, type Theme } from './theme';
 
 function ProtectedApp() {
@@ -57,7 +56,6 @@ export default function App() {
           <Route path="/" element={<LandingPage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/cadastro" element={<SignupPage />} />
-          {import.meta.env.DEV ? <Route path="/dev/cep-address" element={<CepAddressDemoPage />} /> : null}
           <Route path="/*" element={<ProtectedApp />} />
         </Routes>
       </AuthProvider>
