@@ -89,7 +89,7 @@ async function main() {
   const prisma = new PrismaClient({ adapter: new PrismaPg(pool) });
   const throttle = sharedNominatimThrottle;
   throttle.setPgGate(createPoolNominatimGate(pool));
-  throttle.setMinIntervalMs(minIntervalMs);
+  // Keep shared gate at 1 req/s — bulk pacing is applied inside runGeocodeBackfill.
   const estimator = new PickupEstimatorService({
     nominatimThrottle: throttle as NominatimThrottle,
   });

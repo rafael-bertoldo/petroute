@@ -13,7 +13,7 @@ Temporary map failures (HTTP 5xx/429, timeout, network) **do not** set `geocodeF
 | `GEOCODE_BACKFILL_ENABLED` | unset / not `true` | Script **refuses** to run |
 | `GEOCODE_BACKFILL_MIN_INTERVAL_MS` | `15000` | **4 req/min** — Nominatim bulk-friendly default. Invalid values (e.g. `abc`) abort **before** any row is touched |
 | Advisory lock (runner) | always | One backfill process at a time |
-| Nominatim rate lock | always | Shared with the API across processes (Postgres advisory) — create/edit keep priority via shorter 1s spacing; never blocks save |
+| Nominatim rate lock | always | Shared with the API across processes (Postgres advisory) — **1 req/s floor only** under the lock; backfill’s 15s pacing runs *outside* the lock so create/edit stay responsive |
 | Batch size | `10` | Small batches |
 | Startup / health | untouched | Nest does **not** start backfill on boot |
 

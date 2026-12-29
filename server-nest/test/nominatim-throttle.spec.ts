@@ -27,7 +27,7 @@ describe('NominatimThrottle', () => {
     expect(sleeps).toEqual([1000, 1000]);
   });
 
-  it('holds pg gate across processes for the full min interval after each call', async () => {
+  it('holds pg gate only for the 1s shared floor, not a bulk 15s interval', async () => {
     let now = 0;
     const sleeps: number[] = [];
     const events: string[] = [];
@@ -47,7 +47,7 @@ describe('NominatimThrottle', () => {
           },
         },
       },
-      1000,
+      15_000,
     );
 
     await throttle.runExclusive(async () => {
@@ -56,7 +56,9 @@ describe('NominatimThrottle', () => {
     });
 
     expect(events).toEqual(['acquire', 'work', 'release']);
+    // Shared floor is 1s — never the bulk 15s under the lock.
     expect(sleeps).toEqual([900]);
+    expect(Math.max(...sleeps)).toBeLessThan(2000);
   });
 
   it('allows changing min interval for bulk jobs', async () => {

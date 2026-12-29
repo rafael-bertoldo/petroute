@@ -2,20 +2,22 @@
  * Nominatim gate shared by every PickupEstimatorService instance
  * (Records, Auth, ShopSettings) and the backfill CLI.
  *
- * OSM policy: absolute max 1 req/s per application. Interactive create/edit uses
- * this gate at 1s. Long/regular bulk jobs raise the min interval (see
- * GEOCODE_BACKFILL_MIN_INTERVAL_MS default 15s = 4/min).
+ * OSM policy: absolute max 1 req/s per application (shared floor).
+ * Backfill may pace itself *outside* this gate (e.g. 15s between its own
+ * calls) so interactive create/edit never waits on the bulk interval.
  *
  * Cross-process: optional Postgres advisory lock on a **dedicated pool client**
- * (session-scoped locks) so API replicas + backfill share one budget.
- * Interactive saves wait (never fail the save) — deadline exhaustion becomes a
- * temporary geocode miss.
+ * (session-scoped locks) so API replicas + backfill share one 1 req/s budget.
+ * Interactive saves wait briefly (never fail the save).
  */
 
 import type { Pool } from 'pg';
 
 /** Distinct from GEOCODE_BACKFILL_LOCK_KEY — rate spacing only. */
 export const NOMINATIM_RATE_LOCK_KEY = 746_283_902;
+
+/** Application-wide floor while holding the shared Nominatim lock. */
+export const NOMINATIM_SHARED_FLOOR_MS = 1000;
 
 const DEFAULT_MIN_INTERVAL_MS = 1000;
 
@@ -36,6 +38,10 @@ export class NominatimThrottle {
   private chain: Promise<void> = Promise.resolve();
   private readonly now: () => number;
   private readonly sleep: (ms: number) => Promise<void>;
+  /**
+   * In-process spacing when no PG gate (tests). With PG gate, only
+   * NOMINATIM_SHARED_FLOOR_MS is enforced under the lock — never a bulk 15s.
+   */
   private minIntervalMs: number;
   private pgGate: NominatimPgGate | null;
 
@@ -60,9 +66,8 @@ export class NominatimThrottle {
 
   /**
    * Run `fn` exclusive in-process (and across processes when pgGate is set).
-   * After the previous holder releases the PG lock they have already waited
-   * `minIntervalMs`, so the next acquire can fire immediately then hold the
-   * remainder before unlock.
+   * Under the PG lock we only enforce the 1s shared floor so create/edit is not
+   * blocked by backfill's longer pacing (applied by the backfill loop itself).
    */
   async runExclusive<T>(fn: () => Promise<T>): Promise<T> {
     const previous = this.chain;
@@ -76,11 +81,16 @@ export class NominatimThrottle {
         await this.pgGate.acquire();
       }
       try {
-        // In-process spacing when no PG gate (tests / single process without DB).
         if (!this.pgGate && this.lastAt > 0) {
           const elapsed = this.now() - this.lastAt;
           if (elapsed < this.minIntervalMs) {
             await this.sleep(this.minIntervalMs - elapsed);
+          }
+        } else if (this.pgGate && this.lastAt > 0) {
+          // Local hint only — other processes are serialized by the lock.
+          const elapsed = this.now() - this.lastAt;
+          if (elapsed < NOMINATIM_SHARED_FLOOR_MS) {
+            await this.sleep(NOMINATIM_SHARED_FLOOR_MS - elapsed);
           }
         }
         const started = this.now();
@@ -88,8 +98,8 @@ export class NominatimThrottle {
         this.lastAt = this.now();
         if (this.pgGate) {
           const elapsed = this.now() - started;
-          if (elapsed < this.minIntervalMs) {
-            await this.sleep(this.minIntervalMs - elapsed);
+          if (elapsed < NOMINATIM_SHARED_FLOOR_MS) {
+            await this.sleep(NOMINATIM_SHARED_FLOOR_MS - elapsed);
           }
         }
         return result;
