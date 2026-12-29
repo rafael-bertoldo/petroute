@@ -431,6 +431,41 @@ describe('PetRegistrationForm CEP address', () => {
     expect(ui.queryByText(/endereço da loja em Configurações/i)).toBeNull();
   });
 
+  it.each([
+    'Rua X, 50 - apto 302',
+    'Rua X, 50 - apto 302 - Centro',
+    'Rua X 50, apto 302, Centro',
+    'Rua X n 50 apto 302',
+  ] as const)('appends apto leftovers from legacy dash/comma blob %#', async (legacyBlob) => {
+    const user = userEvent.setup();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url.includes('viacep')) {
+          return viaCepResponse({
+            logradouro: 'Rua Via',
+            bairro: 'Centro',
+            localidade: 'Porto Alegre',
+            uf: 'RS',
+          });
+        }
+        return viaCepResponse({});
+      }),
+    );
+
+    const id = `legacy-left-${legacyBlob.length}`;
+    const { container } = render(<PetRegistrationForm idPrefix={id} onCreated={vi.fn()} />);
+    const ui = within(container);
+    await user.type(ui.getByLabelText('Logradouro'), legacyBlob);
+    await user.type(ui.getByLabelText('CEP'), '90000000');
+
+    await waitFor(() =>
+      expect((ui.getByLabelText('Logradouro') as HTMLInputElement).value).toBe('Rua Via'),
+    );
+    expect((ui.getByLabelText('Número') as HTMLInputElement).value).toBe('50');
+    expect((ui.getByLabelText('Observações') as HTMLTextAreaElement).value).toBe('apto 302');
+  });
+
   it('keeps número from inline legacy street segment after ViaCEP', async () => {
     const user = userEvent.setup();
     vi.stubGlobal(

@@ -153,21 +153,41 @@ describe('applyViaCepCityWide', () => {
   });
 });
 
-describe('applyViaCepWithProvenance legacy complement', () => {
+const VIA_FIXTURE = {
+  logradouro: 'Rua Via',
+  bairro: 'Centro',
+  localidade: 'Porto Alegre',
+  uf: 'RS',
+};
+
+describe('applyViaCepWithProvenance legacy leftovers', () => {
   it('returns observations append fragment for legacy blob', () => {
     const { fields, legacyMeta } = applyViaCepWithProvenance(
       { ...EMPTY_ADDRESS_FIELDS, logradouro: 'Rua X, 50, apto 302 - Centro, Porto Alegre' },
       EMPTY_AUTOFILL_FLAGS,
-      {
-        logradouro: 'Rua Via',
-        bairro: 'Centro',
-        localidade: 'Porto Alegre',
-        uf: 'RS',
-      },
+      VIA_FIXTURE,
       { legacyLogradouroBlob: true },
     );
     expect(fields.numero).toBe('50');
     expect(legacyMeta?.observationsAppend).toBe('apto 302');
+  });
+
+  it.each([
+    ['Rua X, 50 - apto 302', 'apto 302'],
+    ['Rua X, 50 - apto 302 - Centro', 'apto 302'],
+    ['Rua X 50, apto 302, Centro', 'apto 302'],
+    ['Rua X n 50 apto 302', 'apto 302'],
+  ] as const)('preserves leftover %j in observations as %j', (legacyBlob, expectedObs) => {
+    const { fields, legacyMeta } = applyViaCepWithProvenance(
+      { ...EMPTY_ADDRESS_FIELDS, logradouro: legacyBlob },
+      EMPTY_AUTOFILL_FLAGS,
+      VIA_FIXTURE,
+      { legacyLogradouroBlob: true },
+    );
+    expect(fields.numero).toBe('50');
+    expect(fields.logradouro).toBe('Rua Via');
+    expect(legacyMeta?.observationsAppend).toBe(expectedObs);
+    expect(legacyMeta?.showNumeroUncertainHint).toBeFalsy();
   });
 });
 

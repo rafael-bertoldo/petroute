@@ -1,3 +1,4 @@
+import { cepDigitsFromMasked } from './cep';
 import type { AddressFieldValues, ViaCepData } from './types';
 
 export type LocalityAutofillKey = 'logradouro' | 'bairro' | 'cidade' | 'uf';
@@ -97,6 +98,17 @@ export function parseLegacyBlobStreetParts(blob: string): LegacyBlobStreetParts 
   }
 
   if (parts.length === 1) {
+    const nMarkerMatch = streetBlock.match(/\bn\.?\s*(\d+[A-Za-z]?|s\/n)\b/i);
+    if (nMarkerMatch && nMarkerMatch.index !== undefined) {
+      const rawNum = nMarkerMatch[1];
+      const numero = /^s\/n$/i.test(rawNum) ? 's/n' : rawNum;
+      return {
+        streetName: streetBlock.slice(0, nMarkerMatch.index).trim(),
+        numero,
+        complement: streetBlock.slice(nMarkerMatch.index + nMarkerMatch[0].length).trim(),
+        numeroUncertain: false,
+      };
+    }
     const tailMatch = streetBlock.match(/^(.*\D)\s+(\d+[A-Za-z]?)\s*$/);
     if (tailMatch) {
       return {
@@ -113,10 +125,11 @@ export function parseLegacyBlobStreetParts(blob: string): LegacyBlobStreetParts 
   const second = parts[1];
   const trailingNumeroOnStreet = streetName.match(/^(.*\S)\s+(\d+[A-Za-z]?)\s*$/);
   if (trailingNumeroOnStreet && parts.length >= 2 && !extractNumeroFromSegment(second)) {
+    const complementParts = parts.slice(1);
     return {
       streetName: trailingNumeroOnStreet[1].trim(),
       numero: trailingNumeroOnStreet[2],
-      complement: '',
+      complement: complementParts.join(', ').trim(),
       numeroUncertain: false,
     };
   }
@@ -153,6 +166,146 @@ export function parseLegacyBlobStreetParts(blob: string): LegacyBlobStreetParts 
   }
 
   return { streetName: streetBlock, numero: '', complement: '', numeroUncertain: true };
+}
+
+function normalizeLeftoverText(text: string): string {
+  return text.trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function escapeRegex(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function splitLegacyBlobFragments(blob: string): string[] {
+  const fragments: string[] = [];
+  for (const dashSegment of blob.split(/\s+-\s+/)) {
+    for (const commaSegment of dashSegment.split(',')) {
+      const trimmed = commaSegment.trim();
+      if (trimmed) fragments.push(trimmed);
+    }
+  }
+  return fragments;
+}
+
+function localityNormsFromResult(fields: AddressFieldValues, via: ViaCepData): string[] {
+  return [fields.bairro, fields.cidade, fields.uf, via.bairro, via.localidade, via.uf]
+    .map((value) => normalizeLeftoverText(value))
+    .filter(Boolean);
+}
+
+function fragmentMatchesLocality(fragment: string, localityNorms: string[]): boolean {
+  const normalized = normalizeLeftoverText(fragment);
+  if (!normalized) return true;
+  return localityNorms.some((locality) => normalized === locality);
+}
+
+function fragmentMatchesCep(fragment: string, cepDigits: string | undefined): boolean {
+  if (!cepDigits) return false;
+  const digits = fragment.replace(/\D/g, '');
+  return digits.length === 8 && digits === cepDigits;
+}
+
+function fragmentMatchesStreetOrNumero(
+  fragment: string,
+  fields: AddressFieldValues,
+  via: ViaCepData,
+  parsed: LegacyBlobStreetParts,
+): boolean {
+  const normalized = normalizeLeftoverText(fragment);
+  if (!normalized) return true;
+
+  const numeroCandidates = [fields.numero, parsed.numero].filter(Boolean).map(normalizeLeftoverText);
+  for (const numero of numeroCandidates) {
+    if (normalized === numero) return true;
+    if (
+      normalized === `n ${numero}` ||
+      normalized === `n. ${numero}` ||
+      normalized === `no ${numero}` ||
+      normalized === `nº ${numero}`
+    ) {
+      return true;
+    }
+  }
+
+  const streetCandidates = [parsed.streetName, fields.logradouro, via.logradouro]
+    .filter(Boolean)
+    .map(normalizeLeftoverText);
+  for (const street of streetCandidates) {
+    if (normalized === street) return true;
+  }
+
+  if (!parsed.numeroUncertain && parsed.streetName && parsed.numero) {
+    const streetNorm = normalizeLeftoverText(parsed.streetName);
+    const numeroNorm = normalizeLeftoverText(parsed.numero);
+    const combined = [`${streetNorm} ${numeroNorm}`, `${streetNorm} n ${numeroNorm}`];
+    if (combined.some((value) => normalized === value)) return true;
+  }
+
+  return false;
+}
+
+/**
+ * Collects text from a legacy logradouro blob that is not covered by structured fields after ViaCEP.
+ * Skips fragments that only repeat bairro, cidade, UF or CEP.
+ */
+export function computeLegacyObservationsLeftovers(
+  legacyBlob: string,
+  fields: AddressFieldValues,
+  via: ViaCepData,
+  parsed: LegacyBlobStreetParts,
+  cepDigits?: string | null,
+): string {
+  const localityNorms = localityNormsFromResult(fields, via);
+  const cep = cepDigits ?? cepDigitsFromMasked(fields.cep) ?? undefined;
+  const kept: string[] = [];
+  const seen = new Set<string>();
+
+  const fragments = splitLegacyBlobFragments(legacyBlob);
+  const legacyNorm = normalizeLeftoverText(legacyBlob);
+
+  for (const fragment of fragments) {
+    if (fragmentMatchesCep(fragment, cep)) continue;
+    if (fragmentMatchesLocality(fragment, localityNorms)) continue;
+    if (fragmentMatchesStreetOrNumero(fragment, fields, via, parsed)) continue;
+
+    if (!parsed.numeroUncertain && parsed.numero.trim()) {
+      const inlineTail = fragment.match(
+        new RegExp(`^${escapeRegex(parsed.numero)}\\s+(.+)$`, 'i'),
+      );
+      if (inlineTail) {
+        const tail = inlineTail[1].trim();
+        if (tail && !fragmentMatchesLocality(tail, localityNorms)) {
+          const tailNorm = normalizeLeftoverText(tail);
+          if (!seen.has(tailNorm)) {
+            seen.add(tailNorm);
+            kept.push(tail);
+          }
+        }
+        continue;
+      }
+    }
+
+    if (
+      fragments.length === 1 &&
+      normalizeLeftoverText(fragment) === legacyNorm &&
+      !parsed.numeroUncertain &&
+      parsed.complement.trim()
+    ) {
+      const complementNorm = normalizeLeftoverText(parsed.complement);
+      if (!seen.has(complementNorm)) {
+        seen.add(complementNorm);
+        kept.push(parsed.complement.trim());
+      }
+      continue;
+    }
+
+    const normalized = normalizeLeftoverText(fragment);
+    if (seen.has(normalized)) continue;
+    seen.add(normalized);
+    kept.push(fragment.trim());
+  }
+
+  return kept.join(', ');
 }
 
 export type ApplyViaCepLegacyMeta = {
@@ -220,18 +373,17 @@ export function applyViaCepWithProvenance(
   let preserveLegacyLogradouro = false;
 
   let workingAutofilled = { ...autofilled };
+  let legacyBlob: string | undefined;
+  let parsedLegacy: LegacyBlobStreetParts | undefined;
 
   if (options?.legacyLogradouroBlob && fields.logradouro.trim()) {
-    const legacyBlob = fields.logradouro.trim();
-    const parsed = parseLegacyBlobStreetParts(legacyBlob);
-    if (parsed.numeroUncertain) {
+    legacyBlob = fields.logradouro.trim();
+    parsedLegacy = parseLegacyBlobStreetParts(legacyBlob);
+    if (parsedLegacy.numeroUncertain) {
       preserveLegacyLogradouro = true;
       legacyMeta = { ...legacyMeta, showNumeroUncertainHint: true };
     } else {
-      numero = numero.trim() ? numero : parsed.numero;
-      if (parsed.complement) {
-        legacyMeta = { ...legacyMeta, observationsAppend: parsed.complement };
-      }
+      numero = numero.trim() ? numero : parsedLegacy.numero;
       workingAutofilled = { ...workingAutofilled, logradouro: true };
       nextFields = { ...nextFields, logradouro: '' };
     }
@@ -258,6 +410,19 @@ export function applyViaCepWithProvenance(
     numero = fields.numero;
   }
   nextFields.numero = numero;
+
+  if (legacyBlob && parsedLegacy && !preserveLegacyLogradouro) {
+    const leftovers = computeLegacyObservationsLeftovers(
+      legacyBlob,
+      nextFields,
+      data,
+      parsedLegacy,
+      cepDigitsFromMasked(fields.cep),
+    );
+    if (leftovers.trim()) {
+      legacyMeta = { ...legacyMeta, observationsAppend: leftovers.trim() };
+    }
+  }
 
   return { fields: nextFields, autofilled: nextAutofilled, legacyMeta };
 }
