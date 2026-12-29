@@ -21,15 +21,17 @@ Keep existing observations field. Add short `field-hint`:
 
 `Bloco, apto, ponto de referência e outras orientações para o motorista.`
 
-## Lookup hints (unchanged copy family)
+## Lookup hints
 
 | Situation | Text |
 | --- | --- |
 | Loading | `Buscando CEP…` |
 | Not found | `CEP não encontrado. Preencha o endereço manualmente.` |
+| City-wide (empty street+neighborhood, city present) | `Este CEP é geral da cidade. Informe logradouro e bairro manualmente.` |
 | Timeout | `Não foi possível consultar o CEP a tempo. Preencha o endereço manualmente.` |
 | Network | `Não foi possível consultar o CEP. Preencha o endereço manualmente.` |
 | Malformed | `Resposta inválida ao consultar o CEP. Preencha o endereço manualmente.` |
+| Uncertain number on legacy parse | Visible notice asking to confirm/inform the number; keep original text visible |
 
 ## Autofill provenance
 
