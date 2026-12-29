@@ -66,28 +66,8 @@ export class PickupEstimatorService {
     return (address ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
   }
 
-  /**
-   * Strip common Brazilian address complements before geocoding/estimate only.
-   * Persisted addresses keep complements for display and Waze.
-   */
-  stripComplementsForGeocode(address: string): string {
-    const normalized = (address ?? '').trim().replace(/\s+/g, ' ');
-    if (!normalized) return normalized;
-    const complementStart =
-      /^(?:apto|apartamento|apt\.?|bloco|bl\.?|sala|sl\.?|casa|fundos|conjunto|cj\.?|lote|lt\.?|andar)\b/i;
-    const complementToken =
-      /^(?:apto|apartamento|apt\.?|bloco|bl\.?|sala|sl\.?|casa|fundos|conjunto|cj\.?|lote|lt\.?|andar)\s+[^\s,/-]+/i;
-    const parts = normalized.split(',').map((part) => part.trim()).filter(Boolean);
-    const kept: string[] = [];
-    for (const part of parts) {
-      if (!complementStart.test(part)) {
-        kept.push(part);
-        continue;
-      }
-      const afterComplement = part.replace(complementToken, '').trim().replace(/^-\s*/, '').trim();
-      if (afterComplement) kept.push(afterComplement);
-    }
-    return kept.join(', ').replace(/\s+/g, ' ').trim();
+  private normalizeWhitespace(address: string): string {
+    return (address ?? '').trim().replace(/\s+/g, ' ');
   }
 
   private unavailable(originAddress: string = STORE_ADDRESS): PickupEstimate {
@@ -112,7 +92,7 @@ export class PickupEstimatorService {
   }
 
   private async geocode(address: string): Promise<{ lat: string; lon: string } | null> {
-    const normalized = this.stripComplementsForGeocode(address);
+    const normalized = this.normalizeWhitespace(address);
     if (!normalized) return null;
     const query = `${normalized}, RS, Brasil`;
     const response = await fetch(`https://nominatim.openstreetmap.org/search?${new URLSearchParams({ q: query, format: 'jsonv2', limit: '1', countrycodes: 'br' })}`, {

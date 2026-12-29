@@ -85,8 +85,8 @@ describe('PickupEstimatorService', () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
-  it('strips apartment complements from the Nominatim query but still estimates the route', async () => {
-    const address = 'Rua das Flores, 123, apto 45 - Centro, Porto Alegre - RS, 90000-000';
+  it('geocode appends ", RS, Brasil" to the normalized address in the Nominatim query', async () => {
+    const address = 'Rua das Flores, 10 - Centro, Porto Alegre';
     const fetchMock = mockFetchSequence([
       { ok: true, json: [{ lat: '-30.0', lon: '-51.2' }] },
       { ok: true, json: [{ lat: '-30.1', lon: '-51.3' }] },
@@ -97,29 +97,10 @@ describe('PickupEstimatorService', () => {
     const result = await service.estimate(address);
 
     expect(result.estimatedProvider).toBe('osrm-nominatim');
-    expect(result.estimatedDistanceKm).toBe(8);
     const nominatimUrl = String(fetchMock.mock.calls[1][0]);
     expect(nominatimUrl).toContain('nominatim.openstreetmap.org');
-    const geocodeQuery = new URL(nominatimUrl).searchParams.get('q') ?? '';
-    expect(geocodeQuery.toLowerCase()).not.toContain('apto');
-    expect(geocodeQuery).toContain('Rua das Flores, 123');
-    expect(geocodeQuery).toContain('Centro');
-    expect(geocodeQuery).toContain('Porto Alegre');
-  });
-
-  it('stripComplementsForGeocode keeps neighborhood when complement shares a comma segment', () => {
-    const service = new PickupEstimatorService();
-    const input = 'Rua das Flores, 123, apto 45 - Centro, Porto Alegre - RS, 90000-000';
-    expect(service.stripComplementsForGeocode(input)).toBe(
-      'Rua das Flores, 123, Centro, Porto Alegre - RS, 90000-000',
-    );
-  });
-
-  it('stripComplementsForGeocode drops standalone complement segments', () => {
-    const service = new PickupEstimatorService();
-    expect(service.stripComplementsForGeocode('Av. Brasil, 100, apto 12, Centro, Cidade - RS')).toBe(
-      'Av. Brasil, 100, Centro, Cidade - RS',
-    );
+    const geocodeQuery = decodeURIComponent(new URL(nominatimUrl).searchParams.get('q') ?? '');
+    expect(geocodeQuery).toBe(`${address}, RS, Brasil`);
   });
 
   it('does not cache unavailable result so transient failures can be retried', async () => {
