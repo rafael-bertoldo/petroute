@@ -1,5 +1,7 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
+import { GeocodeUnavailableError } from './geocode-errors';
 import { NominatimThrottle, sharedNominatimThrottle } from './nominatim-throttle';
+import { lookupCepLocality, type CepLocalityHint } from './viacep-lookup';
 
 export const DEFAULT_ESTIMATE_DEADLINE_MS = 8000;
 
@@ -29,8 +31,19 @@ export type GeocodeMetadata = {
 export type EstimateOptions = {
   originCoords?: GeocodeCoords;
   destinationCoords?: GeocodeCoords;
+  /**
+   * When true, destination was already resolved this save (hit or miss).
+   * Prevents a second Nominatim pass after a known miss (`destinationCoords` absent).
+   */
+  destinationGeocodeResolved?: boolean;
   /** Absolute timestamp (ms) after which geocode/routing stops (unavailable). */
   deadline?: number;
+};
+
+export type GeocodeAddressOptions = {
+  deadline?: number;
+  /** Saved CEP digits — used only as a Nominatim locality hint; never rewrites address text. */
+  cep?: string | null;
 };
 
 export type ParsedDisplayAddress =
@@ -56,6 +69,8 @@ export type PickupEstimatorDeps = {
   sleep?: (ms: number) => Promise<void>;
   /** Override process-wide gate (tests). Defaults to sharedNominatimThrottle. */
   nominatimThrottle?: NominatimThrottle;
+  /** Override ViaCEP locality lookup (tests). */
+  lookupCep?: (cep: string | null | undefined) => Promise<CepLocalityHint | null>;
 };
 
 @Injectable()
@@ -64,6 +79,7 @@ export class PickupEstimatorService {
   private readonly cache = new Map<string, PickupEstimate>();
   private readonly now: () => number;
   private readonly nominatimThrottle: NominatimThrottle;
+  private readonly lookupCep: (cep: string | null | undefined) => Promise<CepLocalityHint | null>;
 
   constructor(@Optional() deps?: PickupEstimatorDeps) {
     const resolved = deps ?? {};
@@ -72,6 +88,7 @@ export class PickupEstimatorService {
       ?? (resolved.now || resolved.sleep
         ? new NominatimThrottle({ now: resolved.now, sleep: resolved.sleep })
         : sharedNominatimThrottle);
+    this.lookupCep = resolved.lookupCep ?? ((cep) => lookupCepLocality(cep));
   }
 
   async estimate(
@@ -95,9 +112,10 @@ export class PickupEstimatorService {
     try {
       if (this.isPastDeadline(deadline)) return this.unavailable(originNormalized);
 
-      const destination =
-        options.destinationCoords
-        ?? await this.resolveDestinationGeocode(destinationNormalized, { deadline });
+      const destination = options.destinationCoords
+        ?? (options.destinationGeocodeResolved
+          ? null
+          : await this.resolveDestinationGeocode(destinationNormalized, { deadline }));
       if (!destination) return this.unavailable(originNormalized);
 
       const origin =
@@ -143,34 +161,52 @@ export class PickupEstimatorService {
     return this.unavailable(originNormalized);
   }
 
-  async geocodeAddress(address: string, options?: { deadline?: number }): Promise<GeocodeCoords | null> {
+  /**
+   * Geocode destination. Returns coords, `null` when the map answered and found
+   * nothing acceptable, or throws `GeocodeUnavailableError` on temporary failures.
+   */
+  async geocodeAddress(address: string, options?: GeocodeAddressOptions): Promise<GeocodeCoords | null> {
     const normalized = this.normalizeWhitespace(address);
     if (!normalized) return null;
     const deadline = options?.deadline ?? this.now() + DEFAULT_ESTIMATE_DEADLINE_MS;
-    const resolved = await this.resolveDestinationGeocode(normalized, { deadline });
+    const resolved = await this.resolveDestinationGeocode(normalized, {
+      deadline,
+      cep: options?.cep,
+    });
     if (!resolved) return null;
     return { latitude: resolved.latitude, longitude: resolved.longitude };
   }
 
   async resolveDestinationGeocode(
     address: string,
-    options?: { deadline?: number },
+    options?: { deadline?: number; cep?: string | null },
   ): Promise<(GeocodeCoords & { metadata?: GeocodeMetadata }) | null> {
     const normalized = this.normalizeWhitespace(address);
     if (!normalized) return null;
     const deadline = options?.deadline ?? this.now() + DEFAULT_ESTIMATE_DEADLINE_MS;
+    if (this.isPastDeadline(deadline)) {
+      throw new GeocodeUnavailableError('deadline');
+    }
     const parsed = parseDisplayAddress(normalized);
-    const strategies = buildGeocodeStrategies(parsed);
+    const cepHint = await this.lookupCep(options?.cep);
+    const strategies = buildGeocodeStrategies(parsed, cepHint);
 
+    let sawSuccessfulSearch = false;
     for (const strategy of strategies) {
-      if (this.isPastDeadline(deadline)) return null;
+      if (this.isPastDeadline(deadline)) {
+        throw new GeocodeUnavailableError('deadline');
+      }
       const hits = await this.nominatimSearch(strategy.params, deadline);
+      sawSuccessfulSearch = true;
       for (const hit of hits) {
-        if (!this.isAcceptableDestinationHit(hit, parsed)) continue;
+        if (!this.isAcceptableDestinationHit(hit, parsed, cepHint)) continue;
         const coords = this.hitToCoords(hit);
         if (!coords) continue;
         return { ...coords, metadata: { queryKind: strategy.kind, displayName: hit.display_name } };
       }
+    }
+    if (!sawSuccessfulSearch) {
+      throw new GeocodeUnavailableError('no_search');
     }
     return null;
   }
@@ -183,8 +219,19 @@ export class PickupEstimatorService {
     return resolved ? { latitude: resolved.latitude, longitude: resolved.longitude } : null;
   }
 
-  private isAcceptableDestinationHit(hit: NominatimHit, parsed: ParsedDisplayAddress): boolean {
+  private isAcceptableDestinationHit(
+    hit: NominatimHit,
+    parsed: ParsedDisplayAddress,
+    cepHint?: CepLocalityHint | null,
+  ): boolean {
     if (parsed.kind === 'legacy') {
+      // When CEP supplied a city, prefer hits that match that city (avoid wrong municipality).
+      if (cepHint?.city) {
+        const resultCity = extractCityFromHit(hit);
+        if (resultCity && !citiesMatch(cepHint.city, resultCity)) {
+          return false;
+        }
+      }
       return true;
     }
     const resultCity = extractCityFromHit(hit);
@@ -207,30 +254,47 @@ export class PickupEstimatorService {
     params: Record<string, string>,
     deadline: number,
   ): Promise<NominatimHit[]> {
-    if (this.isPastDeadline(deadline)) return [];
-    await this.throttleNominatim();
-    if (this.isPastDeadline(deadline)) return [];
-    const search = new URLSearchParams({
-      format: 'jsonv2',
-      limit: '5',
-      countrycodes: 'br',
-      // Required so hit.address (city/road) is present for validation.
-      addressdetails: '1',
-      ...params,
+    if (this.isPastDeadline(deadline)) {
+      throw new GeocodeUnavailableError('deadline');
+    }
+    return this.nominatimThrottle.runExclusive(async () => {
+      if (this.isPastDeadline(deadline)) {
+        throw new GeocodeUnavailableError('deadline');
+      }
+      const search = new URLSearchParams({
+        format: 'jsonv2',
+        limit: '5',
+        countrycodes: 'br',
+        // Required so hit.address (city/road) is present for validation.
+        addressdetails: '1',
+        ...params,
+      });
+      let response: Response;
+      try {
+        response = await fetch(`https://nominatim.openstreetmap.org/search?${search}`, {
+          headers: {
+            'User-Agent': nominatimUserAgent(),
+            'Accept-Language': 'pt-BR',
+          },
+          signal: AbortSignal.timeout(Math.max(500, deadline - this.now())),
+        });
+      } catch (error) {
+        const name = (error as Error)?.name ?? '';
+        const message = (error as Error)?.message ?? 'network';
+        if (name === 'TimeoutError' || name === 'AbortError' || /aborted|timeout/i.test(message)) {
+          throw new GeocodeUnavailableError('timeout');
+        }
+        throw new GeocodeUnavailableError(`network:${message}`);
+      }
+      if (!response.ok) {
+        throw new GeocodeUnavailableError(`http_${response.status}`);
+      }
+      try {
+        return await response.json() as NominatimHit[];
+      } catch {
+        throw new GeocodeUnavailableError('malformed_json');
+      }
     });
-    const response = await fetch(`https://nominatim.openstreetmap.org/search?${search}`, {
-      headers: {
-        'User-Agent': nominatimUserAgent(),
-        'Accept-Language': 'pt-BR',
-      },
-      signal: AbortSignal.timeout(Math.max(500, deadline - this.now())),
-    });
-    if (!response.ok) return [];
-    return response.json() as Promise<NominatimHit[]>;
-  }
-
-  private async throttleNominatim(): Promise<void> {
-    await this.nominatimThrottle.waitTurn();
   }
 
   private isPastDeadline(deadline: number): boolean {
@@ -306,31 +370,57 @@ export function parseDisplayAddress(address: string): ParsedDisplayAddress {
   };
 }
 
-function buildGeocodeStrategies(
+export function buildGeocodeStrategies(
   parsed: ParsedDisplayAddress,
+  cepHint?: CepLocalityHint | null,
 ): Array<{ kind: GeocodeMetadata['queryKind']; params: Record<string, string> }> {
   if (parsed.kind === 'legacy') {
-    return [{ kind: 'legacy', params: { q: `${parsed.query}, RS, Brasil` } }];
+    // Without CEP/city: do not invent a municipality — single legacy query only.
+    if (!cepHint?.city) {
+      return [{ kind: 'legacy', params: { q: `${parsed.query}, RS, Brasil` } }];
+    }
+    const state = cepHint.state || 'RS';
+    return [
+      {
+        kind: 'legacy',
+        params: { q: `${parsed.query}, ${cepHint.city}, ${state}, Brasil` },
+      },
+      {
+        kind: 'structured',
+        params: {
+          street: parsed.query,
+          city: cepHint.city,
+          state,
+          country: 'Brasil',
+          postalcode: cepHint.postalcode,
+        },
+      },
+    ];
   }
   const { street, number, neighborhood, city } = parsed;
   const streetLine = `${street}, ${number}`;
+  const state = cepHint?.state || 'RS';
+  const structured: Record<string, string> = {
+    street: streetLine,
+    city,
+    state,
+    country: 'Brasil',
+  };
+  if (cepHint?.postalcode) {
+    structured.postalcode = cepHint.postalcode;
+  }
   return [
     {
       kind: 'with_neighborhood',
-      params: { q: `${streetLine} - ${neighborhood}, ${city}, RS, Brasil` },
+      params: { q: `${streetLine} - ${neighborhood}, ${city}, ${state}, Brasil` },
     },
     {
       kind: 'without_neighborhood',
-      params: { q: `${streetLine}, ${city}, RS, Brasil` },
+      params: { q: `${streetLine}, ${city}, ${state}, Brasil` },
     },
     {
       kind: 'structured',
-      params: {
-        street: streetLine,
-        city,
-        state: 'RS',
-        country: 'Brasil',
-      },
+      params: structured,
     },
   ];
 }

@@ -7,6 +7,7 @@ import type { FieldErrors } from '../common/errors';
 import { CreateInput, DetailsPatch, StatusPatch } from './validation';
 import { DEFAULT_ESTIMATE_DEADLINE_MS, PickupEstimatorService } from './pickup-estimator.service';
 import type { GeocodeCoords } from './pickup-estimator.service';
+import { isGeocodeUnavailableError } from './geocode-errors';
 import { RealtimeService } from '../realtime/realtime.service';
 import { PushService } from '../push/push.service';
 import { isPickupDateToday } from './notification-date';
@@ -58,7 +59,11 @@ export class RecordsService {
 
   async create(input: CreateInput, shopId?: string) {
     const resolvedShopId = await this.resolveShopId(shopId);
-    const { estimate, geocode } = await this.resolveDestinationForSave(input.address, resolvedShopId);
+    const { estimate, geocode } = await this.resolveDestinationForSave(
+      input.address,
+      resolvedShopId,
+      input.cep,
+    );
     const deliveryFeeAmount = await this.resolveCreateDeliveryFee(
       input.deliveryFeeAmount,
       estimate?.estimatedDistanceKm ?? null,
@@ -266,8 +271,9 @@ export class RecordsService {
       // Recalc when address changes, or when CEP is newly set/changed even if
       // the visible address text is unchanged (legacy fix / unavailable retry).
       const shouldResolveDestination = addressChanged || cepChanged;
+      const cepForGeocode = patch.cep !== undefined ? patch.cep : existing.cep;
       const resolvedDestination = shouldResolveDestination
-        ? await this.resolveDestinationForSave(patch.address, resolvedShopId)
+        ? await this.resolveDestinationForSave(patch.address, resolvedShopId, cepForGeocode)
         : null;
       const estimate = resolvedDestination?.estimate ?? null;
       const geocode = resolvedDestination?.geocode ?? null;
@@ -349,40 +355,58 @@ export class RecordsService {
     return this.now().getTime() + DEFAULT_ESTIMATE_DEADLINE_MS;
   }
 
-  private async resolveDestinationForSave(address: string, shopId: string) {
+  private async resolveDestinationForSave(
+    address: string,
+    shopId: string,
+    cep?: string | null,
+  ) {
     const deadline = this.estimateDeadline();
     const originAddress = await this.shop.getShopOriginAddress(shopId);
     const originCoords = originAddress ? await this.shop.getShopOriginCoords(shopId) : null;
-    const destCoords = await this.geocodeCoordsSafely(address, deadline);
-    const geocode = this.geocodeFromCoords(destCoords);
+    const outcome = await this.geocodeCoordsSafely(address, deadline, cep);
+    const geocode = this.geocodeFromOutcome(outcome);
     const estimate = await this.estimateSafely(address, shopId, {
       originAddress,
       originCoords,
-      destinationCoords: destCoords ?? undefined,
+      destinationCoords: outcome.coords ?? undefined,
+      destinationGeocodeResolved: true,
       deadline,
     });
     return { geocode, estimate };
   }
 
-  private geocodeFromCoords(coords: GeocodeCoords | null): {
+  private geocodeFromOutcome(outcome: {
+    coords: GeocodeCoords | null;
+    kind: 'ok' | 'not_found' | 'unavailable';
+  }): {
     latitude: number | null;
     longitude: number | null;
     geocodedAt: Date | null;
     geocodeFailedAt: Date | null;
   } {
-    if (!coords) {
+    if (outcome.kind === 'ok' && outcome.coords) {
+      return {
+        latitude: outcome.coords.latitude,
+        longitude: outcome.coords.longitude,
+        geocodedAt: this.now(),
+        geocodeFailedAt: null,
+      };
+    }
+    // Temporary map outage: clear coords but stay backfill-eligible (no geocodeFailedAt).
+    if (outcome.kind === 'unavailable') {
       return {
         latitude: null,
         longitude: null,
         geocodedAt: null,
-        geocodeFailedAt: this.now(),
+        geocodeFailedAt: null,
       };
     }
+    // Map answered — permanent miss for this address/CEP.
     return {
-      latitude: coords.latitude,
-      longitude: coords.longitude,
-      geocodedAt: this.now(),
-      geocodeFailedAt: null,
+      latitude: null,
+      longitude: null,
+      geocodedAt: null,
+      geocodeFailedAt: this.now(),
     };
   }
 
@@ -393,6 +417,7 @@ export class RecordsService {
       originAddress?: string | null;
       originCoords?: GeocodeCoords | null;
       destinationCoords?: GeocodeCoords;
+      destinationGeocodeResolved?: boolean;
       deadline?: number;
     },
   ) {
@@ -409,6 +434,7 @@ export class RecordsService {
       return await this.estimator.estimate(address, originAddress, {
         originCoords: originCoords ?? undefined,
         destinationCoords: ctx?.destinationCoords,
+        destinationGeocodeResolved: ctx?.destinationGeocodeResolved,
         deadline,
       });
     } catch (error) {
@@ -425,18 +451,23 @@ export class RecordsService {
     }
   }
 
-  private async geocodeCoordsSafely(address: string, deadline: number): Promise<GeocodeCoords | null> {
+  private async geocodeCoordsSafely(
+    address: string,
+    deadline: number,
+    cep?: string | null,
+  ): Promise<{ coords: GeocodeCoords | null; kind: 'ok' | 'not_found' | 'unavailable' }> {
     try {
-      return await this.estimator.geocodeAddress(address, { deadline });
+      const coords = await this.estimator.geocodeAddress(address, { deadline, cep });
+      if (coords) return { coords, kind: 'ok' };
+      return { coords: null, kind: 'not_found' };
     } catch (error) {
+      if (isGeocodeUnavailableError(error)) {
+        this.logger.warn(`Record geocode temporarily unavailable: ${error.reason}`);
+        return { coords: null, kind: 'unavailable' };
+      }
       this.logger.warn(`Record geocode failed unexpectedly: ${(error as Error)?.message ?? 'unknown error'}`);
-      return null;
+      return { coords: null, kind: 'unavailable' };
     }
-  }
-
-  private async geocodeSafely(address: string) {
-    const coords = await this.geocodeCoordsSafely(address, this.estimateDeadline());
-    return this.geocodeFromCoords(coords);
   }
 
   private geocodePersistenceData(geocode: {
@@ -516,7 +547,19 @@ export class RecordsService {
       latitude: record.latitude == null ? null : Number(record.latitude),
       longitude: record.longitude == null ? null : Number(record.longitude),
       geocodedAt: record.geocodedAt instanceof Date ? record.geocodedAt.toISOString() : (record.geocodedAt ?? null),
+      // Derived — never expose geocodeFailedAt timestamp. pending = retry-eligible.
+      mapLocationStatus: this.resolveMapLocationStatus(record),
     };
+  }
+
+  private resolveMapLocationStatus(record: {
+    latitude?: number | null;
+    longitude?: number | null;
+    geocodeFailedAt?: Date | string | null;
+  }): 'located' | 'not_found' | 'pending' {
+    if (record.latitude != null && record.longitude != null) return 'located';
+    if (record.geocodeFailedAt) return 'not_found';
+    return 'pending';
   }
 
   async delete(id: string, shopId?: string) {

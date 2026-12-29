@@ -45,7 +45,7 @@ describe('RecordsService', () => {
     const service = new RecordsService(prisma as never, realtime as never, push as never, estimator as never, shop as never);
     (service as any).now = now;
     await expect(service.getState()).resolves.toEqual({
-      items: [{ id: '1', tutor: 'Ana', address: 'Rua', cep: null, pets: ['Rex'], pickupDate: '2026-12-03', pickupTime: '14:30', observations: null, paymentStatus: 'pago', paid: true, outstandingAmount: null, deliveryFeeAmount: null, estimatedRoundTripDistanceKm: null, estimatedRoundTripDurationMin: null, createdAt: date.toISOString(), pickupStatus: 'coletado', returnStatus: 'pendente', serviceStatus: 'em_servico', completed: false, latitude: null, longitude: null, geocodedAt: null }],
+      items: [{ id: '1', tutor: 'Ana', address: 'Rua', cep: null, pets: ['Rex'], pickupDate: '2026-12-03', pickupTime: '14:30', observations: null, paymentStatus: 'pago', paid: true, outstandingAmount: null, deliveryFeeAmount: null, estimatedRoundTripDistanceKm: null, estimatedRoundTripDurationMin: null, createdAt: date.toISOString(), pickupStatus: 'coletado', returnStatus: 'pendente', serviceStatus: 'em_servico', completed: false, latitude: null, longitude: null, geocodedAt: null, mapLocationStatus: 'pending' }],
       returningToStore: false,
     });
     expect(prisma.petRecord.findMany).toHaveBeenCalledWith({ where: { shopId: 'shop-1' }, orderBy: { createdAt: 'desc' } });
@@ -259,6 +259,72 @@ describe('RecordsService', () => {
     });
   });
 
+  it('does not set geocodeFailedAt when Nominatim is temporarily unavailable', async () => {
+    const { GeocodeUnavailableError } = await import('../src/records/geocode-errors');
+    const date = new Date('2026-12-03T21:00:00.000Z');
+    const existing = {
+      id: '1',
+      shopId: 'shop-1',
+      address: 'Rua Antiga',
+      cep: '90000000',
+      pickupStatus: 'pendente',
+      returnStatus: 'pendente',
+      latitude: -30.1,
+      longitude: -51.2,
+      geocodedAt: new Date('2026-12-01T12:00:00.000Z'),
+      geocodeFailedAt: null,
+    };
+    const unavailable = {
+      estimatedDistanceKm: null,
+      estimatedDurationMin: null,
+      estimatedRoundTripDistanceKm: null,
+      estimatedRoundTripDurationMin: null,
+      estimatedOriginAddress: 'Loja PetRoute',
+      estimatedProvider: 'unavailable' as const,
+    };
+    const prisma = {
+      petRecord: {
+        findFirst: jest.fn().mockResolvedValue(existing),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+    };
+    const estimator = {
+      estimate: jest.fn().mockResolvedValue(unavailable),
+      geocodeAddress: jest.fn().mockRejectedValue(new GeocodeUnavailableError('http_503')),
+    };
+    const { realtime, push, shop, now } = makeDeps();
+    const service = new RecordsService(prisma as never, realtime as never, push as never, estimator as never, shop as never);
+    (service as any).now = now;
+
+    const result = await service.updateDetails('1', {
+      address: 'Rua Nova',
+      pets: ['Rex'],
+      observations: null,
+      paymentStatus: 'pago',
+      outstandingAmount: null,
+      deliveryFeeAmount: null,
+      pickupDate: new Date('2026-12-10T00:00:00.000Z'),
+      pickupTime: '16:15',
+    });
+
+    expect(prisma.petRecord.updateMany).toHaveBeenCalledWith({
+      where: { id: '1', shopId: 'shop-1' },
+      data: expect.objectContaining({
+        latitude: null,
+        longitude: null,
+        geocodedAt: null,
+        geocodeFailedAt: null,
+      }),
+    });
+    expect(result.mapLocationStatus).toBe('pending');
+    expect(estimator.estimate).toHaveBeenCalledWith(
+      'Rua Nova',
+      expect.any(String),
+      expect.objectContaining({ destinationGeocodeResolved: true }),
+    );
+    void date;
+  });
+
   it('clears previous coordinates when address changes and geocode fails', async () => {
     const date = new Date('2026-12-03T21:00:00.000Z');
     const existing = {
@@ -322,6 +388,7 @@ describe('RecordsService', () => {
     });
     expect(result.latitude).toBeNull();
     expect(result.longitude).toBeNull();
+    expect(result.mapLocationStatus).toBe('not_found');
     expect(result).not.toHaveProperty('geocodeFailedAt');
   });
 

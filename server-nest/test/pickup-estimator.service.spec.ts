@@ -25,11 +25,12 @@ describe('PickupEstimatorService', () => {
     jest.useRealTimers();
   });
 
-  function mockFetchSequence(responses: Array<{ ok: boolean; json?: unknown }>) {
+  function mockFetchSequence(responses: Array<{ ok: boolean; status?: number; json?: unknown }>) {
     const fn = jest.fn();
     responses.forEach((response) => {
       fn.mockResolvedValueOnce({
         ok: response.ok,
+        status: response.status ?? (response.ok ? 200 : 500),
         json: async () => response.json,
       });
     });
@@ -268,6 +269,54 @@ describe('PickupEstimatorService', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it('Águias legacy with saved CEP uses ViaCEP city hint without rewriting address', async () => {
+    const legacy = 'rua Aguias, 40- Jardim Algarve';
+    const fetchMock = mockFetchSequence([
+      {
+        ok: true,
+        json: nominatimHit({
+          lat: '-29.99',
+          lon: '-51.08',
+          road: 'Rua Águias',
+          city: 'Alvorada',
+        }),
+      },
+    ]);
+    const lookupCep = jest.fn().mockResolvedValue({
+      city: 'Alvorada',
+      state: 'RS',
+      postalcode: '94858570',
+    });
+    const service = new PickupEstimatorService({ lookupCep });
+    const coords = await service.geocodeAddress(legacy, { cep: '94858570' });
+    expect(coords).toEqual({ latitude: -29.99, longitude: -51.08 });
+    expect(lookupCep).toHaveBeenCalledWith('94858570');
+    const query = decodeURIComponent(new URL(String(fetchMock.mock.calls[0][0])).searchParams.get('q') ?? '');
+    expect(query).toContain('Alvorada');
+    expect(query.startsWith(legacy)).toBe(true);
+  });
+
+  it('throws GeocodeUnavailableError on Nominatim HTTP 503', async () => {
+    const { GeocodeUnavailableError } = await import('../src/records/geocode-errors');
+    mockFetchSequence([{ ok: false, status: 503, json: [] }]);
+    const service = new PickupEstimatorService();
+    await expect(service.geocodeAddress('Rua X, 1 - Centro, Porto Alegre')).rejects.toBeInstanceOf(
+      GeocodeUnavailableError,
+    );
+  });
+
+  it('skips destination re-geocode when destinationGeocodeResolved is set', async () => {
+    const fetchMock = jest.fn();
+    global.fetch = fetchMock as typeof fetch;
+    const service = new PickupEstimatorService();
+    const result = await service.estimate('Rua Miss, 1 - Centro, Porto Alegre', SHOP_ORIGIN, {
+      originCoords: SHOP_ORIGIN_COORDS,
+      destinationGeocodeResolved: true,
+    });
+    expect(result.estimatedProvider).toBe('unavailable');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('keeps neighborhood in query when precise with-neighborhood match succeeds', async () => {
     const address = 'Rua das Flores, 10 - Centro, Porto Alegre';
     const fetchMock = mockFetchSequence([
@@ -368,13 +417,15 @@ describe('PickupEstimatorService', () => {
   });
 
   it('stops geocoding when deadline expires', async () => {
+    const { GeocodeUnavailableError } = await import('../src/records/geocode-errors');
     let now = 0;
     const fetchMock = jest.fn();
     global.fetch = fetchMock as typeof fetch;
     const service = new PickupEstimatorService({ now: () => now });
 
-    const result = await service.geocodeAddress('Rua das Flores, 10 - Centro, Porto Alegre', { deadline: 0 });
-    expect(result).toBeNull();
+    await expect(
+      service.geocodeAddress('Rua das Flores, 10 - Centro, Porto Alegre', { deadline: 0 }),
+    ).rejects.toBeInstanceOf(GeocodeUnavailableError);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
