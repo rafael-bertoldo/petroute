@@ -111,7 +111,7 @@ npm run dev
 - Web: `http://localhost:5173`
 - API: `http://localhost:3002` (Vite proxies `/api`)
 
-Set `DATABASE_URL` (PostgreSQL) and apply migrations:
+Copy `server-nest/.env.example` to `server-nest/.env`. Set `DATABASE_URL` (PostgreSQL). `TOMTOM_API_KEY` is optional and server-only; leave it empty to keep the straight-line fallback. Apply migrations:
 
 ```bash
 npm run prisma:migrate -w server-nest
