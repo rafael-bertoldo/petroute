@@ -425,7 +425,7 @@ describe('PetRegistrationForm CEP address', () => {
 
     expect(
       await ui.findByText(
-        /Não foi possível localizar este endereço para estimar a distância\. Informe o valor da tele manualmente\./,
+        /Não foi possível estimar a distância para este endereço\. Informe o valor da tele manualmente\./,
       ),
     ).toBeTruthy();
     expect(ui.queryByText(/endereço da loja em Configurações/i)).toBeNull();

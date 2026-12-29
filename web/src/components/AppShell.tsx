@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { addressUnlocatedSaveNotice } from '../addressUnlocated';
 import { useAppStateContext } from '../hooks/AppStateProvider';
 import { useAuth } from '../hooks/AuthProvider';
 import type { Theme } from '../theme';
+import type { PetRecord } from '../types';
 import PetRegistrationModal from './PetRegistrationModal';
 import PrimaryNavigation from './PrimaryNavigation';
 import RealtimeReconnectModal from './RealtimeReconnectModal';
@@ -21,6 +23,7 @@ export default function AppShell({ theme, onToggleTheme, children }: AppShellPro
   const location = useLocation();
   const [registrationOpen, setRegistrationOpen] = useState(false);
   const [announcement, setAnnouncement] = useState<string | null>(null);
+  const [announcementWarning, setAnnouncementWarning] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const hideBrandBackdrop = location.pathname.startsWith('/mapa');
 
@@ -31,9 +34,16 @@ export default function AppShell({ theme, onToggleTheme, children }: AppShellPro
   }, [refresh, state]);
   const closeRegistration = useCallback(() => setRegistrationOpen(false), []);
 
-  const handleCreated = useCallback(() => {
+  const handleCreated = useCallback((created: PetRecord) => {
     refresh();
+    const unlocatedNotice = addressUnlocatedSaveNotice(created);
+    if (unlocatedNotice) {
+      setAnnouncement(unlocatedNotice);
+      setAnnouncementWarning(true);
+      return;
+    }
     setAnnouncement('Cadastro salvo.');
+    setAnnouncementWarning(false);
   }, [refresh]);
 
   const handleLogout = useCallback(async () => {
@@ -126,7 +136,10 @@ export default function AppShell({ theme, onToggleTheme, children }: AppShellPro
       <RealtimeReconnectModal />
 
       {announcement && (
-        <p className="app-toast form-success" role="status">
+        <p
+          className={`app-toast ${announcementWarning ? 'field-warning' : 'form-success'}`}
+          role="status"
+        >
           {announcement}
         </p>
       )}

@@ -26,4 +26,9 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     await this.$disconnect();
     await this.pool.end();
   }
+
+  /** Underlying pg pool — used for session-scoped advisory locks (Nominatim gate). */
+  getPool(): Pool {
+    return this.pool;
+  }
 }

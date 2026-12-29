@@ -33,14 +33,15 @@ describe('getDeliveryFeeSuggestionHint', () => {
     expect(hint?.message).not.toMatch(/localizar este endereço/i);
   });
 
-  it('returns tutor geocode hint for invalid_distance', () => {
+  it('returns distance estimate hint for invalid_distance', () => {
     const hint = getDeliveryFeeSuggestionHint(baseSuggestion({ status: 'invalid_distance' }));
     expect(hint).toMatchObject({
       id: 'invalid_distance',
       tone: 'hint',
     });
-    expect(hint?.message).toMatch(/localizar este endereço/i);
+    expect(hint?.message).toMatch(/Não foi possível estimar a distância/i);
     expect(hint?.message).not.toContain('Configurações');
+    expect(hint?.message).not.toMatch(/localizar este endereço/i);
   });
 
   it('returns null for matched suggestions', () => {
