@@ -66,6 +66,20 @@ export class PickupEstimatorService {
     return (address ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
   }
 
+  /**
+   * Strip common Brazilian address complements before geocoding/estimate only.
+   * Persisted addresses keep complements for display and Waze.
+   */
+  stripComplementsForGeocode(address: string): string {
+    const normalized = (address ?? '').trim().replace(/\s+/g, ' ');
+    if (!normalized) return normalized;
+    const complementStart =
+      /^(?:apto|apartamento|apt\.?|bloco|bl\.?|sala|sl\.?|casa|fundos|conjunto|cj\.?|lote|lt\.?|andar)\b/i;
+    const parts = normalized.split(',').map((part) => part.trim()).filter(Boolean);
+    const kept = parts.filter((part) => !complementStart.test(part));
+    return kept.join(', ').replace(/\s+/g, ' ').trim();
+  }
+
   private unavailable(originAddress: string = STORE_ADDRESS): PickupEstimate {
     return {
       estimatedDistanceKm: null,
@@ -88,7 +102,7 @@ export class PickupEstimatorService {
   }
 
   private async geocode(address: string): Promise<{ lat: string; lon: string } | null> {
-    const normalized = (address ?? '').trim().replace(/\s+/g, ' ');
+    const normalized = this.stripComplementsForGeocode(address);
     if (!normalized) return null;
     const query = `${normalized}, RS, Brasil`;
     const response = await fetch(`https://nominatim.openstreetmap.org/search?${new URLSearchParams({ q: query, format: 'jsonv2', limit: '1', countrycodes: 'br' })}`, {

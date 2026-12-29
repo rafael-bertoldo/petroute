@@ -41,7 +41,7 @@ describe('RecordsService', () => {
     const service = new RecordsService(prisma as never, realtime as never, push as never, estimator as never, shop as never);
     (service as any).now = now;
     await expect(service.getState()).resolves.toEqual({
-      items: [{ id: '1', tutor: 'Ana', address: 'Rua', pets: ['Rex'], pickupDate: '2026-12-03', pickupTime: '14:30', observations: null, paymentStatus: 'pago', paid: true, outstandingAmount: null, deliveryFeeAmount: null, estimatedRoundTripDistanceKm: null, estimatedRoundTripDurationMin: null, createdAt: date.toISOString(), pickupStatus: 'coletado', returnStatus: 'pendente', serviceStatus: 'em_servico', completed: false, latitude: null, longitude: null, geocodedAt: null }],
+      items: [{ id: '1', tutor: 'Ana', address: 'Rua', cep: null, pets: ['Rex'], pickupDate: '2026-12-03', pickupTime: '14:30', observations: null, paymentStatus: 'pago', paid: true, outstandingAmount: null, deliveryFeeAmount: null, estimatedRoundTripDistanceKm: null, estimatedRoundTripDurationMin: null, createdAt: date.toISOString(), pickupStatus: 'coletado', returnStatus: 'pendente', serviceStatus: 'em_servico', completed: false, latitude: null, longitude: null, geocodedAt: null }],
       returningToStore: false,
     });
     expect(prisma.petRecord.findMany).toHaveBeenCalledWith({ where: { shopId: 'shop-1' }, orderBy: { createdAt: 'desc' } });
@@ -57,6 +57,155 @@ describe('RecordsService', () => {
 
     await expect(service.updateDetails('1', { address: 'Rua Nova', pets: ['Rex'], observations: null, paymentStatus: 'pago', outstandingAmount: null, deliveryFeeAmount: null, pickupDate: new Date('2026-12-10T00:00:00.000Z'), pickupTime: '09:00' })).rejects.toMatchObject({ status: 422 });
     expect(prisma.petRecord.update).not.toHaveBeenCalled();
+  });
+
+  it('persists cep on create and serializes null when omitted', async () => {
+    const created = {
+      id: 'r-cep',
+      shopId: 'shop-1',
+      tutor: 'Ana',
+      address: 'Rua A',
+      cep: '90000000',
+      pets: ['Rex'],
+      pickupDate: new Date('2026-12-03T00:00:00.000Z'),
+      pickupTime: '14:30',
+      observations: null,
+      paymentStatus: 'pendente',
+      outstandingAmount: 25,
+      createdAt: new Date('2026-12-03T21:00:00.000Z'),
+      pickupStatus: 'pendente',
+      returnStatus: 'pendente',
+    };
+    const prisma = {
+      petRecord: { create: jest.fn().mockResolvedValue(created) },
+      deliveryFeeTier: { findMany: jest.fn().mockResolvedValue([]) },
+    };
+    const unavailable = { estimatedDistanceKm: null, estimatedDurationMin: null, estimatedRoundTripDistanceKm: null, estimatedRoundTripDurationMin: null, estimatedOriginAddress: 'Loja', estimatedProvider: 'unavailable' as const };
+    const { realtime, push, shop, now } = makeDeps();
+    const estimator = { estimate: jest.fn().mockResolvedValue(unavailable), geocodeAddress: jest.fn().mockResolvedValue(null) };
+    const service = new RecordsService(prisma as never, realtime as never, push as never, estimator as never, shop as never);
+    (service as any).now = now;
+
+    const withCep = await service.create({
+      tutor: 'Ana',
+      address: 'Rua A',
+      cep: '90000000',
+      pets: ['Rex'],
+      pickupDate: new Date('2026-12-03T00:00:00.000Z'),
+      pickupTime: '14:30',
+      observations: null,
+      paymentStatus: 'pendente',
+      outstandingAmount: 25,
+      deliveryFeeAmount: undefined,
+    });
+    expect(withCep.cep).toBe('90000000');
+    expect(prisma.petRecord.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ cep: '90000000' }) }));
+
+    const createdNull = { ...created, id: 'r-cep-2', cep: null };
+    prisma.petRecord.create.mockResolvedValue(createdNull);
+    const withoutCep = await service.create({
+      tutor: 'Ana',
+      address: 'Rua A',
+      cep: null,
+      pets: ['Rex'],
+      pickupDate: new Date('2026-12-03T00:00:00.000Z'),
+      pickupTime: '14:30',
+      observations: null,
+      paymentStatus: 'pendente',
+      outstandingAmount: 25,
+      deliveryFeeAmount: undefined,
+    });
+    expect(withoutCep.cep).toBeNull();
+  });
+
+  it('sets, clears, and omits cep on updateDetails without touching cep when address unchanged', async () => {
+    const date = new Date('2026-12-03T21:00:00.000Z');
+    const existing: {
+      id: string;
+      shopId: string;
+      address: string;
+      cep: string | null;
+      pickupStatus: string;
+      returnStatus: string;
+    } = {
+      id: '1',
+      shopId: 'shop-1',
+      address: 'Rua Antiga',
+      cep: '90000000',
+      pickupStatus: 'pendente',
+      returnStatus: 'pendente',
+    };
+    const updatedBase = {
+      id: '1',
+      shopId: 'shop-1',
+      tutor: 'Ana',
+      address: 'Rua Antiga',
+      pets: ['Rex'],
+      pickupDate: new Date('2026-12-10T00:00:00.000Z'),
+      pickupTime: '16:15',
+      observations: null,
+      paymentStatus: 'pago',
+      outstandingAmount: null,
+      createdAt: date,
+      pickupStatus: 'pendente',
+      returnStatus: 'pendente',
+    };
+    const prisma = {
+      petRecord: {
+        findFirst: jest.fn().mockResolvedValue(existing),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+    };
+    const { realtime, push, estimator, shop, now } = makeDeps();
+    const service = new RecordsService(prisma as never, realtime as never, push as never, estimator as never, shop as never);
+    (service as any).now = now;
+
+    await service.updateDetails('1', {
+      address: 'Rua Antiga',
+      pets: ['Rex'],
+      observations: null,
+      paymentStatus: 'pago',
+      outstandingAmount: null,
+      deliveryFeeAmount: null,
+      pickupDate: new Date('2026-12-10T00:00:00.000Z'),
+      pickupTime: '16:15',
+    });
+    expect(prisma.petRecord.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.not.objectContaining({ cep: expect.anything() }),
+    }));
+
+    prisma.petRecord.updateMany.mockClear();
+    existing.cep = '90000000';
+    const clearResult = await service.updateDetails('1', {
+      address: 'Rua Antiga',
+      cep: null,
+      pets: ['Rex'],
+      observations: null,
+      paymentStatus: 'pago',
+      outstandingAmount: null,
+      deliveryFeeAmount: null,
+      pickupDate: new Date('2026-12-10T00:00:00.000Z'),
+      pickupTime: '16:15',
+    });
+    expect(prisma.petRecord.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({ data: expect.objectContaining({ cep: null }) }));
+    expect(clearResult.cep).toBeNull();
+
+    prisma.petRecord.updateMany.mockClear();
+    existing.cep = null;
+    const setResult = await service.updateDetails('1', {
+      address: 'Rua Antiga',
+      cep: '91220000',
+      pets: ['Rex'],
+      observations: null,
+      paymentStatus: 'pago',
+      outstandingAmount: null,
+      deliveryFeeAmount: null,
+      pickupDate: new Date('2026-12-10T00:00:00.000Z'),
+      pickupTime: '16:15',
+    });
+    expect(prisma.petRecord.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({ data: expect.objectContaining({ cep: '91220000' }) }));
+    expect(setResult.cep).toBe('91220000');
+    void updatedBase;
   });
 
   it('recalculates and persists estimate when an active record address changes', async () => {
@@ -604,6 +753,7 @@ describe('RecordsService', () => {
     const result = await service.create({
       tutor: 'Ana',
       address: 'Rua A',
+      cep: null,
       pets: ['Rex'],
       pickupDate: new Date('2026-12-03T00:00:00.000Z'),
       pickupTime: '14:30',
@@ -666,6 +816,7 @@ describe('RecordsService', () => {
     const result = await service.create({
       tutor: 'Ana',
       address: 'Rua A',
+      cep: null,
       pets: ['Rex'],
       pickupDate: new Date('2026-12-03T00:00:00.000Z'),
       pickupTime: '14:30',

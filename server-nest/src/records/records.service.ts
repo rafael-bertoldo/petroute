@@ -266,6 +266,7 @@ export class RecordsService {
 
       const data = {
         address: patch.address,
+        ...(patch.cep !== undefined ? { cep: patch.cep } : {}),
         pets: patch.pets,
         observations: patch.observations,
         paymentStatus: patch.paymentStatus,
@@ -438,6 +439,7 @@ export class RecordsService {
       estimatedRoundTripDurationMin,
       createdAt: record.createdAt instanceof Date ? record.createdAt.toISOString() : (record.createdAt ?? null),
       completed: record.pickupStatus === 'coletado' && record.returnStatus === 'entregue',
+      cep: record.cep ?? null,
       latitude: record.latitude == null ? null : Number(record.latitude),
       longitude: record.longitude == null ? null : Number(record.longitude),
       geocodedAt: record.geocodedAt instanceof Date ? record.geocodedAt.toISOString() : (record.geocodedAt ?? null),

@@ -85,6 +85,27 @@ describe('PickupEstimatorService', () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
+  it('strips apartment complements from the Nominatim query but still estimates the route', async () => {
+    const address = 'Rua das Flores, 123, apto 45 - Centro, Porto Alegre - RS, 90000-000';
+    const fetchMock = mockFetchSequence([
+      { ok: true, json: [{ lat: '-30.0', lon: '-51.2' }] },
+      { ok: true, json: [{ lat: '-30.1', lon: '-51.3' }] },
+      { ok: true, json: { code: 'Ok', routes: [{ distance: 8000, duration: 900 }] } },
+    ]);
+    const service = new PickupEstimatorService();
+
+    const result = await service.estimate(address);
+
+    expect(result.estimatedProvider).toBe('osrm-nominatim');
+    expect(result.estimatedDistanceKm).toBe(8);
+    const nominatimUrl = String(fetchMock.mock.calls[1][0]);
+    expect(nominatimUrl).toContain('nominatim.openstreetmap.org');
+    const geocodeQuery = new URL(nominatimUrl).searchParams.get('q') ?? '';
+    expect(geocodeQuery.toLowerCase()).not.toContain('apto');
+    expect(geocodeQuery).toContain('Rua das Flores, 123');
+    expect(geocodeQuery).toContain('Porto Alegre');
+  });
+
   it('does not cache unavailable result so transient failures can be retried', async () => {
     const fetchMock = jest.fn()
       .mockRejectedValueOnce(new Error('rate limit'))

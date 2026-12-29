@@ -40,6 +40,7 @@ describe('AUTH-04 role matrix and shop scope (AUTH_ENFORCE=true)', () => {
   let port = 0;
   const records: Array<Record<string, any>> = [];
   const pushes: Array<Record<string, any>> = [];
+  const appStates = new Map<string, Record<string, unknown>>();
 
   const users = [
     { id: 'user-a', email: 'a@shop.test', role: 'reception' as const, shopId: 'shop-a' },
@@ -76,7 +77,15 @@ describe('AUTH-04 role matrix and shop scope (AUTH_ENFORCE=true)', () => {
       },
       petRecord: {
         findMany: jest.fn(async ({ where }: { where: { shopId: string } }) => records.filter((record) => record.shopId === where.shopId)),
-        findFirst: jest.fn(async ({ where }: { where: { id: string; shopId: string } }) => records.find((record) => record.id === where.id && record.shopId === where.shopId) ?? null),
+        findFirst: jest.fn(async ({ where }: { where: Record<string, unknown> }) => {
+          if (typeof where.id === 'string' && typeof where.shopId === 'string') {
+            return records.find((record) => record.id === where.id && record.shopId === where.shopId) ?? null;
+          }
+          if (typeof where.shopId === 'string' && Array.isArray(where.OR)) {
+            return records.find((record) => record.shopId === where.shopId && (record.pickupStatus === 'a_caminho' || record.returnStatus === 'a_caminho')) ?? null;
+          }
+          return null;
+        }),
         create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
           const row = { createdAt: new Date(), ...data };
           records.push(row);
@@ -96,8 +105,13 @@ describe('AUTH-04 role matrix and shop scope (AUTH_ENFORCE=true)', () => {
         }),
       },
       appState: {
-        findUnique: jest.fn(async () => null),
-        upsert: jest.fn(async ({ create }: { create: { returningToStore: boolean } }) => create),
+        findUnique: jest.fn(async ({ where }: { where: { shopId: string } }) => appStates.get(where.shopId) ?? null),
+        upsert: jest.fn(async ({ where, update, create }: { where: { shopId: string }; update: Record<string, unknown>; create: Record<string, unknown> }) => {
+          const existing = appStates.get(where.shopId);
+          const next = existing ? { ...existing, ...update } : { ...create };
+          appStates.set(where.shopId, next);
+          return next;
+        }),
       },
       pushDevice: {
         findMany: jest.fn(async () => []),
@@ -279,6 +293,44 @@ describe('AUTH-04 role matrix and shop scope (AUTH_ENFORCE=true)', () => {
     }));
     expect(registered.status).toBe(200);
     expect(pushes).toEqual([expect.objectContaining({ shopId: 'shop-a', deviceId: 'device-a' })]);
+  });
+
+  it('accepts POST /api/driver/location with a device bearer when AUTH_ENFORCE=true', async () => {
+    const active = records.find((record) => record.id === 'rec-a');
+    if (active) active.pickupStatus = 'a_caminho';
+
+    const response = await api('/api/driver/location', auth(DRIVER_A, {
+      method: 'POST',
+      body: JSON.stringify({
+        lat: -30.03,
+        lng: -51.23,
+        timestamp: '2026-12-29T12:00:00.000Z',
+      }),
+    }));
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ accepted: true, tracking: true });
+  });
+
+  it('persists cep on create and includes it in list responses', async () => {
+    const reception = tokenFor('user-a', 'shop-a', 'reception', 'a@shop.test');
+    const created = await api('/api/records', auth(reception, {
+      method: 'POST',
+      body: JSON.stringify({
+        tutor: 'Cep Test',
+        address: 'Rua A, 1',
+        cep: '90000000',
+        pets: ['Rex'],
+        pickupDate: '2026-12-03',
+        pickupTime: '14:30',
+        paymentStatus: 'pago',
+      }),
+    }));
+    expect(created.status).toBe(201);
+    expect(created.body.record.cep).toBe('90000000');
+
+    const list = await api('/api/records', auth(reception));
+    expect(list.body.items.find((item: { tutor: string }) => item.tutor === 'Cep Test')?.cep).toBe('90000000');
   });
 
   it('keeps business routes open and on the default shop when AUTH_ENFORCE=false', async () => {
