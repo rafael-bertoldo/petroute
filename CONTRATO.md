@@ -172,8 +172,8 @@ Data is persisted in PostgreSQL configured through `DATABASE_URL`, using Prisma 
   - Web JWT (`Authorization: Bearer <accessToken>`): actor `{ type: 'user', id, shopId, role: 'admin'|'reception' }` from the AUTH-02 auth service. An invalid or expired JWT is `401` `{ "error": { "code": "UNAUTHORIZED", "message": "Não autenticado." } }` and is not tried again as a device token.
   - Otherwise the bearer is the AUTH-03 driver device token: actor `{ type: 'driver', id: device.id, shopId, deviceId, platform }`. Missing, unknown, or revoked token on a business route is the same `401 UNAUTHORIZED`. The token is not logged. `GET /api/auth/driver/me` keeps its own `DEVICE_UNAUTHORIZED` check.
   - Role matrix when `AUTH_ENFORCE=true`:
-    - Admin and reception may call `GET /api/records`, `POST /api/records`, `PATCH /api/records/:id/details`, `PATCH /api/records/:id`, `DELETE /api/records/:id`, `POST /api/records/:id/notify-return-ready`, `POST /api/routes/optimize`, `PATCH /api/state`, and the AUTH-03 invite/device management routes (`/api/driver-invites*`, `/api/driver-devices*`).
-    - Driver may call `GET /api/records`, `PATCH /api/records/:id` (pickup/return status only), `PATCH /api/state`, `POST /api/push/register`, and `DELETE /api/push/register` for that same device. Create, details edit, delete, notify-return-ready, route optimize, invite create/list/cancel, and device list/revoke return `403` `{ "error": { "code": "FORBIDDEN", "message": "Acesso não permitido." } }`.
+    - Admin and reception may call `GET /api/records`, `POST /api/records`, `PATCH /api/records/:id/details`, `PATCH /api/records/:id`, `DELETE /api/records/:id`, `POST /api/records/:id/notify-return-ready`, `POST /api/routes/optimize`, `PUT /api/routes/order`, `PATCH /api/state`, and the AUTH-03 invite/device management routes (`/api/driver-invites*`, `/api/driver-devices*`).
+    - Driver may call `GET /api/records`, `PATCH /api/records/:id` (pickup/return status only), `PATCH /api/state`, `POST /api/push/register`, and `DELETE /api/push/register` for that same device. Create, details edit, delete, notify-return-ready, route optimize, route reorder, invite create/list/cancel, and device list/revoke return `403` `{ "error": { "code": "FORBIDDEN", "message": "Acesso não permitido." } }`.
     - A reception/admin JWT on push register or unregister returns `403`. Push register `deviceId` must equal the authenticated driver device; a different `deviceId` is `403`. The push row shop comes from that device, never from the body.
   - Records and push reads/writes use the actor `shopId` (`where: { shopId, ... }`). Create does not accept a client `shopId`. `GET /api/records` keeps the same payload and does not add a today-only filter; the list is only scoped to the actor shop. A record, invite, or device id that exists only in another shop is `404` with that resource's existing not-found code, not `403`. Listing never returns another shop's rows.
   - When the flag is off, invite and device management routes stay as AUTH-03 (web JWT + role `admin` or `reception`). When the flag is on, a driver device token on those routes is `403` instead of being treated as an anonymous request.
@@ -245,9 +245,82 @@ These rules close the three staging findings from AUTH-09. REST payloads of AUTH
 ### `GET /api/records`
 `200`:
 ```json
-{ "items": [ …PetRecord ], "returningToStore": false }
+{ "items": [ …PetRecord ], "returningToStore": false, "shopAddress": null, "routePlan": null }
 ```
 It is the only endpoint used by polling from both screens.
+`items` order stays `createdAt` desc (legacy). Applied visit order lives in optional `routePlan` (Stage 4). Old clients ignore unknown top-level fields.
+`shopAddress` remains the existing additive shop-origin text.
+
+### Stage 4 — persisted route order
+One plan per shop per **business date** (`America/Sao_Paulo`, same helper as push “today”). Server is source of truth: reload keeps order. Polling, socket, status changes, and new records **never** re-optimize. Only `POST /api/routes/optimize` computes a new order.
+
+**Eligible stops for the business date:**
+- `pickup`: `pickupDate === routeDate` and `pickupStatus` ∈ `pendente`|`a_caminho`
+- `return`: `pickupStatus === coletado`, `returnStatus` ∈ `pendente`|`a_caminho`, and (`returnReadyAt` set **or** `returnStatus === a_caminho`). Pets still “em serviço” without ready are **not** route stops until reception marks ready (then the return visit is appended; it does not inherit the pickup slot).
+- Completed (`coletado`+`entregue`) and deleted records leave the plan.
+
+**Reconcile on every read/write (no map calls):** drop stops that are no longer eligible; append newly eligible stops at the **end** in stable order (`pickupTime`, `recordId`, `kind`). Never drop or duplicate a remaining eligible stop. Persist the reconciled sequence when it changed (so the next client sees the same list).
+
+**`routePlan` wire** (`null` when no plan has been saved yet for today — clients keep legacy sort):
+```json
+{
+  "routeDate": "2026-12-29",
+  "version": 3,
+  "source": "optimized",
+  "updatedAt": "2026-12-29T17:00:00.000Z",
+  "distanceMetric": "haversine_straight_line",
+  "distanceIsApproximate": true,
+  "origin": "shop",
+  "totalDistanceKm": 20.402,
+  "excludedFromTotalCount": 1,
+  "stops": [
+    {
+      "sequence": 1,
+      "recordId": "uuid",
+      "kind": "pickup",
+      "pickupTime": "14:30",
+      "hasCoordinates": true,
+      "excludedFromTotal": false,
+      "distanceFromPreviousKm": 4.120,
+      "distanceToNextKm": 3.010
+    }
+  ]
+}
+```
+- Distances are Haversine km, 3 decimals, **from the shop** along the current saved/reconciled order (located stops only). `distanceFromPreviousKm` for sequence 1 is shop → first located stop. Last located stop’s `distanceToNextKm` is back to the shop (closed circuit). Unlocated stops: both distances `null`, `excludedFromTotal: true`.
+- `totalDistanceKm` is `null` when the shop has no saved coordinates (no invented origin). Recalculated after manual reorder and after stops complete. **Not** road distance.
+- `source`: `optimized` after the button; `manual` after reorder. Status/create reconciliation does not change `source` and does **not** call the optimizer.
+
+### `POST /api/routes/optimize` (Stage 4: compute **and** persist)
+Same auth as Stage 3 (admin/reception). Driver → `403`.
+
+Request (optional body):
+```json
+{ "expectedVersion": 3 }
+```
+- Server builds the eligible stop list for today’s business date. Client does not need to send stops. If `stops` is sent, it is ignored for membership (eligibility is server-side) unless empty/invalid in which case Stage 3 validation still applies only when `stops` is present — **prefer omitting `stops`**.
+- If eligible count is 0: `422` `fields.stops` (`Não há paradas para otimizar.`). If eligible count > 50: `422` `fields.stops` (`Máximo de 50 paradas por rota.`). Saved order unchanged.
+- Shop without located address/coords: `422` `fields.shopAddress` (Stage 3 message). Saved order unchanged. No invented depot.
+- On success: run Stage 3 algorithm on eligible stops, **replace** today’s plan atomically (`source: optimized`, bump `version`), **commit**, then emit existing `records.changed` with `reason: "route"` to that shop’s driver+reception rooms only. Old apps that only refetch on `records.changed` keep working.
+- `200`: Stage 3 response shape **plus** `routePlan` as above.
+- Optional `expectedVersion`: if present and ≠ current plan version → `409` `{ "error": { "code": "ROUTE_CONFLICT", "message": "A rota foi alterada em outra tela. Recarregue e tente de novo." } }`.
+
+### `PUT /api/routes/order`
+Auth: admin/reception. Driver → `403`.
+```json
+{ "expectedVersion": 3, "stops": [ { "recordId": "uuid", "kind": "pickup" } ] }
+```
+- `stops` must be a permutation of the **current eligible** set (after reconcile). Missing/extra/duplicate → `422` `fields.stops` (`A lista da rota mudou. Recarregue e tente de novo.`).
+- Atomic replace, `source: manual`, bump version, commit, then `records.changed` `reason: "route"`.
+- `200`: `{ "routePlan": { … } }`
+- Version mismatch → `409 ROUTE_CONFLICT` as above.
+- Does not geocode and does not run the optimizer.
+
+## Erros (Stage 4 additions)
+- `409 ROUTE_CONFLICT` — concurrent plan write.
+
+### Stage 3 note
+Stage 3 described optimize as suggestion-only. Stage 4 keeps the algorithm and validation, and **adds** persistence + realtime as specified above.
 
 ### `POST /api/records`
 Request: `{ "tutor": "Maria", "address": "Rua A, 123", "cep": "90000000", "pets": ["Rex", "Mimi"], "pickupDate": "2026-12-03", "pickupTime": "14:30", "observations": "Cobrir ao sair", "paymentStatus": "pendente", "paid": false, "outstandingAmount": 25 }`
@@ -292,8 +365,8 @@ Request: `{ "returningToStore": true }`
 `200`: `{ "returningToStore": true }`
 `422`: valor não-booleano.
 
-### Stage 3 — `POST /api/routes/optimize` (suggestion only)
-Suggests a closed tour **shop → stops → shop** for reception. Does **not** persist order, status, or schedule and does **not** emit Socket.IO events (Stage 4 applies the order). No OSRM, no paid routing, no time windows, no priority weights.
+### Stage 3 — optimizer rules (algorithm)
+Closed tour **shop → stops → shop**. No OSRM, no paid routing, no time windows, no priority weights. Persistence and `PUT /api/routes/order` are Stage 4 (above).
 
 **Auth:** same as dashboard / shop settings — `AuthEnforceGuard` + web JWT + roles `admin`|`reception`. Driver device token → `403 FORBIDDEN`. `shopId` only from the actor.
 
@@ -306,7 +379,8 @@ Suggests a closed tour **shop → stops → shop** for reception. Does **not** p
   ]
 }
 ```
-- `stops`: required array, length **1..50**. Empty → `422` `fields.stops`. Over 50 → `422` `fields.stops`.
+- Stage 4: `stops` is **optional**. Omitted → server uses today’s eligible stops. When present, Stage 3 validation below still applies, then the result is persisted (Stage 4).
+- `stops`: when present, array length **1..50**. Empty → `422` `fields.stops`. Over 50 → `422` `fields.stops`.
 - Each item: `recordId` (non-empty string) + `kind` ∈ `pickup`|`return`. Unknown fields ignored.
 - Duplicate `(recordId, kind)` → `422` `fields.stops` (`Parada duplicada na lista.`).
 - `recordId` shape: non-empty string after trim, max 64 characters, no control characters (incl. NUL); invalid → `422` `fields.stops`.
