@@ -8,7 +8,8 @@ import { TomTomUsageService } from './tomtom-usage.service';
 
 export type FallbackReason = TomTomFailureReason | 'no_key' | 'cap' | 'rate_limit';
 
-export const RATE_LIMIT_REQUESTS = 10;
+/** One 25-stop optimize can reserve 7 TomTom calls; keep room for a second click and metrics. */
+export const RATE_LIMIT_REQUESTS = 40;
 export const RATE_LIMIT_WINDOW_MS = 60_000;
 export const OPTIMIZE_DEADLINE_MS = 20_000;
 export const CHUNK_CONCURRENCY = 2;

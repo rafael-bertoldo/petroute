@@ -89,6 +89,10 @@ export default function DriverPage() {
       return record ? [{ record, kind: stop.kind, sequence: stop.sequence }] : [];
     });
   }, [savedPlan, state?.items]);
+  const planRecordIds = useMemo(
+    () => new Set(planVisits.map((visit) => visit.record.id)),
+    [planVisits],
+  );
   const metricByKey = new Map(
     metrics && metrics.method ? metrics.stops.map((stop) => [stopKey(stop), stop]) : [],
   );
@@ -205,8 +209,11 @@ export default function DriverPage() {
               >
                 {(date) => {
                   if (savedPlan && date === today && planVisits.length > 0) {
+                    const leftover = sortActiveTripRecords(
+                      activeItems.filter((record) => record.pickupDate === date && !planRecordIds.has(record.id)),
+                    );
                     return (
-                      <div className="record-grid">
+                      <div className="driver-route-list">
                         {totals && <p className="day-route-totals">{totals}</p>}
                         {metrics && 'attribution' in metrics && metrics.attribution && (
                           <p className="day-route-attribution">{metrics.attribution}</p>
@@ -220,18 +227,35 @@ export default function DriverPage() {
                               <span className="day-route-index" aria-label={`Parada ${visit.sequence}`}>
                                 {visit.sequence}
                               </span>
-                              <PetRecordCard
-                                record={visit.record}
-                                onStatusChange={(patch) => handleStatusChange(visit.record.id, patch)}
-                              />
-                              {metric?.distanceToNextKm != null && (
-                                <p className="day-route-note">
-                                  Cerca de {formatKm(metric.distanceToNextKm)} km até a próxima parada
-                                </p>
-                              )}
+                              <div className="driver-route-stop-body">
+                                <PetRecordCard
+                                  record={visit.record}
+                                  onStatusChange={(patch) => handleStatusChange(visit.record.id, patch)}
+                                />
+                                {metric?.distanceToNextKm != null && (
+                                  <p className="day-route-note">
+                                    Cerca de {formatKm(metric.distanceToNextKm)} km até a próxima parada
+                                  </p>
+                                )}
+                              </div>
                             </div>
                           );
                         })}
+                        {leftover.length > 0 && (
+                          <>
+                            <p className="day-route-note">Fora da rota de hoje</p>
+                            <div className="record-grid">
+                              {leftover.map((record) => (
+                                <div key={record.id}>
+                                  <PetRecordCard
+                                    record={record}
+                                    onStatusChange={(patch) => handleStatusChange(record.id, patch)}
+                                  />
+                                </div>
+                              ))}
+                            </div>
+                          </>
+                        )}
                       </div>
                     );
                   }

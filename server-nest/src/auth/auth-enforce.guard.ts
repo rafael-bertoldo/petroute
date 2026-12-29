@@ -13,10 +13,6 @@ export const ACTORS_KEY = 'actorKinds';
 export type ActorKind = Actor['type'];
 export const AllowActors = (...actors: ActorKind[]) => SetMetadata(ACTORS_KEY, actors);
 
-const ALWAYS_AUTHENTICATE_KEY = 'alwaysAuthenticate';
-/** For routes that need an actor even while AUTH_ENFORCE is off, such as ones that spend a paid quota. */
-export const AlwaysAuthenticate = () => SetMetadata(ALWAYS_AUTHENTICATE_KEY, true);
-
 type ActorRequest = Request & { actor?: Actor; authUser?: AuthUser };
 
 @Injectable()
@@ -28,11 +24,7 @@ export class AuthEnforceGuard implements CanActivate {
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const always = this.reflector.getAllAndOverride<unknown>(ALWAYS_AUTHENTICATE_KEY, [
-      context.getHandler(),
-      context.getClass(),
-    ]);
-    if (!isAuthEnforced() && always !== true) return true;
+    if (!isAuthEnforced()) return true;
     const req = context.switchToHttp().getRequest<ActorRequest>();
     const token = readBearerToken(req.headers?.authorization);
     if (!token) unauthorized();

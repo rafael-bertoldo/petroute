@@ -138,20 +138,26 @@ export default function HomeScreen() {
       })
     : [];
   const todayItems = items.filter((record) => record.pickupDate === today);
-  const listedToday =
-    planVisits.length > 0 ? planVisits.map((visit) => visit.record) : todayItems;
+  const planRecordIds = new Set(planVisits.map((visit) => visit.record.id));
+  const listedToday = [
+    ...planVisits.map((visit) => visit.record),
+    ...todayItems.filter((record) => !planRecordIds.has(record.id)),
+  ];
   const uniqueListed = listedToday.filter(
     (record, index) => listedToday.findIndex((item) => item.id === record.id) === index,
   );
+  const leftoverActive = sortActiveTripRecords(
+    todayItems.filter((record) => !isCompletedRecord(record) && !planRecordIds.has(record.id)),
+  );
   const activeItems = uniqueListed.filter((record) => !isCompletedRecord(record));
-  const concludedItems = uniqueListed.filter(isCompletedRecord);
+  const concludedItems = todayItems.filter(isCompletedRecord);
 
   const visibleVisits =
     segment === 'active' ? planVisits.filter((visit) => !isCompletedRecord(visit.record)) : [];
   const segmentRecords = segment === 'active' ? activeItems : concludedItems;
   const visibleRecords =
     segment === 'active' && visibleVisits.length > 0
-      ? visibleVisits.map((visit) => visit.record)
+      ? [...visibleVisits.map((visit) => visit.record), ...leftoverActive]
       : segment === 'active'
         ? sortActiveTripRecords(segmentRecords)
         : segmentRecords;
@@ -326,6 +332,7 @@ export default function HomeScreen() {
             visit && metrics && metrics.method
               ? metrics.stops.find((stop) => stopKey(stop) === stopKey({ recordId: visit.record.id, kind: visit.kind }))
               : undefined;
+          const leftoverStart = !visit && visibleVisits.length > 0 && index === visibleVisits.length;
           return (
             <View>
               {visit ? (
@@ -334,6 +341,10 @@ export default function HomeScreen() {
                   style={[styles.todayTitle, { color: theme.colors.primary }]}
                 >
                   {visit.sequence}
+                </Text>
+              ) : leftoverStart ? (
+                <Text style={[styles.todayTitle, { color: theme.colors.textMuted }]}>
+                  Fora da rota de hoje
                 </Text>
               ) : null}
               <RecordCard

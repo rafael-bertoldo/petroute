@@ -2719,8 +2719,7 @@ textarea[aria-invalid='true'] {
   gap: 8px;
 }
 
-.day-route-stop,
-.driver-route-stop {
+.day-route-stop {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 12px;
@@ -2729,6 +2728,41 @@ textarea[aria-invalid='true'] {
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--surface-muted, var(--surface));
+}
+
+.driver-route-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.driver-route-stop {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-muted, var(--surface));
+}
+
+.driver-route-stop-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.driver-route-stop .record-card {
+  min-width: 0;
+}
+
+@media (max-width: 640px) {
+  .driver-route-stop {
+    grid-template-columns: 1fr;
+    padding: 10px;
+  }
 }
 
 .day-route-index {
