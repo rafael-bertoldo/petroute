@@ -75,7 +75,7 @@ describe('mapPanelGroups classification', () => {
     ).toBe('Em serviço');
   });
 
-  it('excludes completed and non-today; ignores pickupTime for inclusion', () => {
+  it('excludes completed; keeps prior-day em serviço/devolução; today-only for coletas', () => {
     expect(
       isMapPanelRecord(
         record({ pickupStatus: 'coletado', returnStatus: 'entregue', completed: true }),
@@ -92,6 +92,22 @@ describe('mapPanelGroups classification', () => {
         }),
         today,
       ),
+    ).toBe(true);
+    expect(
+      isMapPanelRecord(
+        record({
+          pickupDate: '2026-12-28',
+          pickupStatus: 'coletado',
+          returnStatus: 'a_caminho',
+        }),
+        today,
+      ),
+    ).toBe(true);
+    expect(
+      isMapPanelRecord(
+        record({ pickupDate: '2026-12-28', pickupStatus: 'pendente' }),
+        today,
+      ),
     ).toBe(false);
     expect(
       isMapPanelRecord(
@@ -104,6 +120,31 @@ describe('mapPanelGroups classification', () => {
         today,
       ),
     ).toBe(true);
+  });
+
+  it('keeps uncollected pets in coletas even if returnStatus is a_caminho', () => {
+    expect(
+      classifyMapPanelGroup(
+        record({ pickupStatus: 'pendente', returnStatus: 'a_caminho' }),
+      ),
+    ).toBe('coletas');
+  });
+
+  it('moves coletado + returnReadyAt to devoluções as Pronto para devolução', () => {
+    const ready = record({
+      pickupStatus: 'coletado',
+      returnStatus: 'pendente',
+      returnReadyAt: '2026-12-29T15:00:00.000Z',
+      serviceStatus: 'em_servico',
+    });
+    expect(classifyMapPanelGroup(ready)).toBe('devolucoes');
+    expect(getMapPanelPhaseLabel(ready, 'devolucoes')).toBe('Pronto para devolução');
+    expect(
+      getMapPanelPhaseLabel(
+        record({ pickupStatus: 'coletado', returnStatus: 'a_caminho' }),
+        'devolucoes',
+      ),
+    ).toBe('Devolução a caminho');
   });
 });
 
@@ -145,7 +186,19 @@ describe('groupMapPanelRecords transitions', () => {
         record: record({
           id,
           pickupStatus: 'coletado',
+          returnStatus: 'pendente',
+          serviceStatus: 'em_servico',
+          returnReadyAt: '2026-12-29T15:00:00.000Z',
+        }),
+        group: 'devolucoes',
+        label: 'Pronto para devolução',
+      },
+      {
+        record: record({
+          id,
+          pickupStatus: 'coletado',
           returnStatus: 'a_caminho',
+          returnReadyAt: null,
         }),
         group: 'devolucoes',
         label: 'Devolução a caminho',

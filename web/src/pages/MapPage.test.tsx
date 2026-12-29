@@ -261,6 +261,6 @@ describe('MapPage', () => {
     };
     rerender(<MapPage />);
     expect(screen.getByRole('heading', { name: /Próximas devoluções \(0\)/ })).toBeTruthy();
-    expect(screen.getByText('Nenhuma devolução a caminho no momento.')).toBeTruthy();
+    expect(screen.getByText('Nenhuma devolução pronta ou a caminho no momento.')).toBeTruthy();
   });
 });

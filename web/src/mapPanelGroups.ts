@@ -14,31 +14,38 @@ export const MAP_PANEL_GROUP_HEADINGS: Record<MapPanelGroupId, string> = {
 export const MAP_PANEL_GROUP_EMPTY_COPY: Record<MapPanelGroupId, string> = {
   coletas: 'Nenhuma coleta pendente para hoje.',
   em_servico: 'Nenhum pet em serviço no momento.',
-  devolucoes: 'Nenhuma devolução a caminho no momento.',
+  devolucoes: 'Nenhuma devolução pronta ou a caminho no momento.',
 };
 
 /**
- * Panel uses today's incomplete records (same date rule as before).
- * Pickup clock time is NOT used for inclusion — in-service / return stay
- * visible after the scheduled pickup hour.
- *
- * Status source of truth (no invented states):
- * - coletas: pickup pendente | a_caminho
- * - em_servico: coletado + return pendente (label Em serviço | A caminho da loja)
- * - devolucoes: return a_caminho (persisted “em devolução” after pet-pronto flow)
- * - entregue / completed: out
+ * Panel rules:
+ * - coletas: pickup still pending/a_caminho (today only)
+ * - em_servico: coletado + return pendente + not marked return-ready
+ * - devolucoes: return a_caminho OR returnReadyAt (pronto) with coletado + return pendente
+ * - em_servico / devolucoes keep previous days visible; pending pickups stay today-only
  */
 export function isMapPanelRecord(record: PetRecord, todayIso: string): boolean {
-  if (record.pickupDate !== todayIso) return false;
   if (record.completed === true) return false;
   if (record.pickupStatus === 'coletado' && record.returnStatus === 'entregue') return false;
-  return classifyMapPanelGroup(record) !== null;
+  const group = classifyMapPanelGroup(record);
+  if (!group) return false;
+  if (group === 'coletas') {
+    return record.pickupDate === todayIso;
+  }
+  // In service / return: do not drop when pickupDate is a previous day.
+  return true;
 }
 
 export function classifyMapPanelGroup(record: PetRecord): MapPanelGroupId | null {
+  // Uncollected always stays in coletas — even if returnStatus was set incorrectly.
+  if (record.pickupStatus === 'pendente' || record.pickupStatus === 'a_caminho') {
+    return 'coletas';
+  }
+  if (record.pickupStatus !== 'coletado') return null;
+
   if (record.returnStatus === 'a_caminho') return 'devolucoes';
-  if (record.pickupStatus === 'coletado' && record.returnStatus === 'pendente') return 'em_servico';
-  if (record.pickupStatus === 'pendente' || record.pickupStatus === 'a_caminho') return 'coletas';
+  if (record.returnStatus === 'pendente' && record.returnReadyAt) return 'devolucoes';
+  if (record.returnStatus === 'pendente') return 'em_servico';
   return null;
 }
 
@@ -50,13 +57,13 @@ export function getColetaPhaseLabel(record: PetRecord): string {
   return record.pickupStatus === 'a_caminho' ? 'Retirada a caminho' : 'Aguardando coleta';
 }
 
-export function getDevolucaoPhaseLabel(): string {
-  return 'Devolução a caminho';
+export function getDevolucaoPhaseLabel(record: PetRecord): string {
+  return record.returnStatus === 'a_caminho' ? 'Devolução a caminho' : 'Pronto para devolução';
 }
 
 export function getMapPanelPhaseLabel(record: PetRecord, group: MapPanelGroupId): string {
   if (group === 'em_servico') return getEmServicoPhaseLabel(record);
-  if (group === 'devolucoes') return getDevolucaoPhaseLabel();
+  if (group === 'devolucoes') return getDevolucaoPhaseLabel(record);
   return getColetaPhaseLabel(record);
 }
 

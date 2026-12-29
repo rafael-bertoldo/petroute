@@ -166,6 +166,9 @@ model PetRecord {
   pickupStatus         PickupStatus  @default(pendente)
   returnStatus         ReturnStatus  @default(pendente)
   serviceStatus        ServiceStatus?
+  /// Set when reception marks pet ready for return (notify-return-ready).
+  /// Cleared when return starts (a_caminho) or is delivered. Does not change returnStatus.
+  returnReadyAt        DateTime?
 
   shop Shop @relation(fields: [shopId], references: [id], onDelete: Restrict)
 

@@ -229,12 +229,47 @@ export class RecordsService {
     const resolvedShopId = await this.resolveShopId(shopId);
     const record = await this.prisma.petRecord.findFirst({ where: { id, shopId: resolvedShopId } });
     if (!record) notFound();
-    const serialized = this.serialize(record);
-    if (serialized.completed) {
+    if (record.pickupStatus === 'coletado' && record.returnStatus === 'entregue') {
       throw new ValidationException('Não foi possível notificar retorno para um cadastro concluído.', {
         returnStatus: 'Cadastro concluído não pode ser notificado para retorno.',
       });
     }
+    if (record.pickupStatus !== 'coletado') {
+      throw new ValidationException('Não foi possível marcar pronto para devolução.', {
+        pickupStatus: 'Só pets já coletados podem ser marcados como prontos para devolução.',
+      });
+    }
+    if (record.returnStatus === 'entregue') {
+      throw new ValidationException('Não foi possível marcar pronto para devolução.', {
+        returnStatus: 'Pet já entregue não pode ser marcado como pronto para devolução.',
+      });
+    }
+
+    // Persist before notify so push/socket failure cannot undo the reception state.
+    // Idempotent: re-click keeps returnReadyAt (or sets it if still null) without changing returnStatus.
+    let working = record;
+    if (record.returnStatus === 'pendente' && record.returnReadyAt == null) {
+      const readyAt = this.now();
+      const written = await this.prisma.petRecord.updateMany({
+        where: {
+          id: record.id,
+          shopId: resolvedShopId,
+          pickupStatus: 'coletado',
+          returnStatus: 'pendente',
+          returnReadyAt: null,
+        },
+        data: { returnReadyAt: readyAt },
+      });
+      if (written.count === 1) {
+        working = { ...record, returnReadyAt: readyAt };
+      } else {
+        const fresh = await this.prisma.petRecord.findFirst({ where: { id, shopId: resolvedShopId } });
+        if (!fresh) notFound();
+        working = fresh;
+      }
+    }
+
+    const serialized = this.serialize(working);
     const payload = {
       recordId: serialized.id,
       tutor: serialized.tutor,
@@ -244,13 +279,14 @@ export class RecordsService {
       address: serialized.address,
     };
     const envelope = this.realtime.emitToRoles(['driver', 'reception'], 'pet.return.ready', payload, resolvedShopId);
+    this.publishRecordsChanged({ reason: 'status', recordId: serialized.id }, resolvedShopId);
     void this.push.sendToDrivers({
       title: 'Pet pronto para retorno',
       body: `Tutor: ${serialized.tutor} — Pets: ${(serialized.pets ?? []).join(', ')}`,
       channelId: 'pet-return-ready',
       data: { event: 'pet.return.ready', eventId: envelope.eventId, recordId: serialized.id },
     }, resolvedShopId).catch((error) => this.logger.error(`Push dispatch failed (pet.return.ready): ${(error as Error).message}`));
-    return { ok: true as const, eventId: envelope.eventId };
+    return { ok: true as const, eventId: envelope.eventId, record: serialized };
   }
 
   async updateDetails(id: string, patch: DetailsPatch, shopId?: string) {
@@ -335,7 +371,15 @@ export class RecordsService {
         throw new ValidationException('Não foi possível atualizar o status.', fields);
       }
 
-      const data = { ...patch, ...((patch.returnStatus === 'a_caminho' || patch.returnStatus === 'entregue') ? { serviceStatus: null } : {}) };
+      const data: Record<string, unknown> = { ...patch };
+      if (patch.returnStatus === 'a_caminho' || patch.returnStatus === 'entregue') {
+        data.serviceStatus = null;
+        data.returnReadyAt = null;
+      }
+      // Pickup is forward-only today; if a future revert ever lands, drop stale pronto.
+      if (patch.pickupStatus !== undefined && patch.pickupStatus !== 'coletado') {
+        data.returnReadyAt = null;
+      }
       const written = await this.prisma.petRecord.updateMany({
         where: { id: existing.id, shopId: resolvedShopId },
         data,
@@ -549,6 +593,9 @@ export class RecordsService {
       geocodedAt: record.geocodedAt instanceof Date ? record.geocodedAt.toISOString() : (record.geocodedAt ?? null),
       // Derived — never expose geocodeFailedAt timestamp. pending = retry-eligible.
       mapLocationStatus: this.resolveMapLocationStatus(record),
+      returnReadyAt: record.returnReadyAt instanceof Date
+        ? record.returnReadyAt.toISOString()
+        : (record.returnReadyAt ?? null),
     };
   }
 

@@ -38,6 +38,8 @@ export type PetRecord = {
   longitude?: number | null;
   geocodedAt?: string | null;
   mapLocationStatus?: MapLocationStatus;
+  /** ISO timestamp when reception marked pet ready for return (additive; mobile ignores). */
+  returnReadyAt?: string | null;
 };
 
 export type DriverLocationSnapshot = {
