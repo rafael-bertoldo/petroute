@@ -48,6 +48,10 @@ export async function fetchViaCep(
     fetchImpl?: FetchImpl;
   },
 ): Promise<ViaCepFetchResult> {
+  if (!/^\d{8}$/.test(cepDigits)) {
+    return { ok: false, reason: 'malformed' };
+  }
+
   const fetchImpl = options?.fetchImpl ?? fetch;
   const timeoutMs = options?.timeoutMs ?? VIACEP_TIMEOUT_MS;
 
@@ -66,6 +70,7 @@ export async function fetchViaCep(
   try {
     const response = await fetchImpl(`https://viacep.com.br/ws/${cepDigits}/json/`, {
       signal: controller.signal,
+      referrerPolicy: 'no-referrer',
     });
 
     let payload: unknown;

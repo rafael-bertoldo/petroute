@@ -12,10 +12,23 @@ describe('fetchViaCep', () => {
       }),
     );
     const result = await fetchViaCep('90000000', { fetchImpl, timeoutMs: 500 });
+    expect(fetchImpl).toHaveBeenCalledWith(
+      'https://viacep.com.br/ws/90000000/json/',
+      expect.objectContaining({ referrerPolicy: 'no-referrer' }),
+    );
     expect(result).toEqual({
       ok: true,
       data: { logradouro: 'Rua A', bairro: 'Centro', localidade: 'Porto Alegre', uf: 'RS' },
     });
+  });
+
+  it('returns malformed without calling fetch when cep is not eight digits', async () => {
+    const fetchImpl = vi.fn();
+    expect(await fetchViaCep('9000000', { fetchImpl })).toEqual({ ok: false, reason: 'malformed' });
+    expect(await fetchViaCep('900000000', { fetchImpl })).toEqual({ ok: false, reason: 'malformed' });
+    expect(await fetchViaCep('9000-000', { fetchImpl })).toEqual({ ok: false, reason: 'malformed' });
+    expect(await fetchViaCep('90000abc', { fetchImpl })).toEqual({ ok: false, reason: 'malformed' });
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 
   it('maps erro to not_found without throwing', async () => {
